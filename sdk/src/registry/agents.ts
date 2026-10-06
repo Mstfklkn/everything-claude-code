@@ -6,6 +6,10 @@ export interface AgentSpec {
   readonly buildPrompt: (task: string) => string
   /** Server-side options. Clients can never override these. */
   readonly overrides: Partial<AgentRunOptions>
+  /** Where the agent comes from: a file in agents/, or one of Claude Code's own subagents. */
+  readonly group?: 'repo' | 'builtin'
+  /** Shown to people picking the agent, for example that it runs read-only here. */
+  readonly note?: string
 }
 
 export interface AgentRegistry {
@@ -14,9 +18,10 @@ export interface AgentRegistry {
 }
 
 // 'Agent' is the tool that delegates to subagents loaded from agents/*.md.
-const READ_ONLY_TOOLS: readonly string[] = ['Agent', 'Read', 'Grep', 'Glob']
+export const READ_ONLY_TOOLS: readonly string[] = ['Agent', 'Read', 'Grep', 'Glob']
 
-const DEFAULT_SPECS: readonly AgentSpec[] = [
+/** Agents with a hand-written prompt. The disk registry reuses their prompts. */
+export const CURATED_SPECS: readonly AgentSpec[] = [
   {
     name: 'planner',
     description: 'Creates a step-by-step implementation plan (read-only).',
@@ -34,7 +39,7 @@ const DEFAULT_SPECS: readonly AgentSpec[] = [
 ]
 
 /** Builds the allow-list of agents callable through the API. */
-export function createRegistry(specs: readonly AgentSpec[] = DEFAULT_SPECS): AgentRegistry {
+export function createRegistry(specs: readonly AgentSpec[] = CURATED_SPECS): AgentRegistry {
   const byName = new Map(specs.map((spec) => [spec.name, spec]))
   return {
     get: (name) => byName.get(name),

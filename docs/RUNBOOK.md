@@ -95,6 +95,9 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | Panel page says "Oturum anahtarı yok" or requests return 401 | The key is per start and lives in the address | Open the address printed in the terminal again (it changes on every start) |
 | Panel save fails with a conflict message | The file changed on disk after you opened it | Click "Yeniden yükle" and redo the edit |
 | Panel save says "Needs confirmation" | The edit grants a risky tool or clears an agent's tools | Tick the confirmation in the page if that is what you want |
+| The panel terminal prints `[bağlantı koptu]` | The live stream to the panel dropped | It falls back to polling and still prints the result; if the status stays `running`, check `npm run sdk:serve` and the run's timeout |
+| A new agent file is not offered in the Run tab or the API (`Unknown agent`) | The file could not be parsed (no frontmatter, no `description`), or its name starts with `builtin-` | `npm run sdk:agent -- validate`; fix the file. No restart is needed |
+| The terminal answers `Bilinmeyen komut` | Only `help`, `agents`, `run`, `cancel`, `list`, `show`, `clear` exist; it is not a shell | Type `help` |
 | Panel Run tab is disabled or answers 502 | No `AGENT_API_TOKEN` in `.env`, or the agent API is not running | Add the token and run `npm run sdk:serve` |
 | A command is not listed by Claude Code | Its file has no `description` frontmatter | `npm run sdk:agent -- validate --kind command` |
 | `npm run sdk:test` hangs | A test left a server or timer open | Run one file at a time to find it; there is a 30 s per-test timeout |

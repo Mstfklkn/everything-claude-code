@@ -12,6 +12,7 @@ interface Asset {
 // A fixed list: request paths are never mapped to files.
 const ASSETS: readonly Asset[] = [
   { url: '/', file: 'index.html', type: 'text/html; charset=utf-8' },
+  { url: '/commands.js', file: 'commands.js', type: 'text/javascript; charset=utf-8' },
   { url: '/app.js', file: 'app.js', type: 'text/javascript; charset=utf-8' },
   { url: '/app.css', file: 'app.css', type: 'text/css; charset=utf-8' },
 ]

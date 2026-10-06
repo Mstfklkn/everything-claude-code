@@ -12,6 +12,25 @@
     <nav id="tabs" aria-label="Bölümler"></nav>
   </header>
   <main id="app"></main>
+  <section id="dock" hidden aria-label="Çalışma çıktısı">
+    <div class="dock-head">
+      <strong id="dock-title">Çıktı</strong>
+      <span id="dock-status" class="badge"></span>
+      <span id="dock-time" class="muted"></span>
+      <span class="spacer-grow"></span>
+      <button id="dock-cancel" type="button">İptal et</button>
+      <button id="dock-clear" type="button">Temizle</button>
+      <button id="dock-copy" type="button">Kopyala</button>
+      <button id="dock-toggle" type="button">Daralt</button>
+    </div>
+    <pre id="term" role="log" aria-live="polite" tabindex="0"></pre>
+    <form id="dock-form" autocomplete="off">
+      <span class="prompt">$</span>
+      <input id="dock-input" type="text" maxlength="10200" spellcheck="false" aria-label="Komut" placeholder="komut yazın, örn. help">
+    </form>
+    <button id="dock-jump" type="button" hidden>En alta git</button>
+  </section>
+  <script src="/commands.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

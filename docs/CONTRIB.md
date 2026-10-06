@@ -88,7 +88,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page) |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page and of the terminal commands), agent registry |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.

@@ -68,7 +68,7 @@ const send = (method: string, p: string, body: unknown, headers: Record<string, 
   fetch(base + p, { method, headers, body: JSON.stringify(body) })
 
 test('the UI files are public and carry a strict content security policy', async () => {
-  for (const p of ['/', '/app.js', '/app.css']) {
+  for (const p of ['/', '/app.js', '/commands.js', '/app.css']) {
     const res = await get(p, {})
     assert.equal(res.status, 200, p)
     const csp = res.headers.get('content-security-policy') ?? ''
@@ -104,6 +104,7 @@ test('meta lists tools, risky tools, models and the editable schema', async () =
   assert.ok((data.riskyTools as string[]).includes('Bash'))
   assert.deepEqual((data.agents as { name: string }[]).map((a) => a.name).sort(), ['architect', 'planner'])
   assert.equal(data.runsEnabled, true)
+  assert.deepEqual((data.unavailableAgents as { name: string }[]).map((u) => u.name).sort(), ['claude-code-guide', 'statusline-setup', 'web-fetch'])
   assert.ok((data.schema as Record<string, unknown>).agent)
 })
 
@@ -215,6 +216,18 @@ test('requests without a valid token are rate limited separately', async () => {
     for (let i = 0; i < 4; i += 1) statuses.push((await fetch(limited.base + '/api/items')).status)
     assert.deepEqual(statuses, [401, 401, 429, 429])
     assert.equal((await fetch(limited.base + '/api/items', { headers: auth })).status, 200)
+  } finally {
+    limited.server.closeAllConnections()
+    limited.server.close()
+  }
+})
+
+test('loading the panel files never uses up the budget for unauthenticated probes', async () => {
+  const limited = await listen(fakeClient, { anonRateLimit: { max: 2, windowMs: 60_000 } })
+  try {
+    for (let i = 0; i < 6; i += 1) assert.equal((await fetch(limited.base + '/')).status, 200)
+    assert.equal((await fetch(limited.base + '/app.js')).status, 200)
+    assert.equal((await fetch(limited.base + '/api/items')).status, 401)
   } finally {
     limited.server.closeAllConnections()
     limited.server.close()

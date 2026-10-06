@@ -9,14 +9,18 @@ import { readManageConfig } from '../src/manage/config.ts'
 const UI = path.resolve(import.meta.dirname, '../src/manage/ui')
 const read = (file: string) => fs.readFileSync(path.join(UI, file), 'utf8')
 
-test('app.js is valid JavaScript', () => {
-  assert.doesNotThrow(() => new vm.Script(read('app.js')))
+const SCRIPTS = ['app.js', 'commands.js']
+
+test('the page scripts are valid JavaScript', () => {
+  for (const file of SCRIPTS) assert.doesNotThrow(() => new vm.Script(read(file)), file)
 })
 
-test('app.js never builds HTML from strings or evaluates code', () => {
-  const source = read('app.js')
-  for (const banned of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\beval\s*\(/, /new Function/, /setAttribute\(\s*['"]on/, /\.style\s*=/, /https?:\/\//]) {
-    assert.doesNotMatch(source, banned, String(banned))
+test('the page scripts never build HTML from strings, evaluate code or run shell commands', () => {
+  for (const file of SCRIPTS) {
+    const source = read(file)
+    for (const banned of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\beval\s*\(/, /new Function/, /setAttribute\(\s*['"]on/, /\.style\s*=/, /https?:\/\//, /child_process|\bexec\s*\(|\bspawn\s*\(/]) {
+      assert.doesNotMatch(source, banned, `${file}: ${banned}`)
+    }
   }
 })
 

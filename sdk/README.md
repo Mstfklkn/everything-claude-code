@@ -24,6 +24,8 @@ npm run sdk:client -- planner "add caching to the market API"   # terminal 2: li
 npm run sdk:test                                         # test suite (never calls a model)
 ```
 
+Every script, the dependencies and common npm problems are described in [npm reference](#npm-reference).
+
 ## Authentication and cost
 
 - By default the SDK uses **your Claude Code login**; no API key is needed (this is how the runs in this repo were verified). You can set `ANTHROPIC_API_KEY` instead.
@@ -63,6 +65,115 @@ npm run sdk:test                                         # test suite (never cal
 
 Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_API_URL` (client, default `http://127.0.0.1:8787`), `ANTHROPIC_API_KEY` (optional).
 
+## npm reference
+
+Everything in this repository is run through npm scripts. This section collects what to know about npm here. Only npm is used and tested (the lockfile is `package-lock.json`); pnpm, yarn or bun may work but nothing here has been checked with them.
+
+### Versions and project settings
+
+| Item | Value |
+|---|---|
+| Node.js | 22.9 or newer (`engines.node`). Developed and tested with Node 26.10 |
+| npm | Any recent version. Developed with npm 11.19 |
+| Package | `everything-claude-code` 1.0.0, `"private": true`, so `npm publish` refuses it |
+| Module type | No `"type"` field, so files are CommonJS by default. `tsx` runs the TypeScript sources directly (no build step, no `dist/`). The `.ts` files import each other with the `.ts` extension, and top-level `await` does not work in entry points (see `sdk/src/mcp/main.ts`) |
+| `engines` | npm only prints a warning (`EBADENGINE`) on an older Node; it does not stop the install. Upgrade Node if you see it |
+| Lockfile | `package-lock.json` is committed. Do not edit it by hand |
+| Git-ignored | `node_modules/` (about 340 MB) and `.env` |
+
+### Install
+
+```bash
+npm install     # normal development: installs from package.json, may update the lockfile
+npm ci          # exact install from the lockfile; use for a fresh clone or to reproduce a state
+```
+
+`npm ci` deletes `node_modules` first and fails if `package.json` and the lockfile disagree. A fresh `npm ci` takes seconds with a warm npm cache.
+
+npm 11.19 prints a notice that two packages have install scripts that are not covered by `allowScripts`: `esbuild` (postinstall) and `fsevents` (macOS only, optional). The notice is informational. A fresh `npm ci --ignore-scripts` of the committed state type-checked cleanly and passed all 333 SDK tests, so you do not have to approve them. See `npm install-scripts ls` if you want to review or decide.
+
+### Scripts
+
+Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`). Arguments for the script go after a double dash: `npm run sdk:client -- --wait planner "task"`. Without `--`, npm would read the flags itself.
+
+| Script | Runs | Notes |
+|---|---|---|
+| `npm test` | `npm run sdk:test && node tests/run-all.js` | SDK suite first, then the hook and utils tests. Stops at the first failing part |
+| `sdk:test` | `node --import tsx --test --test-timeout=30000 sdk/tests/*.test.ts` | Offline; each test times out after 30 s |
+| `sdk:typecheck` | `tsc -p tsconfig.json` | Type-checks `sdk/` (`noEmit`, nothing is written) |
+| `sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Local agent API, `127.0.0.1:8787` |
+| `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
+| `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `validate`, `list`, `show`) |
+| `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management panel, `127.0.0.1:8788` |
+| `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
+| `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
+
+`npm run` with no name lists every script. There are no `start`, `build`, `lint`, `prepare` or other lifecycle scripts, so installing runs nothing of this project's.
+
+Useful options:
+
+| Option | Why |
+|---|---|
+| `npm run --silent <name>` (or `-s`) | Suppresses npm's own `> package@1.0.0 script` banner. Required when stdout carries data, as for the MCP bridge |
+| `npm --prefix <dir> run <name>` | Runs a script of the project in `<dir>` from anywhere. The script runs with `<dir>` as its working directory, so `.env` is found there. The MCP registration uses it |
+| `node --import tsx --test sdk/tests/<name>.test.ts` | Runs one test file |
+| `node --import tsx --test --experimental-test-coverage sdk/tests/*.test.ts` | Test run with a coverage table |
+
+### Environment files
+
+The `sdk:*` scripts start through `tsx --env-file-if-exists=.env`, which reads `.env` from the **current directory** if it exists and carries on silently without it (Node prints one line saying the file was not found). Values already set in your shell **win** over the file (checked). Run the scripts from the repository root, or use `npm --prefix` as above. Variables are listed in `.env.example` and in `docs/CONTRIB.md`.
+
+### Dependencies
+
+| Package | Installed | Kind | Used for |
+|---|---|---|---|
+| `@anthropic-ai/claude-agent-sdk` | 0.3.291 | runtime | Runs agents (`src/lib/run-agent.ts`) and the generator's `--ai` mode. Version `^0.3.291` allows 0.3.x updates only (for a 0.x version npm's caret does not cross the minor number), so a 0.4 release needs a deliberate bump |
+| `@modelcontextprotocol/sdk` | 1.32.1 | runtime | The MCP bridge (`src/mcp/`) |
+| `zod` | 4.6.5 | runtime | Input schemas of the MCP tools |
+| `tsx` | 4.23.15 | dev | Runs the TypeScript scripts and tests without a build |
+| `typescript` | 7.0.2 | dev | `npm run sdk:typecheck` only; never emits files |
+| `@types/node` | 26.6.4 | dev | Node type definitions |
+| `jsdom` | 30.1.2 | dev | DOM tests of the management panel page (it is not used at runtime) |
+| `@types/jsdom` | 30.0.0 | dev | Types for those tests |
+
+`@modelcontextprotocol/sdk` and `zod` are also dependencies of the Agent SDK. They are listed explicitly because this project imports them directly, so an update of the Agent SDK cannot silently remove them. The hook scripts in `scripts/` use only Node's standard library and need none of this.
+
+### Updating and checking dependencies
+
+```bash
+npm ls --depth=0                  # what is installed
+npm outdated                      # what has newer versions
+npm update                        # take updates allowed by the version ranges
+npm install <package>@latest      # take a newer major or 0.x minor on purpose
+npm audit                         # known vulnerabilities (a fresh install of the committed state reported none)
+npm run sdk:typecheck && npm test # always run after changing dependencies
+```
+
+After an Agent SDK update, re-check that the replay fixtures in `tests/helpers/fixtures.ts` still match its message types, because the offline tests are only as accurate as those fixtures. Commit `package.json` and `package-lock.json` together.
+
+### Adding or removing packages
+
+```bash
+npm install <package>             # runtime dependency
+npm install --save-dev <package>  # development only (tests, types, tooling)
+npm uninstall <package>
+```
+
+Prefer the standard library: the server, client and panel use plain `node:http` and `fetch`. Anything new that handles input from outside needs the same care as the existing code (validation, tests, no `innerHTML`).
+
+### npm problems
+
+| Symptom | Cause and fix |
+|---|---|
+| `tsx: command not found`, `Cannot find module` | Dependencies are not installed. Run `npm install` in the repository root |
+| `npm error Missing script: "sdk:..."` | You are in another directory, or on an older checkout. Run from the repository root, or use `npm --prefix <root> run ...` |
+| `npm warn EBADENGINE` | Node is older than 22.9. Upgrade Node |
+| `.env` values are not picked up | The script ran from a directory without a `.env`. Use the repository root or `npm --prefix` |
+| Flags such as `--wait` or `--write` seem ignored | They need to come after `--`. For example `npm run sdk:agent -- new --write` |
+| MCP server fails in another project | npm's banner went to stdout. Register it with `run --silent` |
+| `npm ci` complains that the lockfile is out of sync | `package.json` changed without the lockfile. Run `npm install`, then commit both files |
+| A test run hangs | A test left a server or timer open. Run one file at a time; each test has a 30 s timeout |
+
 ## The runner and its sandbox
 
 `runAgent` / `streamAgent` (`src/lib/run-agent.ts`) start one agent session and yield client-safe messages: text and tool *names* only. Tool inputs, tool results and thinking never leave the process. `buildOptions` applies the sandbox:
@@ -93,7 +204,15 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<id>/events
 ```
 
-Callable agents live in `src/registry/agents.ts` (`planner` and `architect`, both read-only). To add one, add an `AgentSpec` there and keep its tools read-only unless you mean otherwise.
+Callable agents come from `src/registry/disk-registry.ts`, which reads the `agents/` folder on every request, so a new agent file appears in the API and the panel without a restart. Today that is 12 agents:
+
+| Group | Agents | How they run |
+|---|---|---|
+| Repository agents (`agents/*.md`) | architect, build-error-resolver, code-reviewer, doc-updater, e2e-runner, planner, refactor-cleaner, security-reviewer, tdd-guide | The agent's own file is loaded as a subagent. **Always with the read-only tool set**, whatever its file declares: Write, Edit and Bash are not available and the path guard denies them (7 of the 9 declare such tools, and the list shows a note for them). `planner` and `architect` keep hand-written prompts in `src/registry/agents.ts` |
+| Claude Code built-ins | `builtin-explore`, `builtin-plan`, `builtin-general-purpose` | Claude Code's own Explore, Plan and general-purpose subagents, read-only. Checked live: they run inside the sandbox and the general-purpose agent has no shell |
+| Not offered | web-fetch, claude-code-guide, statusline-setup | They need web access, a shell or settings edits, which the sandbox removes, so the panel lists them as unavailable instead |
+
+A file in `agents/` that cannot be parsed is skipped, and names starting with `builtin-` are reserved. Anyone who can add a file to `agents/` can make it callable (read-only), so keep that folder trusted. The clients' `agent` argument is only ever a name from this list.
 
 ### Security model
 
@@ -142,7 +261,21 @@ npm run sdk:manage          # prints the address; Ctrl+C stops it
 | Tab | What you can do |
 |---|---|
 | Agents, Skills, Commands | Search and open an item. Edit its description, tools (or pre-approved tools), model, color and the instruction text. See the git diff of your change. Create a new item with the form |
-| Run | Send a task to one of the API's agents and watch its status and result (needs `AGENT_API_TOKEN` and `npm run sdk:serve`) |
+| Run | Send a task to one of the 12 agents (repository agents and Claude Code built-ins, grouped, with a note when an agent declares tools that it cannot use here). A terminal dock opens at the bottom of the page and streams the run live: status changes, each tool the agent uses, its text, then the result (the same lines `npm run sdk:client` prints). Needs `AGENT_API_TOKEN` and `npm run sdk:serve` |
+
+The terminal dock streams the run's output and also has a command line at the bottom (open it any time with the **Terminal** button). It is a small command language, **not a shell**: only the commands below exist, input that is not one of them is refused with a pointer to `help`, and nothing typed is ever passed to an operating system shell.
+
+| Command | What it does |
+|---|---|
+| `help` | Lists the commands |
+| `agents` | Lists the callable agents with their notes, and the built-ins that are unavailable |
+| `run <agent> <task>` | Starts a run; the rest of the line is the task (no quote processing). The output continues in the same terminal |
+| `cancel` | Cancels the run that is shown |
+| `list [agent\|skill\|command]` | Lists items with their descriptions |
+| `show <kind> <name>` | Prints an item's fields, lint results and text (the first 60 lines) |
+| `clear` | Clears the screen |
+
+Arrow keys walk through what you typed, Tab completes commands, agent names, kinds and item names. Editing still happens in the forms above, not in the terminal. The dock has Cancel (stops the run on the server), Clear, Copy and Collapse, follows the output unless you scroll up (then a "go to bottom" button appears), keeps the last 2000 lines, and stays open when you switch tabs. If the live stream drops, it falls back to polling the run's status. Closing the tab does not cancel a run; it keeps going until it finishes or you cancel it (the API's own timeout applies).
 
 How edits are applied:
 
@@ -152,7 +285,7 @@ How edits are applied:
 - A file that changed on disk since you opened it is not overwritten (you get a conflict message; reload and redo). Saves are atomic and never go through a symlink. The panel only works on files that already exist or that the generator creates; names come from the repo, never from a path you type.
 - New items are created read-only (agents get Read, Grep and Glob; skills and commands pre-approve nothing). Raise that afterwards with the confirmation above.
 - There is **no delete** button on purpose. Remove a file with git, which can undo it.
-- Saved changes reach other Claude Code sessions only after the plugin is updated (the installed copy is a snapshot). Changing an agent's `tools` here does not widen what the agent API's sandbox allows; that lives in `src/registry/agents.ts` and the path guard.
+- Saved changes reach other Claude Code sessions only after the plugin is updated (the installed copy is a snapshot). Changing an agent's `tools` here does not widen what the agent API's sandbox allows: every agent runs with the read-only tool set from `src/registry/`, and the path guard denies everything else.
 
 Security model (the panel can write files, so it is stricter than the read-only agent API):
 
@@ -230,7 +363,7 @@ Checked against live runs (not part of the automated suite, because they spend u
 
 - the API end to end: start, SSE stream, result, with the Claude Code login and no API key;
 - the path guard on a real subagent: reads outside the repo and of `.env*` files were denied and logged, even though `Read` was in `allowedTools`, so hook denials do fire for subagent tool calls and override `allowedTools`;
-- the management panel server with `curl` against the real repository (list, read, diff, token checks);
+- the management panel server with `curl` against the real repository (list, read, diff, token checks), and real runs streamed through the panel's event route: the planner, the built-in Explore agent, and `tdd-guide` (which declares Write, Edit and Bash) asked to create a file, which it could not (the tools are not even offered to it; the guard itself did not need to deny anything because the model never tried);
 - the MCP bridge: a handshake and `tools/list` over stdio from another directory, and a `claude -p` session in an unrelated directory (loaded with `--mcp-config`) that called `list_agents` and `run_agent` and got the planner's answer;
 - the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
 

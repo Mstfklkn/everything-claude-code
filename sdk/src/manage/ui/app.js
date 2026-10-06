@@ -5,7 +5,8 @@ const KINDS = [['agent', 'Ajanlar'], ['skill', 'Skiller'], ['command', 'Komutlar
 const TERMINAL = ['succeeded', 'failed', 'cancelled']
 const PLUGIN_NOTE = 'Kaydedildi. Değişiklik diğer Claude Code oturumlarında eklenti güncellenene kadar görünmez.'
 
-const state = { token: '', meta: null, items: [], tab: 'agent', search: '', poll: null }
+const state = { token: '', meta: null, items: [], tab: 'agent', search: '' }
+const MAX_TERM_LINES = 2000
 
 function loadToken() {
   const fromUrl = new URLSearchParams(location.hash.slice(1)).get('token')
@@ -41,11 +42,6 @@ const app = () => document.getElementById('app')
 const clear = (node) => node.replaceChildren()
 const note = (kind, text) => el('div', { className: `note ${kind}` }, text)
 
-function stopPolling() {
-  if (state.poll) clearInterval(state.poll)
-  state.poll = null
-}
-
 function renderTabs() {
   const tabs = document.getElementById('tabs')
   clear(tabs)
@@ -53,10 +49,10 @@ function renderTabs() {
   for (const [key, label] of all) {
     tabs.append(el('button', { className: state.tab === key ? 'active' : '', textContent: label, onclick: () => selectTab(key) }))
   }
+  tabs.append(el('button', { textContent: 'Terminal', onclick: () => openTerminal() }))
 }
 
 async function selectTab(key) {
-  stopPolling()
   state.tab = key
   state.search = ''
   renderTabs()
@@ -246,50 +242,279 @@ function renderRun() {
   root.className = 'single'
   clear(root)
   const meta = state.meta
-  const agent = el('select', {}, meta.agents.map((a) => el('option', { value: a.name, textContent: `${a.name}: ${a.description}` })))
+  const agent = agentSelect(meta)
+  const agentNote = el('p', { className: 'group-note' })
+  const showNote = () => { agentNote.textContent = (meta.agents.find((a) => a.name === agent.value) || {}).note || '' }
+  agent.onchange = showNote
+  showNote()
   const task = el('textarea', { className: 'short', placeholder: 'Görev (ajan yalnızca bu deponun dosyalarını görür; gereken her şeyi buraya yazın)' })
   const out = el('div')
-  const run = el('button', { className: 'primary', textContent: 'Çalıştır', disabled: !meta.runsEnabled, onclick: () => startRun(agent.value, task.value, out, run) })
-  root.append(el('section', { className: 'card' }, el('h2', { textContent: 'Ajan çalıştır' }), meta.runsEnabled ? note('warn', 'Her çalıştırma model kullanımı harcar. Yerel ajan API\'sinin (npm run sdk:serve) açık olması gerekir.') : note('bad', 'Çalıştırma kapalı: .env içinde AGENT_API_TOKEN yok.'), el('label', { textContent: 'Ajan' }), agent, el('label', { textContent: 'Görev' }), task, el('div', { className: 'row' }, run), out))
+  const run = el('button', { className: 'primary', textContent: 'Çalıştır', disabled: !meta.runsEnabled, onclick: () => startRun(agent.value, task.value, out) })
+  root.append(el('section', { className: 'card' }, el('h2', { textContent: 'Ajan çalıştır' }), meta.runsEnabled ? note('warn', 'Her çalıştırma model kullanımı harcar. Yerel ajan API\'sinin (npm run sdk:serve) açık olması gerekir. Ayrıntılar aşağıdaki terminalde akar.') : note('bad', 'Çalıştırma kapalı: .env içinde AGENT_API_TOKEN yok.'), el('label', { textContent: 'Ajan' }), agent, agentNote, unavailableNote(meta), el('label', { textContent: 'Görev' }), task, el('div', { className: 'row' }, run), out))
 }
 
-async function startRun(agent, task, out, button) {
+function agentSelect(meta) {
+  const groups = [['repo', 'Depo ajanları (agents/)'], ['builtin', 'Claude yerleşik ajanları']]
+  return el('select', {}, groups.map(([group, label]) => el('optgroup', { label }, meta.agents.filter((a) => (a.group || 'repo') === group).map((a) => el('option', { value: a.name, textContent: `${a.name}: ${a.description}` })))))
+}
+
+function unavailableNote(meta) {
+  const list = meta.unavailableAgents || []
+  if (list.length === 0) return ''
+  return el('p', { className: 'group-note', textContent: `Burada çalışmayan yerleşik ajanlar: ${list.map((u) => `${u.name} (${u.reason})`).join(' ')}` })
+}
+
+async function startRun(agent, task, out) {
   clear(out)
-  button.disabled = true
   try {
     const run = await api('POST', '/api/runs', { agent, task })
-    watchRun(run.id, out, button)
+    openDock(run)
   } catch (error) {
     out.append(note('bad', error.message))
-    button.disabled = false
   }
 }
 
-function watchRun(id, out, button) {
-  const cancel = el('button', { textContent: 'İptal et', onclick: () => api('DELETE', `/api/runs/${id}`).catch((e) => out.append(note('bad', e.message))) })
-  const statusLine = el('p', { className: 'muted' })
-  const result = el('div')
-  clear(out)
-  out.append(statusLine, el('div', { className: 'row' }, cancel), result)
-  const tick = async () => {
+// ---- terminal dock: live, read-only output of one run ----
+
+const dock = { id: '', abort: null, timer: null, startedAt: 0, stick: true, done: false }
+const $ = (id) => document.getElementById(id)
+
+function setStatus(status) {
+  const badge = $('dock-status')
+  badge.textContent = status
+  badge.className = `badge ${status}`
+  $('dock-cancel').disabled = TERMINAL.includes(status)
+}
+
+function termClass(line) {
+  if (line.startsWith('[tool]')) return 't-tool'
+  if (line.startsWith('[error]') || line.includes('failed')) return 't-error'
+  return line.startsWith('[status]') ? 't-status' : ''
+}
+
+function appendLine(line, className = termClass(line)) {
+  const term = $('term')
+  term.append(el('span', { className, textContent: `${line}\n` }))
+  while (term.childElementCount > MAX_TERM_LINES) term.firstElementChild.remove()
+  if (dock.stick) term.scrollTop = term.scrollHeight
+}
+
+function updateElapsed() {
+  $('dock-time').textContent = `${Math.floor((Date.now() - dock.startedAt) / 1000)} sn`
+}
+
+function showDock() {
+  $('dock').hidden = false
+  $('dock').classList.remove('collapsed')
+  $('dock-toggle').textContent = 'Daralt'
+  document.body.classList.add('has-dock')
+  document.body.classList.remove('dock-collapsed')
+}
+
+function openTerminal() {
+  showDock()
+  if ($('term').childElementCount === 0) {
+    $('dock-title').textContent = 'Terminal'
+    for (const line of ['Terminal hazır. Komutlar için "help" yazın.', 'Burası bir kabuk değildir: yalnızca listelenen komutlar çalışır.']) appendLine(line, 't-status')
+  }
+  $('dock-input').focus()
+}
+
+function openDock(run, keep = false) {
+  closeStream()
+  Object.assign(dock, { id: run.id, startedAt: Date.now(), stick: true, done: false })
+  showDock()
+  $('dock-title').textContent = `${run.agent} · ${run.id.slice(0, 8)}`
+  if (!keep) clear($('term'))
+  appendLine(`[run] ${run.id}`, 't-status')
+  setStatus(run.status)
+  updateElapsed()
+  dock.timer = setInterval(updateElapsed, 1000)
+  streamRun(run.id)
+}
+
+function closeStream() {
+  if (dock.abort) dock.abort.abort()
+  if (dock.timer) clearInterval(dock.timer)
+  Object.assign(dock, { abort: null, timer: null })
+}
+
+function parseBlock(block) {
+  const data = block.split('\n').find((l) => l.startsWith('data: '))
+  if (!data) return null
+  try {
+    return JSON.parse(data.slice(6))
+  } catch {
+    return null
+  }
+}
+
+async function streamRun(id) {
+  const abort = new AbortController()
+  dock.abort = abort
+  try {
+    const res = await fetch(`/api/runs/${id}/events`, { headers: { authorization: `Bearer ${state.token}` }, signal: abort.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    await readEvents(res, id)
+  } catch (error) {
+    if (abort.signal.aborted) return
+    appendLine(`[bağlantı koptu] ${error.message}; durum sorgulanıyor…`, 't-error')
+  }
+  if (!abort.signal.aborted && dock.id === id && !dock.done) pollRun(id)
+}
+
+async function readEvents(res, id) {
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    buffer += decoder.decode(value, { stream: true })
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop()
+    for (const block of blocks) handleEvent(parseBlock(block), id)
+  }
+}
+
+function handleEvent(event, id) {
+  if (!event || dock.id !== id) return
+  appendLine(event.line)
+  if (event.status) {
+    setStatus(event.status)
+    if (TERMINAL.includes(event.status)) finishRun(id)
+  }
+}
+
+async function pollRun(id) {
+  while (dock.id === id && !dock.done) {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    if (dock.id !== id || dock.done) return
     try {
       const run = await api('GET', `/api/runs/${id}`)
-      statusLine.textContent = `Durum: ${run.status}`
-      if (!TERMINAL.includes(run.status)) return
-      stopPolling()
-      cancel.disabled = true
-      button.disabled = false
-      clear(result)
-      result.append(run.status === 'succeeded' ? el('pre', { textContent: run.result || '' }) : note('bad', run.error || `Çalışma ${run.status}`))
+      setStatus(run.status)
+      if (TERMINAL.includes(run.status)) return finishRun(id)
     } catch (error) {
-      stopPolling()
-      button.disabled = false
-      result.append(note('bad', error.message))
+      appendLine(`[error] ${error.message}`, 't-error')
+      return
     }
   }
-  stopPolling()
-  state.poll = setInterval(tick, 1500)
-  tick()
+}
+
+async function finishRun(id) {
+  if (dock.done || dock.id !== id) return
+  dock.done = true
+  if (dock.timer) clearInterval(dock.timer)
+  try {
+    const run = await api('GET', `/api/runs/${id}`)
+    setStatus(run.status)
+    appendLine('--- result ---', 't-result')
+    appendLine(run.status === 'succeeded' ? run.result || '(boş)' : run.error || `Çalışma ${run.status}`, run.status === 'succeeded' ? '' : 't-error')
+  } catch (error) {
+    appendLine(`[error] ${error.message}`, 't-error')
+  }
+}
+
+// ---- terminal input: a small command language, never a shell ----
+
+const typed = { lines: [], at: 0 }
+
+const COMMANDS = {
+  help: () => TerminalCommands.HELP.forEach((line) => appendLine(line, 't-status')),
+  clear: () => clear($('term')),
+  error: (cmd) => appendLine(`[error] ${cmd.message}`, 't-error'),
+  agents: () => {
+    for (const a of state.meta.agents) appendLine(`  ${a.name} (${a.group || 'repo'}) - ${a.description}${a.note ? `\n      ! ${a.note}` : ''}`)
+    for (const u of state.meta.unavailableAgents || []) appendLine(`  ${u.name} (kullanılamaz) - ${u.reason}`, 't-status')
+  },
+  cancel: async () => {
+    if (!dock.id || dock.done) return appendLine('İptal edilecek çalışma yok.', 't-status')
+    await api('DELETE', `/api/runs/${dock.id}`)
+    appendLine('İptal istendi.', 't-status')
+  },
+  run: async (cmd) => {
+    if (!state.meta.runsEnabled) return appendLine('[error] Çalıştırma kapalı: .env içinde AGENT_API_TOKEN yok.', 't-error')
+    if (!state.meta.agents.some((a) => a.name === cmd.agent)) return appendLine(`[error] Bilinmeyen ajan: ${cmd.agent}. "agents" yazın.`, 't-error')
+    openDock(await api('POST', '/api/runs', { agent: cmd.agent, task: cmd.task }), true)
+  },
+  list: async (cmd) => {
+    await refreshItems()
+    const items = state.items.filter((i) => !cmd.kind || i.kind === cmd.kind)
+    for (const i of items) appendLine(`  ${i.kind} ${i.name} - ${i.description}`)
+    appendLine(`${items.length} öğe`, 't-status')
+  },
+  show: async (cmd) => {
+    const item = await api('GET', `/api/items/${cmd.kind}/${cmd.name}`)
+    appendLine(`${item.kind}/${item.name}  [${stateLabel(item.state)}]`, 't-result')
+    for (const [key, value] of Object.entries(item.fields)) appendLine(`  ${key}: ${Array.isArray(value) ? value.join(', ') : value}`)
+    for (const e of item.lint.errors) appendLine(`  hata: ${e}`, 't-error')
+    for (const w of item.lint.warnings) appendLine(`  uyarı: ${w}`, 't-status')
+    const body = item.body.split('\n')
+    appendLine('')
+    for (const line of body.slice(0, 60)) appendLine(line)
+    if (body.length > 60) appendLine(`… ${body.length - 60} satır daha`, 't-status')
+  },
+}
+
+async function runCommand(line) {
+  const cmd = TerminalCommands.parse(line)
+  if (cmd.type === 'empty') return
+  if (cmd.type !== 'clear') appendLine(`$ ${line}`, 't-cmd')
+  try {
+    await COMMANDS[cmd.type](cmd)
+  } catch (error) {
+    appendLine(`[error] ${error.message}`, 't-error')
+  }
+}
+
+function tabComplete(input) {
+  const options = TerminalCommands.complete(input.value, { agents: state.meta.agents.map((a) => a.name), items: state.items })
+  if (options.length === 1) input.value = `${options[0]} `
+  else if (options.length > 1) appendLine(options.map((o) => o.split(' ').pop()).join('  '), 't-status')
+}
+
+function wireInput() {
+  const input = $('dock-input')
+  $('dock-form').onsubmit = (event) => {
+    event.preventDefault()
+    const line = input.value
+    input.value = ''
+    if (line.trim()) typed.lines.push(line)
+    typed.at = typed.lines.length
+    runCommand(line)
+  }
+  input.onkeydown = (event) => {
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      tabComplete(input)
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      typed.at = Math.min(Math.max(typed.at + (event.key === 'ArrowUp' ? -1 : 1), 0), typed.lines.length)
+      input.value = typed.lines[typed.at] || ''
+    }
+  }
+}
+
+function wireDock() {
+  wireInput()
+  $('dock-cancel').onclick = () => dock.id && api('DELETE', `/api/runs/${dock.id}`).catch((e) => appendLine(`[error] ${e.message}`, 't-error'))
+  $('dock-clear').onclick = () => clear($('term'))
+  $('dock-copy').onclick = () => navigator.clipboard?.writeText($('term').textContent).catch(() => {})
+  $('dock-toggle').onclick = () => {
+    const collapsed = $('dock').classList.toggle('collapsed')
+    document.body.classList.toggle('dock-collapsed', collapsed)
+    $('dock-toggle').textContent = collapsed ? 'Aç' : 'Daralt'
+  }
+  $('dock-jump').onclick = () => {
+    dock.stick = true
+    $('term').scrollTop = $('term').scrollHeight
+    $('dock-jump').hidden = true
+  }
+  $('term').onscroll = () => {
+    const term = $('term')
+    dock.stick = term.scrollTop + term.clientHeight >= term.scrollHeight - 8
+    $('dock-jump').hidden = dock.stick
+  }
 }
 
 function showAuthHelp() {
@@ -306,6 +531,7 @@ async function start() {
     clear(app())
     return app().append(note('bad', `${error.message}. Terminalde yazılan adresi yeniden açın.`))
   }
+  wireDock()
   renderTabs()
   await selectTab('agent')
 }

@@ -76,9 +76,11 @@ function createHandler(options: ManageServerOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, 'Forbidden host')
     const authed = isAuthorized(req.headers.authorization, options.token)
-    if (!(authed ? authLimiter : anonLimiter).allow(RATE_KEY)) throw new ApiError(429, 'Rate limit exceeded')
-
     const match = matchRoute(routes, req.method ?? 'GET', pathnameOf(req.url))
+    // The panel's own files are public and cheap; they must not eat the budget meant for probing requests.
+    const publicFile = match.kind === 'found' && match.route.public === true
+    if (!publicFile && !(authed ? authLimiter : anonLimiter).allow(RATE_KEY)) throw new ApiError(429, 'Rate limit exceeded')
+
     if (!authed && !(match.kind === 'found' && match.route.public)) throw new ApiError(401, 'Unauthorized')
     if (match.kind === 'not-found') throw new ApiError(404, 'Not found')
     if (match.kind === 'method-not-allowed') throw new ApiError(405, 'Method not allowed')

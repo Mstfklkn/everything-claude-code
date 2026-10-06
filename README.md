@@ -707,7 +707,7 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 **Güvenlik özeti:**
 
 - Yalnızca `127.0.0.1`'e bağlanır; en az 32 karakterlik token zorunludur; yerel olmayan `Host` başlığı reddedilir; CORS yoktur. Token'sız istekler `/health` dışında 401 alır.
-- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `sdk/src/registry/agents.ts` içindedir (`planner` ve `architect`, ikisi de salt okunur).
+- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `agents/` klasöründen okunur (9 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` ajanları eklenir; hepsi **salt okunur** çalışır (Write, Edit, Bash dosyalarında yazsa bile kapalıdır). Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
 - Sandbox: model yalnızca `Read`, `Grep`, `Glob` ve `Agent` araçlarını görür; `Bash`, `Write`, `Edit` ve web araçları kapalıdır; kullanıcı ve proje ayarları, eklentiler ve MCP sunucuları çalışmaya karışmaz; `AGENT_API_TOKEN` ajana geçmez.
 - Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
 - Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar bellekte tutulur, sunucu kapanınca silinir.
@@ -716,7 +716,9 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 **Yönetim paneli.** `npm run sdk:manage` yerel bir web sayfası açar (`127.0.0.1:8788`). Terminalde yazılan `http://127.0.0.1:8788/#token=...` adresini tarayıcıda açın. Panelde:
 
 - Ajanlar, skiller ve komutlar listelenir; açıklama, araçlar, model, renk ve talimat metni düzenlenir; değişikliğin git farkı görülür; yeni öğe oluşturulur.
-- "Çalıştır" sekmesi seçtiğiniz ajana görev gönderir (`.env` içinde `AGENT_API_TOKEN` ve açık bir `npm run sdk:serve` gerekir).
+- "Çalıştır" sekmesi seçtiğiniz ajana görev gönderir (`.env` içinde `AGENT_API_TOKEN` ve açık bir `npm run sdk:serve` gerekir). Çalıştırınca sayfanın altında bir **terminal paneli** açılır ve çalışma canlı akar: durum değişimleri, ajanın kullandığı araçlar, yazdığı metin ve sonuç (`npm run sdk:client` ile aynı satırlar). Çalıştır sekmesinde 12 ajanın hepsi seçilebilir (depo ajanları ve Claude yerleşik ajanları gruplu; riskli araç bildiren ajanların yanında "salt okunur çalışır" notu çıkar). web-fetch, claude-code-guide ve statusline-setup ajanları web, kabuk veya ayar düzenleme gerektirdiği için burada çalışmaz, panel bunu açıkça yazar.
+- Terminalin altında bir **komut satırı** vardır (üstteki **Terminal** düğmesiyle istediğiniz an açılır). Bu bir kabuk **değildir**: yalnızca `help`, `agents`, `run <ajan> <görev>`, `cancel`, `list [tür]`, `show <tür> <ad>` ve `clear` komutları vardır; başka her giriş reddedilir ve işletim sistemine hiçbir şey gönderilmez. Ok tuşları geçmişte gezer, Tab tamamlar.
+- Terminalde İptal, Temizle, Kopyala ve Daralt düğmeleri vardır; sekme değiştirince açık kalır. Sekmeyi kapatmak çalışmayı iptal etmez.
 - Her kayıt üretici doğrulamasından geçer. Write, Edit, Bash veya web aracı vermek ya da bir ajanın araçlarını tamamen kaldırmak (o zaman tüm araçları devralır) sayfada **onay kutusu** işaretlenmeden reddedilir. Yeni öğeler salt okunur oluşur. Silme düğmesi bilerek yoktur; silmek için git kullanın.
 - Dosya siz açtıktan sonra diskte değiştiyse üzerine yazılmaz (çakışma uyarısı çıkar). Dosyadaki diğer satırlar olduğu gibi korunur.
 - Anahtar her başlangıçta yeniden üretilir ve adresin `#` kısmında taşınır; tarayıcılar bu kısmı sunucuya göndermez. Adresi paylaşmayın, işiniz bitince paneli durdurun (Ctrl+C). Değişiklikler diğer Claude Code oturumlarında eklenti güncellenene kadar görünmez.

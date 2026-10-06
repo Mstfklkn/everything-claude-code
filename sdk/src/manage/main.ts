@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { createClient, isLoopbackUrl } from '../client/client.ts'
 import { defaultLog } from '../lib/logger.ts'
-import { createRegistry } from '../registry/agents.ts'
+import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { readManageConfig } from './config.ts'
 import { createGitInfo } from './git-info.ts'
 import { createItemStore } from './items.ts'
@@ -27,7 +27,7 @@ function main(): void {
   const token = randomBytes(24).toString('hex')
   const server = createManageServer({
     store: createItemStore({ root: REPO_ROOT, git: createGitInfo(REPO_ROOT) }),
-    registry: createRegistry(),
+    registry: createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents') }),
     client,
     token,
   })

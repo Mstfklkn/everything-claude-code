@@ -10,7 +10,7 @@ import { JSDOM } from 'jsdom'
 import type { AgentClient } from '../src/client/client.ts'
 import { createItemStore } from '../src/manage/items.ts'
 import { createManageServer } from '../src/manage/server.ts'
-import { createRegistry } from '../src/registry/agents.ts'
+import { createDiskRegistry } from '../src/registry/disk-registry.ts'
 
 const TOKEN = 'dom-test-token-0123456789abcdef012345'
 const AGENT = '---\nname: planner\ndescription: Plans things.\ntools: Read, Grep, Glob\nmodel: opus\n---\n\nYou are a planner.\n'
@@ -19,12 +19,30 @@ let root: string
 let server: Server
 let base: string
 
+let breakStream = false
+let manyEvents = false
+let polls = 0
+
 const client: AgentClient = {
   listAgents: async () => [],
   startRun: async () => ({ id: 'r1', agent: 'planner', task: 't', status: 'running', createdAt: 1 }),
-  getRun: async (id) => ({ id, agent: 'planner', task: 't', status: 'succeeded', result: 'the <b>plan</b>', createdAt: 1 }),
+  getRun: async (id) => {
+    polls += 1
+    return { id, agent: 'planner', task: 't', status: 'succeeded', result: 'the <b>plan</b>', createdAt: 1 }
+  },
   cancelRun: async (id) => ({ id, agent: 'planner', task: 't', status: 'cancelled', createdAt: 1 }),
-  streamEvents: async function* () {},
+  streamEvents: async function* () {
+    if (breakStream) throw new Error('stream down')
+    if (manyEvents) {
+      for (let i = 1; i <= 2100; i += 1) yield { seq: i, type: 'message', data: { kind: 'tool', name: `Tool${i}` } }
+      yield { seq: 2101, type: 'status', data: { status: 'succeeded' } }
+      return
+    }
+    yield { seq: 1, type: 'status', data: { status: 'running' } }
+    yield { seq: 2, type: 'message', data: { kind: 'tool', name: 'Read' } }
+    yield { seq: 3, type: 'message', data: { kind: 'text', text: 'Working on <i>it</i>' } }
+    yield { seq: 4, type: 'status', data: { status: 'succeeded' } }
+  },
 }
 
 before(async () => {
@@ -33,7 +51,7 @@ before(async () => {
   fs.writeFileSync(path.join(root, 'agents/planner.md'), AGENT)
   server = createManageServer({
     store: createItemStore({ root, git: { status: async () => 'modified', diff: async () => '+ added line' } }),
-    registry: createRegistry(),
+    registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
     client,
     token: TOKEN,
     log: () => {},
@@ -55,7 +73,14 @@ async function openPage(hash = `#token=${TOKEN}`): Promise<JSDOM> {
     pretendToBeVisual: true,
   })
   const win = dom.window as unknown as Record<string, unknown>
-  win.fetch = (input: string, init?: RequestInit) => fetch(new URL(input, base), init)
+  win.TextDecoder = TextDecoder
+  win.fetch = (input: string, init?: RequestInit & { signal?: AbortSignal }) => {
+    // jsdom's AbortSignal is not Node's, so bridge it.
+    const bridge = new AbortController()
+    init?.signal?.addEventListener('abort', () => bridge.abort())
+    return fetch(new URL(input, base), { ...init, signal: bridge.signal })
+  }
+  dom.window.eval(await (await fetch(base + '/commands.js')).text())
   dom.window.eval(await (await fetch(base + '/app.js')).text())
   return dom
 }
@@ -137,14 +162,183 @@ test('creating an agent through the form', async () => {
   assert.match(fs.readFileSync(path.join(root, 'agents/sql-reviewer.md'), 'utf8'), /2\. Check locks/)
 })
 
-test('a run result is shown as text, never as markup', async () => {
-  const dom = await openPage()
+async function startRunFromTab(dom: JSDOM): Promise<void> {
   await until(() => text(dom).includes('planner'), 'item list')
   click(dom, (b) => b.textContent === 'Çalıştır')
   await until(() => dom.window.document.querySelector('textarea') !== null, 'run tab')
   ;(dom.window.document.querySelector('textarea') as HTMLTextAreaElement).value = 'plan it'
   click(dom, (b) => b.textContent === 'Çalıştır' && b.classList.contains('primary'))
-  await until(() => dom.window.document.querySelector('pre') !== null, 'result')
-  assert.equal(dom.window.document.querySelector('pre')?.textContent, 'the <b>plan</b>')
-  assert.equal(dom.window.document.querySelector('pre b'), null)
+}
+
+const term = (dom: JSDOM) => dom.window.document.getElementById('term') as HTMLElement
+
+test('running opens the terminal dock and streams the details live', async () => {
+  breakStream = false
+  const dom = await openPage()
+  const dock = dom.window.document.getElementById('dock') as HTMLElement
+  assert.equal(dock.hidden, true)
+  await startRunFromTab(dom)
+  await until(() => !dock.hidden, 'dock visible')
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  const output = term(dom).textContent ?? ''
+  assert.match(output, /\[run\] /)
+  assert.match(output, /\[status\] running/)
+  assert.match(output, /\[tool\] Read/)
+  assert.match(output, /Working on <i>it<\/i>/)
+  assert.ok(output.indexOf('[tool] Read') < output.indexOf('--- result ---'))
+  assert.equal(dom.window.document.getElementById('dock-status')?.textContent, 'succeeded')
+  assert.equal((dom.window.document.getElementById('dock-cancel') as HTMLButtonElement).disabled, true)
+})
+
+test('terminal text is never interpreted as markup', async () => {
+  breakStream = false
+  const dom = await openPage()
+  await startRunFromTab(dom)
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  assert.match(term(dom).textContent ?? '', /the <b>plan<\/b>/)
+  assert.equal(term(dom).querySelector('b, i'), null)
+})
+
+test('the terminal stays open when you switch tabs', async () => {
+  breakStream = false
+  const dom = await openPage()
+  await startRunFromTab(dom)
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  click(dom, (b) => b.textContent === 'Ajanlar')
+  await until(() => dom.window.document.querySelector('.list') !== null, 'agents tab')
+  assert.equal((dom.window.document.getElementById('dock') as HTMLElement).hidden, false)
+  assert.match(term(dom).textContent ?? '', /--- result ---/)
+})
+
+test('if the stream breaks it falls back to polling and still shows the result', async () => {
+  breakStream = true
+  polls = 0
+  const dom = await openPage()
+  await startRunFromTab(dom)
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result after fallback')
+  assert.match(term(dom).textContent ?? '', /\[error\]/)
+  assert.ok(polls >= 1)
+  breakStream = false
+})
+
+test('clear and collapse buttons work', async () => {
+  breakStream = false
+  const dom = await openPage()
+  await startRunFromTab(dom)
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  click(dom, (b) => b.textContent === 'Daralt')
+  assert.ok(dom.window.document.getElementById('dock')?.classList.contains('collapsed'))
+  assert.ok(dom.window.document.body.classList.contains('dock-collapsed'))
+  click(dom, (b) => b.textContent === 'Aç')
+  assert.ok(!dom.window.document.getElementById('dock')?.classList.contains('collapsed'))
+  click(dom, (b) => b.textContent === 'Temizle')
+  assert.equal(term(dom).textContent, '')
+})
+
+test('the terminal keeps at most 2000 lines and drops the oldest', async () => {
+  manyEvents = true
+  const dom = await openPage()
+  await startRunFromTab(dom)
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  manyEvents = false
+  assert.ok(term(dom).childElementCount <= 2000)
+  const output = term(dom).textContent ?? ''
+  assert.doesNotMatch(output, /\[tool\] Tool1\n/)
+  assert.match(output, /\[tool\] Tool2100\n/)
+})
+
+const type = async (dom: JSDOM, line: string) => {
+  const input = dom.window.document.getElementById('dock-input') as HTMLInputElement
+  input.value = line
+  dom.window.document.getElementById('dock-form')?.dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+}
+const key = (dom: JSDOM, name: string) =>
+  (dom.window.document.getElementById('dock-input') as HTMLElement).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, cancelable: true }))
+
+async function openTerminalTab(): Promise<JSDOM> {
+  const dom = await openPage()
+  await until(() => text(dom).includes('planner'), 'item list')
+  click(dom, (b) => b.textContent === 'Terminal')
+  await until(() => /Terminal hazır/.test(term(dom).textContent ?? ''), 'welcome')
+  return dom
+}
+
+test('the Terminal button opens the dock with an input line', async () => {
+  const dom = await openTerminalTab()
+  assert.equal((dom.window.document.getElementById('dock') as HTMLElement).hidden, false)
+  assert.equal(dom.window.document.activeElement?.id, 'dock-input')
+  assert.match(term(dom).textContent ?? '', /kabuk değildir/)
+})
+
+test('typed commands run and print their output; help and agents work', async () => {
+  const dom = await openTerminalTab()
+  await type(dom, 'help')
+  await until(() => /run <ajan> <görev>/.test(term(dom).textContent ?? ''), 'help')
+  await type(dom, 'agents')
+  await until(() => /builtin-explore \(builtin\)/.test(term(dom).textContent ?? ''), 'agents')
+  assert.match(term(dom).textContent ?? '', /planner \(repo\)/)
+  assert.match(term(dom).textContent ?? '', /web-fetch \(kullanılamaz\)/)
+})
+
+test('anything that is not a terminal command is refused, never executed', async () => {
+  const dom = await openTerminalTab()
+  await type(dom, 'rm -rf /')
+  await until(() => /Bilinmeyen komut: rm/.test(term(dom).textContent ?? ''), 'refusal')
+})
+
+test('run from the terminal streams the result into the same terminal', async () => {
+  breakStream = false
+  const dom = await openTerminalTab()
+  await type(dom, 'run planner plan it')
+  await until(() => /--- result ---/.test(term(dom).textContent ?? ''), 'result')
+  const output = term(dom).textContent ?? ''
+  assert.match(output, /\$ run planner plan it/)
+  assert.match(output, /\[tool\] Read/)
+  assert.match(output, /Terminal hazır/, 'earlier output is kept')
+})
+
+test('run with an unknown agent is refused before any request', async () => {
+  const dom = await openTerminalTab()
+  await type(dom, 'run nobody do things')
+  await until(() => /Bilinmeyen ajan: nobody/.test(term(dom).textContent ?? ''), 'unknown agent')
+})
+
+test('cancel says so when nothing is running; list and show print repository data', async () => {
+  const dom = await openTerminalTab()
+  await type(dom, 'cancel')
+  await until(() => /İptal edilecek çalışma yok/.test(term(dom).textContent ?? ''), 'cancel')
+  await type(dom, 'list agent')
+  await until(() => /agent planner - /.test(term(dom).textContent ?? ''), 'list')
+  await type(dom, 'show agent planner')
+  await until(() => /agent\/planner/.test(term(dom).textContent ?? ''), 'show')
+  assert.match(term(dom).textContent ?? '', /model: opus/)
+  assert.match(term(dom).textContent ?? '', /You are a planner\./)
+})
+
+test('arrow keys walk through the history and Tab completes', async () => {
+  const dom = await openTerminalTab()
+  const input = dom.window.document.getElementById('dock-input') as HTMLInputElement
+  await type(dom, 'help')
+  await type(dom, 'agents')
+  key(dom, 'ArrowUp')
+  assert.equal(input.value, 'agents')
+  key(dom, 'ArrowUp')
+  assert.equal(input.value, 'help')
+  key(dom, 'ArrowDown')
+  assert.equal(input.value, 'agents')
+  input.value = 'he'
+  key(dom, 'Tab')
+  assert.equal(input.value, 'help ')
+})
+
+test('the Run tab groups repository agents and Claude built-ins and shows notes', async () => {
+  const dom = await openPage()
+  await until(() => text(dom).includes('planner'), 'item list')
+  click(dom, (b) => b.textContent === 'Çalıştır')
+  await until(() => dom.window.document.querySelector('optgroup') !== null, 'run tab')
+  const groups = [...dom.window.document.querySelectorAll('optgroup')].map((g) => g.label)
+  assert.deepEqual(groups, ['Depo ajanları (agents/)', 'Claude yerleşik ajanları'])
+  const options = [...dom.window.document.querySelectorAll('optgroup:last-of-type option')].map((o) => (o as HTMLOptionElement).value)
+  assert.deepEqual(options, ['builtin-explore', 'builtin-general-purpose', 'builtin-plan'])
+  assert.match(text(dom), /Burada çalışmayan yerleşik ajanlar: web-fetch/)
 })
