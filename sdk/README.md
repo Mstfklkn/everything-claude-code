@@ -64,3 +64,39 @@ Security model:
 - Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs live in memory and are lost on restart. Not yet verified against a live run: that SDK hooks fire for subagent tool calls, and that a hook deny overrides `allowedTools` (documented by the SDK, but untested here).
 
 New API agents: add an `AgentSpec` to `src/registry/agents.ts` (keep tools read-only unless you mean otherwise).
+
+## Command-line client
+
+Talks to the local API and shows run events as they happen. Start the server in one terminal (`npm run sdk:serve`), then in another:
+
+```bash
+npm run sdk:client -- planner "add caching to the market API"   # live events, then the result
+npm run sdk:client -- --wait planner "..."                        # only the final result
+npm run sdk:client -- --json planner "..."                        # one JSON object per line
+npm run sdk:client -- --list                                      # available agents
+```
+
+```
+[run] 3c655416-...
+[status] queued
+[status] running
+[tool] Agent
+[tool] Read
+[text]
+Plan: step one, step two
+[status] succeeded
+
+--- result ---
+Final plan text
+```
+
+- Reads `AGENT_API_TOKEN` (and optional `AGENT_API_URL`, default `http://127.0.0.1:8787`) from the environment; `.env` is loaded automatically.
+- Ctrl+C cancels the run on the server and exits with 130. Exit codes: 0 success, 1 failed run or server error, 2 usage or configuration error.
+- It refuses to send the token to a non-local URL, and strips terminal control characters from model output.
+- The same code is available as a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
+
+## Testing without spending anything
+
+`npm run sdk:test` never calls a model. Agent runs are replayed from hand-written SDK message sequences (`tests/helpers/fixtures.ts`) through the real `streamAgent`, API server and client, so message mapping, sandbox options, the path-guard hook, cancellation, timeouts, SSE and the CLI are all exercised end to end. The fixtures follow the SDK's message types; if the SDK's output format changes, update them.
+
+What this cannot prove is how a real model behaves (for example that it never attempts a blocked tool). That needs a live run, which spends money, so it is a manual check: start the server, run the client, and watch `tool call denied` entries in the server log.

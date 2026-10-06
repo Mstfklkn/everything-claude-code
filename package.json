@@ -7,7 +7,8 @@
     "sdk:run": "tsx --env-file-if-exists=.env sdk/src/index.ts",
     "sdk:typecheck": "tsc -p tsconfig.json",
     "sdk:test": "node --import tsx --test --test-timeout=30000 sdk/tests/*.test.ts",
-    "sdk:serve": "tsx --env-file-if-exists=.env sdk/src/server/main.ts"
+    "sdk:serve": "tsx --env-file-if-exists=.env sdk/src/server/main.ts",
+    "sdk:client": "tsx --env-file-if-exists=.env sdk/src/client/main.ts"
   },
   "repository": {
     "type": "git",
