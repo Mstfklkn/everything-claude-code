@@ -1,41 +1,74 @@
 # Agent SDK
 
-Claude Agent SDK code for this repo. Subagents are defined once in `../agents/*.md` and loaded here via `loadAgentDefinitions`, so Claude Code and the SDK share the same definitions.
+Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) in this repository. It reuses the agents in `../agents/*.md`, so Claude Code and the SDK share the same definitions.
+
+| Part | What it is | Entry point |
+|---|---|---|
+| **Runner** | Runs an agent headlessly in a read-only sandbox | `src/lib/run-agent.ts` |
+| **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
+| **Client** | Command-line client that shows run events live | `npm run sdk:client` |
+| **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
+
+Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
+
+## Quick start
+
+```bash
+npm install
+echo "AGENT_API_TOKEN=$(openssl rand -hex 24)" >> .env   # local token for the API (.env is git-ignored)
+npm run sdk:serve                                        # terminal 1: http://127.0.0.1:8787
+npm run sdk:client -- planner "add caching to the market API"   # terminal 2: live events, then the result
+npm run sdk:test                                         # test suite (never calls a model)
+```
+
+## Authentication and cost
+
+- By default the SDK uses **your Claude Code login**; no API key is needed (this is how the runs in this repo were verified). You can set `ANTHROPIC_API_KEY` instead.
+- Real runs spend model usage. Each run is capped (`maxBudgetUsd`, 1 USD by default, set in `src/config/defaults.ts`), and the API limits concurrency and run time (see the security model below). The test suite spends nothing.
+- With a Claude plan, SDK usage draws from the plan's limits (see Anthropic's [support article](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan); the details have changed before). Anthropic does not allow third parties to offer claude.ai login in their products; this repository is meant for your own local use. Read the current [terms](https://code.claude.com/docs/en/legal-and-compliance) before relying on it.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `src/agents/` | Main agents (one file each) |
-| `src/subagents/` | Loads `agents/*.md` into SDK `AgentDefinition`s |
-| `src/config/` | Default options (read-only tools, `default` permission mode) |
-| `src/lib/` | `runAgent` wrapper: input validation, options, error handling |
-| `src/hooks/`, `src/tools/` | SDK hook callbacks and custom MCP tools (empty for now) |
-| `tests/` | `node:test` suites |
+| `src/lib/` | `runAgent` / `streamAgent`, message mapping, logger |
+| `src/config/` | Defaults: read-only tools, permission mode, turn and spend caps |
+| `src/subagents/` | Loads `agents/*.md` into SDK `AgentDefinition`s; frontmatter splitter |
+| `src/hooks/` | `path-guard.ts`, the `PreToolUse` hook that confines file tools to the repo |
+| `src/registry/` | Server-side allow-list of agents the API may run |
+| `src/server/` | HTTP server: router, middleware (auth, host check, rate limit, body), routes, SSE |
+| `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus) and the in-memory run store |
+| `src/client/` | API client library and CLI |
+| `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
+| `src/agents/` | Example agent used by `npm run sdk:run` |
+| `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
 
 ## Commands
 
-```bash
-cp .env.example .env            # set ANTHROPIC_API_KEY (or sign in with Claude Code)
-npm run sdk:test                # unit tests
-npm run sdk:typecheck           # tsc --noEmit
-npm run sdk:run -- "your task"  # runs the example agent
-```
+| Command | What it does |
+|---|---|
+| `npm run sdk:serve` | Start the local agent API (reads `.env`) |
+| `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
+| `npm run sdk:agent -- <command>` | Generator: `new`, `validate`, `list`, `show` |
+| `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
+| `npm run sdk:test` | SDK tests (offline, free) |
+| `npm run sdk:typecheck` | `tsc --noEmit` |
+| `npm test` | SDK tests, then the hook and utils tests in `tests/` |
 
-## Adding an agent
+Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_API_URL` (client, default `http://127.0.0.1:8787`), `ANTHROPIC_API_KEY` (optional).
 
-1. Create `src/agents/my-agent.ts` that calls `runAgent({ prompt }, overrides)`.
-2. Widen `allowedTools` / `permissionMode` only through explicit overrides.
-3. Add a subagent by dropping a markdown file with `name`, `description`, `tools`, `model` frontmatter into `../agents/`.
+## The runner and its sandbox
+
+`runAgent` / `streamAgent` (`src/lib/run-agent.ts`) start one agent session and yield client-safe messages: text and tool *names* only. Tool inputs, tool results and thinking never leave the process. `buildOptions` applies the sandbox:
+
+- `tools` limits what the model can see (`allowedTools` alone only auto-approves). Bash, Write, Edit, NotebookEdit and the web tools are disallowed on top of that.
+- Only the subagents named by the agent's spec are loaded from `agents/*.md`.
+- The run ignores user and project settings, plugins and MCP servers (`settingSources: []`), so your own hooks and rules do not leak into it. `AGENT_API_TOKEN` is not passed to the agent process.
+- `src/hooks/path-guard.ts` runs before every tool call. `Read`, `Grep` and `Glob` outside the repo (symlinks, `..`, `~`, absolute or brace-smuggled globs, control characters) are denied, as are secret-looking files (`.env*`, keys, certificates, credentials, `.git`/`.ssh`/`.aws` directories), judged on the resolved target with Unicode folding. Any tool other than Read, Grep, Glob and Agent is denied. Every denial is logged (tool name and reason only).
 
 ## Local agent API
 
-HTTP API over the agents, bound to `127.0.0.1` only (no new dependencies, plain `node:http`).
-
-```bash
-echo "AGENT_API_TOKEN=$(openssl rand -hex 24)" >> .env   # also set ANTHROPIC_API_KEY
-npm run sdk:serve                                        # http://127.0.0.1:8787
-```
+Plain `node:http`, no framework, bound to `127.0.0.1`.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -54,20 +87,17 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<id>/events
 ```
 
-Security model:
-- Loopback bind, mandatory bearer token (at least 32 characters, constant-time compare), non-local `Host` rejected (DNS rebinding), no CORS headers. Unauthenticated callers get 401 for every route except `/health`.
-- 64 KB body limit (the connection is closed on overflow). Rate limits: 120 req/min authenticated, and a separate 20 req/min bucket for requests without a valid token.
-- Max 2 concurrent runs, 5 min run timeout (the run fails at the deadline; its slot is freed once the agent actually stops), `wait: true` requests cancel their run if the client disconnects, per-run spend cap (`maxBudgetUsd`), at most 500 message events and 100k result characters per run, and the newest 200 runs are kept in memory.
-- Agents and their tools come from `src/registry/agents.ts`; clients cannot set tools or permission modes. Errors from the agent are logged server-side and clients only see a generic message.
-- Agent sandbox (`src/lib/run-agent.ts`): `tools` limits what the model can see (`allowedTools` alone only auto-approves), Bash/Write/Edit/WebFetch/WebSearch are disallowed, only the registry's subagents are loaded, and the run ignores user/project settings, plugins and MCP servers (`settingSources: []`). `AGENT_API_TOKEN` is removed from the environment before agents start.
-- Path guard (`src/hooks/path-guard.ts`, a `PreToolUse` hook on every tool): `Read`/`Grep`/`Glob` outside the repo (symlinks, `..`, `~`, absolute or brace-smuggled globs, control characters) are denied, as are secret-looking files (`.env*`, keys, certificates, credentials, `.git`/`.ssh`/`.aws` directories) judged on the resolved target with Unicode folding, and any tool that is not Read/Grep/Glob/Agent.
-- Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs live in memory and are lost on restart. Not yet verified against a live run: that SDK hooks fire for subagent tool calls, and that a hook deny overrides `allowedTools` (documented by the SDK, but untested here).
+Callable agents live in `src/registry/agents.ts` (`planner` and `architect`, both read-only). To add one, add an `AgentSpec` there and keep its tools read-only unless you mean otherwise.
 
-New API agents: add an `AgentSpec` to `src/registry/agents.ts` (keep tools read-only unless you mean otherwise).
+### Security model
+
+- Loopback bind, mandatory bearer token (at least 32 characters, constant-time compare), non-local `Host` rejected (DNS rebinding), no CORS headers. Unauthenticated callers get 401 for every route except `/health`.
+- 64 KB body limit (the connection is closed on overflow). Rate limits: 120 req/min authenticated, plus a separate 20 req/min bucket for requests without a valid token.
+- At most 2 concurrent runs, a 5 minute run timeout (the run fails at the deadline; its slot is freed once the agent actually stops), `wait: true` requests cancel their run if the client disconnects, at most 500 message events and 100k result characters per run, and the newest 200 runs are kept in memory.
+- Clients cannot choose tools, permission modes or models; they only send a task. Errors from the agent are logged on the server and clients see a generic message.
+- Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs live in memory and are lost on restart.
 
 ## Command-line client
-
-Talks to the local API and shows run events as they happen. Start the server in one terminal (`npm run sdk:serve`), then in another:
 
 ```bash
 npm run sdk:client -- planner "add caching to the market API"   # live events, then the result
@@ -90,20 +120,14 @@ Plan: step one, step two
 Final plan text
 ```
 
-- Reads `AGENT_API_TOKEN` (and optional `AGENT_API_URL`, default `http://127.0.0.1:8787`) from the environment; `.env` is loaded automatically.
+- Reads `AGENT_API_TOKEN` and the optional `AGENT_API_URL` from the environment; `.env` is loaded automatically.
 - Ctrl+C cancels the run on the server and exits with 130. Exit codes: 0 success, 1 failed run or server error, 2 usage or configuration error.
 - It refuses to send the token to a non-local URL, and strips terminal control characters from model output.
-- The same code is available as a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
-
-## Testing without spending anything
-
-`npm run sdk:test` never calls a model. Agent runs are replayed from hand-written SDK message sequences (`tests/helpers/fixtures.ts`) through the real `streamAgent`, API server and client, so message mapping, sandbox options, the path-guard hook, cancellation, timeouts, SSE and the CLI are all exercised end to end. The fixtures follow the SDK's message types; if the SDK's output format changes, update them.
-
-What this cannot prove is how a real model behaves (for example that it never attempts a blocked tool). That needs a live run, which spends money, so it is a manual check: start the server, run the client, and watch `tool call denied` entries in the server log.
+- The same code is a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
 
 ## Generator for agents, skills and slash commands
 
-Designs new Claude Code building blocks with validation and safe defaults. From Claude Code use `/everything-claude-code:new-agent`, `:new-skill` or `:new-command` (an interview, a preview, then a save after you confirm), or work directly from the terminal. Add `--kind agent|skill|command` (default `agent`) to any generator command.
+Designs new Claude Code building blocks with validation and safe defaults. From Claude Code use `/everything-claude-code:new-agent`, `:new-skill` or `:new-command` (an interview, a preview, then a save after you confirm), or work from the terminal. Add `--kind agent|skill|command` (default `agent`) to any generator command.
 
 ```bash
 # an agent (agents/<name>.md)
@@ -126,6 +150,18 @@ npm run sdk:agent -- list | show <name> [--kind ...]
 - **Preview by default.** Nothing is written without `--write`; an existing item is never replaced without `--force`. Names are unique per kind.
 - **Least privilege.** Agents get read-only tools by default. For skills and commands, `allowed-tools` pre-approves tools (they then run without a permission prompt), so it is empty by default. Write, Edit, Bash, NotebookEdit and the web tools need `--allow-risky-tools` and always produce a warning.
 - **Validation.** Kebab-case names, single-line frontmatter values (no injection), known tools and models, secret scan, name collisions, and advice on weak descriptions or missing steps. Agents whose text relies on shell commands (for example `git diff`) without having Bash are flagged. Files are written atomically and never through a symlink.
-- **`--ai` mode** asks a model (no tools, small spend cap, your Claude Code login) for the text only. For agents the prompt lists the tools the agent will have so the steps stay feasible. The model cannot choose tools, permissions or the model name; its output goes through the same validation before anything is saved.
-- **`validate` on existing files.** Unknown tools, unknown models, secrets and name mismatches are errors. A skill or command without frontmatter or description is only a warning: it works, but Claude Code cannot list it without a description (most of this repo's commands are in that state). Pre-approved risky tools are warnings too.
-- A generated item appears in other Claude Code sessions after the plugin is updated; the installed copy is a cached snapshot.
+- **`--ai` mode** asks a model (no tools, small spend cap) for the text only. For agents the prompt lists the tools the agent will have so the steps stay feasible. The model cannot choose tools, permissions or the model name; its output goes through the same validation before anything is saved.
+- **`validate` on existing files.** Unknown tools, unknown models, secrets and name mismatches are errors. A skill or command without frontmatter or description is only a warning: it works, but Claude Code does not list it without a description. At the time of writing 11 of this repo's 18 commands are in that state, so `npm run sdk:agent -- validate --kind command` is a quick way to find them.
+- A generated item appears in other Claude Code sessions only after the plugin is updated; the installed copy is a cached snapshot.
+
+## Testing
+
+`npm run sdk:test` never calls a model. Agent runs are replayed from hand-written SDK message sequences (`tests/helpers/fixtures.ts`) through the real `streamAgent`, API server, client and CLI, so message mapping, sandbox options, the path-guard hook, cancellation, timeouts, SSE and the generator are exercised end to end. The fixtures follow the SDK's message types; if the SDK's output format changes, update them.
+
+Checked against live runs (not part of the automated suite, because they spend usage):
+
+- the API end to end: start, SSE stream, result, with the Claude Code login and no API key;
+- the path guard on a real subagent: reads outside the repo and of `.env*` files were denied and logged, even though `Read` was in `allowedTools`, so hook denials do fire for subagent tool calls and override `allowedTools`;
+- the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
+
+Not verified live: that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.

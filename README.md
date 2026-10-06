@@ -395,7 +395,7 @@ These configs work for my workflow. You should:
 
 ## Türkçe Kullanım Kılavuzu
 
-Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli çalışmayı** Türkçe anlatır. Ayrıntılı akış diyagramları ve örnekler için: [docs/AKIS.md](docs/AKIS.md).
+Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli çalışmayı** Türkçe anlatır. Oturumun baştan sona nasıl aktığını örneklerle görmek için: [WORKFLOW.tr.md](WORKFLOW.tr.md). Ajan, skill ve komut üretici ile yerel ajan API'si için: [sdk/README.md](sdk/README.md) (İngilizce).
 
 **İçindekiler**
 
@@ -405,10 +405,12 @@ Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli �
 4. [10 dakikada başlangıç](#10-dakikada-başlangıç)
 5. [Hangi durumda hangi komut?](#hangi-durumda-hangi-komut)
 6. [Ajanlar](#ajanlar)
-7. [Hook'lar: otomatik olanlar](#hooklar-otomatik-olanlar)
-8. [MCP sunucuları](#mcp-sunucuları)
-9. [Özelleştirme](#özelleştirme)
-10. [Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)
+7. [Ajan, skill ve komut üretici](#ajan-skill-ve-komut-üretici)
+8. [Hook'lar: otomatik olanlar](#hooklar-otomatik-olanlar)
+9. [SDK ve yerel ajan API'si](#sdk-ve-yerel-ajan-apisi)
+10. [MCP sunucuları](#mcp-sunucuları)
+11. [Özelleştirme](#özelleştirme)
+12. [Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)
 
 ### Gereksinimler
 
@@ -416,6 +418,7 @@ Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli �
 |---|---|---|
 | Claude Code | Eklenti burada çalışır | `claude --version` |
 | Node.js 18+ | Hook script'leri Node.js ile yazıldı | `node --version` |
+| Node.js 22.9+ (yalnızca `sdk/` için) | SDK, yerel API, istemci ve üretici | `node --version` |
 | Git | `stop-check`, `/code-review`, `/checkpoint` kullanır | `git --version` |
 | tmux (önerilir) | Dev server komutları tmux dışında engellenir | `tmux -V` |
 | GitHub CLI `gh` (isteğe bağlı) | PR akışı için | `gh --version` |
@@ -495,6 +498,7 @@ git commit -m "feat: add avatar upload"
 | Büyük refaktör | `/checkpoint create` → `/refactor-clean` → `/checkpoint verify` |
 | Çok adımlı iş | `/orchestrate feature "JWT girişi ekle"` |
 | Zor bir sorunu çözdünüz | `/learn` |
+| Yeni ajan, skill veya komut tasarlamak | `/new-agent`, `/new-skill`, `/new-command` ([üretici](#ajan-skill-ve-komut-üretici)) |
 
 | Komut | Ne yapar |
 |---|---|
@@ -507,6 +511,7 @@ git commit -m "feat: add avatar upload"
 | `/checkpoint` | `create`, `verify`, `list` ile durum noktaları |
 | `/orchestrate` | `feature`, `bugfix`, `refactor`, `security` ajan zincirleri |
 | `/learn` | Oturumdan yeniden kullanılabilir desen çıkarır (`~/.claude/skills/learned/`) |
+| `/new-agent`, `/new-skill`, `/new-command` | Görüşme yapar, önizleme gösterir, onayınızla yeni ajan, skill veya komut dosyası oluşturur |
 | `/refactor-clean`, `/test-coverage`, `/update-docs`, `/update-codemaps`, `/setup-pm`, `/eval` | Ölü kod temizliği, kapsam raporu, doküman ve kod haritası, paket yöneticisi, değerlendirme |
 
 ### Ajanlar
@@ -616,6 +621,39 @@ Not: `/code-review`, `/build-fix`, `/refactor-clean`, `/update-docs` ve `/update
 
 `/orchestrate bugfix` zincirinin ilk adımı olan `explorer` bu klasörde tanımlı bir ajan değildir; o zincirde bu adımı Claude kendisi yürütür.
 
+### Ajan, skill ve komut üretici
+
+Yeni bir ajan, skill veya slash komutunu elle yazmak yerine üreticiyle tasarlayın. Ad, açıklama, araçlar ve model doğrulanır; dosya yalnızca önizlemeyi onaylayınca yazılır.
+
+| Ne | Claude Code içinde | Oluşan dosya |
+|---|---|---|
+| Ajan | `/new-agent <isteğiniz>` | `agents/<ad>.md` |
+| Skill | `/new-skill <isteğiniz>` | `skills/<ad>/SKILL.md` |
+| Slash komutu | `/new-command <isteğiniz>` | `commands/<ad>.md` |
+
+Komutlar kısa bir görüşme yapar, **önce önizleme** gösterir, siz onaylayınca kaydeder. Eklenti adıyla tam yazım `/everything-claude-code:new-agent` biçimindedir. Aynı iş terminalden de yapılır:
+
+```bash
+npm install                                          # bir kez, repo kökünde
+npm run sdk:agent -- new --name sql-reviewer \
+  --description "Reviews SQL migrations. Use PROACTIVELY when a migration file changes." \
+  --role "a senior database migration reviewer" \
+  --step "Read the changed migration" --rule "Never run SQL"     # yalnızca önizleme
+npm run sdk:agent -- new ... --write                           # kaydet
+npm run sdk:agent -- new --kind skill --ai "güvenli veritabanı migration'ları için bir skill"
+npm run sdk:agent -- validate --kind command                   # var olanları denetle
+npm run sdk:agent -- list | show <ad>                          # --kind agent|skill|command
+```
+
+- **Dil:** Şablon İngilizce üretilir (`You are <role>.`, `## Process` ...). Mevcut ajanlarınızla tutarlı olması için `--role`, `--step`, `--rule` ve `--description` değerlerini İngilizce yazın; `description` içinde ne zaman kullanılacağını (`Use PROACTIVELY when ...`) belirtin, Claude ajanı buna bakarak seçer.
+- **Güvenli varsayılanlar:** `--write` olmadan hiçbir şey yazılmaz; var olan bir öğe `--force` olmadan değişmez. Adlar tür başına benzersizdir.
+- **En az yetki:** Ajanlar varsayılan olarak salt okunurdur (`Read`, `Grep`, `Glob`). `Write`, `Edit`, `Bash`, `NotebookEdit` ve web araçları `--allow-risky-tools` ister ve her zaman uyarı üretir. Skill ve komutlardaki `allowed-tools`, aracı **izin sormadan** çalıştırır, bu yüzden varsayılan olarak boştur.
+- **Doğrulama:** kebab-case ad, tek satırlı ön yazı değerleri (enjeksiyon engeli), bilinen araç ve model, sır taraması, ad çakışması, zayıf açıklama ve eksik adım uyarıları. Metni kabuk komutlarına (`git diff` gibi) dayanan ama `Bash` aracı olmayan ajan uyarılır.
+- **`--ai` modu:** Taslak metni bir model yazar (araçsız, küçük harcama sınırıyla). Model araç, izin veya model adı **seçemez**; çıktı aynı doğrulamadan geçmeden hiçbir şey kaydedilmez. Claude Code girişinizle çalışır ve kullanım limitinizden harcar.
+- **`validate` bulguları:** Bilinmeyen araç veya model, sır ve ad uyuşmazlığı hatadır. Ön yazısı veya `description` alanı olmayan skill ya da komut yalnızca uyarıdır: çalışır ama Claude Code açıklaması olmayan komutu listelemez. Bu repoda 18 komutun 11'inde ön yazı yok; `npm run sdk:agent -- validate --kind command` bunları gösterir.
+
+> **Dikkat:** `/new-*` komutları `npm run sdk:agent` çalıştırır, yani bu reponun klonunda `npm install` yapılmış olmalıdır. Eklentiyi başka bir projeye kursanız bile üretici o projede çalışmaz. Üretilen öğe de diğer oturumlarda ancak eklenti güncellenince görünür (kurulu kopya bir önbellek anlık görüntüsüdür).
+
 ### Hook'lar: otomatik olanlar
 
 | Ne olur | Hook | Etki |
@@ -636,6 +674,39 @@ export COMPACT_THRESHOLD=80          # compact önerisi eşiği (varsayılan 50)
 export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 ```
 
+### SDK ve yerel ajan API'si
+
+`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Dört parçası vardır:
+
+| Parça | Ne yapar | Komut |
+|---|---|---|
+| Çalıştırıcı | Bir ajanı salt okunur bir sandbox içinde çalıştırır | `npm run sdk:run -- "görev"` |
+| Yerel ajan API'si | `127.0.0.1` üzerinde çalışan HTTP sunucusu: çalıştırma başlatır, olayları akıtır, iptal eder | `npm run sdk:serve` |
+| İstemci | API'ye bağlanır, olayları **canlı** gösterir | `npm run sdk:client -- planner "görev"` |
+| Üretici | Ajan, skill ve komut üretir ([yukarıda](#ajan-skill-ve-komut-üretici)) | `npm run sdk:agent -- new ...` |
+
+```bash
+npm install
+echo "AGENT_API_TOKEN=$(openssl rand -hex 24)" >> .env     # .env git'e girmez
+npm run sdk:serve                                          # 1. terminal
+npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. terminal
+```
+
+İstemci çıktısı olayları oluştukları anda yazar (`[status] running`, `[tool] Read`, `[text]` ...), sonunda sonucu verir. `Ctrl+C` çalışmayı sunucuda da iptal eder. `--wait` yalnızca sonucu, `--json` her olay için bir JSON satırı yazar, `--list` ajanları listeler.
+
+**Kimlik doğrulama ve maliyet.** API anahtarı gerekmez; SDK **Claude Code girişinizi** kullanır (isterseniz `ANTHROPIC_API_KEY` verebilirsiniz). Gerçek çalıştırmalar kullanım limitinizden harcar; her çalışma `maxBudgetUsd` ile (varsayılan 1 USD) sınırlıdır. Abonelikle SDK kullanımının koşulları Anthropic tarafından değiştirilebiliyor; kullanmadan önce [destek sayfasına](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) ve [kullanım koşullarına](https://code.claude.com/docs/en/legal-and-compliance) bakın. Bu depo kendi yerel kullanımınız içindir.
+
+**Güvenlik özeti:**
+
+- Yalnızca `127.0.0.1`'e bağlanır; en az 32 karakterlik token zorunludur; yerel olmayan `Host` başlığı reddedilir; CORS yoktur. Token'sız istekler `/health` dışında 401 alır.
+- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `sdk/src/registry/agents.ts` içindedir (`planner` ve `architect`, ikisi de salt okunur).
+- Sandbox: model yalnızca `Read`, `Grep`, `Glob` ve `Agent` araçlarını görür; `Bash`, `Write`, `Edit` ve web araçları kapalıdır; kullanıcı ve proje ayarları, eklentiler ve MCP sunucuları çalışmaya karışmaz; `AGENT_API_TOKEN` ajana geçmez.
+- Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
+- Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar bellekte tutulur, sunucu kapanınca silinir.
+- Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir. Sırları repoya koymayın veya `.gitignore`'da tutun.
+
+**Testler** model çağırmaz ve para harcamaz: `npm run sdk:test`. Ajan çalışmaları elle yazılmış SDK mesaj dizilerinden tekrar oynatılır; API, istemci, yol koruması ve üretici uçtan uca denenir. `npm test` SDK testlerini ve ardından hook testlerini çalıştırır. Gerçek çalıştırmalarla doğrulananlar ve doğrulanmayanlar için [sdk/README.md](sdk/README.md) dosyasına bakın.
+
 ### MCP sunucuları
 
 `mcp-configs/mcp-servers.json` içindeki sunucuları `~/.claude.json` dosyasına kopyalayın, `YOUR_*_HERE` yer tutucularını kendi anahtarlarınızla değiştirin ve anahtarları **asla commit etmeyin**. Hepsini aynı anda açmayın: proje başına 10'dan az etkin MCP tutun, kullanmadıklarınızı `disabledMcpServers` ile kapatın.
@@ -644,10 +715,12 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 
 | Eklemek istediğiniz | Dosya |
 |---|---|
-| Komut | `commands/benim-komutum.md` (`description` ön yazısıyla) |
-| Ajan | `agents/benim-ajanim.md` (`name`, `description`, `tools`, `model` ön yazısıyla) |
-| Skill | `skills/benim-skill/SKILL.md` |
+| Komut | `commands/benim-komutum.md` (`description` ön yazısıyla; yoksa Claude Code komutu listelemez) veya `/new-command` |
+| Ajan | `agents/benim-ajanim.md` (`name`, `description`, `tools`, `model` ön yazısıyla) veya `/new-agent` |
+| Skill | `skills/benim-skill/SKILL.md` veya `/new-skill` |
 | Hook | `scripts/hooks/benim-hook.js` yazın, `hooks/hooks.json`'a ekleyin, `tests/hooks/hooks.test.js`'e test yazın |
+
+Elle yazmak yerine [üreticiyi](#ajan-skill-ve-komut-üretici) kullanırsanız dosya doğrulanır ve önizlenir.
 
 Hook script'inde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemMessage })` ile verin. Çağrıyı engellemek için `process.exit(2)` kullanın.
 
@@ -663,8 +736,15 @@ Hook script'inde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemM
 | Önceki oturum notu gelmiyor | Not 7 günden eski veya proje yolu farklı; `~/.claude/session-notes/` altına bakın |
 | Bağlam çabuk doluyor | Gereksiz MCP'leri kapatın, mantıklı noktada `/compact` kullanın |
 | Hook hiç çalışmıyor | `node --version` ve elle kurulumda mutlak yolu kontrol edin |
+| Yeni ajan, skill veya komut başka oturumda görünmüyor | Kurulu eklenti eski bir anlık görüntüdür; `/plugin` ile güncelleyin ve Claude Code'u yeniden başlatın |
+| Komut `/help` listesinde yok | `description` ön yazısı eksik olabilir: `npm run sdk:agent -- validate --kind command` |
+| `sdk:serve`: `AGENT_API_TOKEN must be set` | `.env` içine en az 32 karakterlik token ekleyin: `openssl rand -hex 24` |
+| İstemci: `Cannot reach http://127.0.0.1:8787` | Sunucu kapalı; başka bir terminalde `npm run sdk:serve` çalıştırın |
+| İstemci: `Unauthorized` (401) | İstemcideki ve sunucudaki `AGENT_API_TOKEN` farklı; sunucuyu `.env` değiştikten sonra yeniden başlatın |
+| Port dolu | `.env` içinde `AGENT_API_PORT` değiştirin |
+| `Too many active runs` (429) | Aynı anda en fazla 2 çalışma var; birini iptal edin veya bitmesini bekleyin |
 
-Testleri çalıştırmak için: `node tests/run-all.js`
+Testleri çalıştırmak için: `node tests/run-all.js` (hook ve yardımcılar), `npm run sdk:test` (SDK, model çağırmaz) veya ikisi birden: `npm test`.
 
 ---
 
