@@ -84,3 +84,8 @@ test('loadAgentDefinitions loads the real repo agents', () => {
 test('loadAgentDefinitions throws for a missing directory', () => {
   assert.throws(() => loadAgentDefinitions('/nonexistent/agents-dir'), /not found/i)
 })
+
+test('parseAgentMarkdown unescapes double-quoted values', () => {
+  const { definition } = parseAgentMarkdown('---\nname: a\ndescription: "say \\"hi\\" \\\\ ok"\n---\nbody')
+  assert.equal(definition.description, 'say "hi" \\ ok')
+})

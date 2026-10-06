@@ -12,7 +12,8 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
 /** Strips one pair of matching surrounding quotes. Multi-line YAML values are not supported. */
 function unquote(value: string): string {
   const quoted = /^(['"])(.*)\1$/.exec(value)
-  return quoted ? quoted[2] : value
+  if (!quoted) return value
+  return quoted[1] === '"' ? quoted[2].replace(/\\(["\\])/g, '$1') : quoted[2]
 }
 
 function parseFrontmatter(block: string): Record<string, string> {
