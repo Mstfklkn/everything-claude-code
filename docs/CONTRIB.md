@@ -57,6 +57,7 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
+| `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
 Arguments go after `--`, for example `npm run sdk:client -- planner "add caching"`.
@@ -67,9 +68,9 @@ Defined in `.env.example`; `.env` is loaded automatically by the `sdk:*` scripts
 
 | Variable | Required | Format and default | Purpose |
 |---|---|---|---|
-| `AGENT_API_TOKEN` | For `sdk:serve` and `sdk:client` | At least 32 characters; generate with `openssl rand -hex 24` | Bearer token for the local API. The server removes it from the environment before agents start |
+| `AGENT_API_TOKEN` | For `sdk:serve`, `sdk:client` and `sdk:mcp` | At least 32 characters; generate with `openssl rand -hex 24` | Bearer token for the local API. The server removes it from the environment before agents start |
 | `AGENT_API_PORT` | No | Integer 1 to 65535; default `8787` | Port the API listens on (always `127.0.0.1`) |
-| `AGENT_API_URL` | No | Local `http(s)` URL; default `http://127.0.0.1:8787` | Where the client connects. Non-local addresses are refused so the token cannot leave the machine |
+| `AGENT_API_URL` | No | Local `http(s)` URL; default `http://127.0.0.1:8787` | Where the client and the MCP bridge connect. Non-local addresses are refused so the token cannot leave the machine |
 | `ANTHROPIC_API_KEY` | No | API key | Alternative to your Claude Code login; leave empty to use the login |
 
 Variables read by the hook scripts (not in `.env.example`; set them in your shell):
@@ -85,7 +86,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.

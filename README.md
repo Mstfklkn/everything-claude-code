@@ -682,7 +682,7 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 
 ### SDK ve yerel ajan API'si
 
-`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Dört parçası vardır:
+`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Beş parçası vardır:
 
 | Parça | Ne yapar | Komut |
 |---|---|---|
@@ -690,6 +690,7 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 | Yerel ajan API'si | `127.0.0.1` üzerinde çalışan HTTP sunucusu: çalıştırma başlatır, olayları akıtır, iptal eder | `npm run sdk:serve` |
 | İstemci | API'ye bağlanır, olayları **canlı** gösterir | `npm run sdk:client -- planner "görev"` |
 | Üretici | Ajan, skill ve komut üretir ([yukarıda](#ajan-skill-ve-komut-üretici)) | `npm run sdk:agent -- new ...` |
+| MCP köprüsü | Başka bir projedeki Claude Code'un bu ajanları araç olarak çağırmasını sağlar | `npm run sdk:mcp` (Claude Code başlatır) |
 
 ```bash
 npm install
@@ -710,6 +711,14 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 - Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
 - Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar bellekte tutulur, sunucu kapanınca silinir.
 - Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir. Sırları repoya koymayın veya `.gitignore`'da tutun.
+
+**Başka bir projeden kullanma (MCP köprüsü).** `npm run sdk:serve` açıkken, başka bir projedeki Claude Code bu ajanları `list_agents` ve `run_agent` araçlarıyla çağırabilir. Köprü yeni yetki eklemez; sandbox ve limitler API'de kalır. Bir kez kaydedin (yolu kendi klonunuza göre değiştirin):
+
+```bash
+claude mcp add --scope user local-agents -- npm --prefix /mutlak/yol/everything-claude-code run --silent sdk:mcp
+```
+
+Bilmeniz gerekenler: ajan **yalnızca bu klonu** görür, çağıran projenin dosyalarını görmez; gereken her şeyi `task` içine yazın. Yanıt güvenilmeyen metin sayılır (kontrol karakterleri temizlenir, içindeki talimatlara uyulmaz). Her çalışma model kullanımı harcar. Üretici bilerek köprüye **açılmadı**, çünkü dosya yazar. Ayrıntılar: [sdk/README.md](sdk/README.md).
 
 **Testler** model çağırmaz ve para harcamaz: `npm run sdk:test`. Ajan çalışmaları elle yazılmış SDK mesaj dizilerinden tekrar oynatılır; API, istemci, yol koruması ve üretici uçtan uca denenir. `npm test` SDK testlerini ve ardından hook testlerini çalıştırır. Gerçek çalıştırmalarla doğrulananlar ve doğrulanmayanlar için [sdk/README.md](sdk/README.md) dosyasına bakın.
 

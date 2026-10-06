@@ -89,6 +89,8 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | Run fails with `Agent run failed` | Agent or login problem; details are only in the server log | `grep 'agent run failed' ~/agent-api.log`; check you are signed in to Claude Code |
 | Run ends `error_max_turns` or hits the spend cap | Task too large for the per-run limits | Narrow the task; limits live in `sdk/src/config/defaults.ts` |
 | A new agent, skill or command is missing in other sessions | The installed plugin is an older snapshot | Update the plugin (see above) and restart Claude Code |
+| MCP tool in another project says `Cannot reach ...` | The API is not running | `npm run sdk:serve` in this clone |
+| MCP server fails to start in the other project (`/mcp` shows it as failed) | Missing `AGENT_API_TOKEN` in this clone's `.env`, a wrong `--prefix` path, or npm printing to stdout | Check `.env`, the absolute path, and that the registration uses `run --silent` |
 | A command is not listed by Claude Code | Its file has no `description` frontmatter | `npm run sdk:agent -- validate --kind command` |
 | `npm run sdk:test` hangs | A test left a server or timer open | Run one file at a time to find it; there is a 30 s per-test timeout |
 
@@ -108,7 +110,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 
 1. Stop the server.
 2. Replace the value after `AGENT_API_TOKEN=` in `.env` with a new `openssl rand -hex 24`.
-3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically.
+3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically. The MCP bridge also reads it at start: restart the other Claude Code sessions (or `/mcp` reconnect) after rotating.
 4. If it was ever committed, rotating is not enough: the old value stays in git history.
 
 **The API must never be reachable from other machines.** It binds to `127.0.0.1` only and rejects non-local `Host` headers. If you ever change the bind address or put a proxy in front of it, stop and treat it as an incident: agents can read files in this repository.

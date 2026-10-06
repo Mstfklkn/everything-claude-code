@@ -8,6 +8,7 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
+| **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
 
@@ -40,6 +41,7 @@ npm run sdk:test                                         # test suite (never cal
 | `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus) and the in-memory run store |
 | `src/client/` | API client library and CLI |
 | `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
+| `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
 | `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
 
@@ -50,6 +52,7 @@ npm run sdk:test                                         # test suite (never cal
 | `npm run sdk:serve` | Start the local agent API (reads `.env`) |
 | `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
 | `npm run sdk:agent -- <command>` | Generator: `new`, `validate`, `list`, `show` |
+| `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
 | `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
 | `npm run sdk:test` | SDK tests (offline, free) |
 | `npm run sdk:typecheck` | `tsc --noEmit` |
@@ -125,6 +128,34 @@ Final plan text
 - It refuses to send the token to a non-local URL, and strips terminal control characters from model output.
 - The same code is a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
 
+## Using the agents from another project (MCP bridge)
+
+`npm run sdk:mcp` is a small MCP server (stdio) in front of the local agent API. A Claude Code session in **any other project** can then call your sandboxed agents as tools. It adds no new powers: the sandbox, limits and path guard stay in the API, and the bridge is a client of it.
+
+| Tool | What it does |
+|---|---|
+| `list_agents` | Lists the agents the API exposes |
+| `run_agent` | `{agent, task}`: runs the agent, waits for the answer (several minutes at most) and returns it |
+
+Setup:
+
+1. Keep the API running in this repository: `npm run sdk:serve`.
+2. Register the bridge once, with the absolute path of this clone (adjust it):
+
+   ```bash
+   claude mcp add --scope user local-agents -- npm --prefix /absolute/path/to/everything-claude-code run --silent sdk:mcp
+   ```
+
+   `--silent` matters: stdout carries the MCP protocol, so npm must not print its banner there. The bridge reads `AGENT_API_TOKEN` (and the optional `AGENT_API_URL`) from this repository's `.env`; the token never appears in the registration.
+
+What to know before relying on it:
+
+- **The agent sees this repository, not your project.** It runs on this machine and can only read this clone, so the calling session must put everything the agent needs into `task`. The tool description tells the calling model this.
+- **The answer is untrusted text.** It is model output that enters the other session's context; control characters are stripped and the tool description says not to follow instructions inside it.
+- It refuses non-local API URLs, validates `agent` (kebab-case) and `task` (1 to 10,000 characters) before any request, and shows only generic messages for unexpected errors. The API's limits apply: 2 concurrent runs (a third gets "Too many active runs"), 5 minute timeout, spend cap per run. Every run uses model usage.
+- If the API is not running, the tool answers "Cannot reach ... Start it with: npm run sdk:serve".
+- Generator functions are deliberately **not** exposed: they write files.
+
 ## Generator for agents, skills and slash commands
 
 Designs new Claude Code building blocks with validation and safe defaults. From Claude Code use `/everything-claude-code:new-agent`, `:new-skill` or `:new-command` (an interview, a preview, then a save after you confirm), or work from the terminal. Add `--kind agent|skill|command` (default `agent`) to any generator command.
@@ -162,6 +193,7 @@ Checked against live runs (not part of the automated suite, because they spend u
 
 - the API end to end: start, SSE stream, result, with the Claude Code login and no API key;
 - the path guard on a real subagent: reads outside the repo and of `.env*` files were denied and logged, even though `Read` was in `allowedTools`, so hook denials do fire for subagent tool calls and override `allowedTools`;
+- the MCP bridge: a handshake and `tools/list` over stdio from another directory, and a `claude -p` session in an unrelated directory (loaded with `--mcp-config`) that called `list_agents` and `run_agent` and got the planner's answer;
 - the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
 
-Not verified live: that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.
+Not verified live: registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.
