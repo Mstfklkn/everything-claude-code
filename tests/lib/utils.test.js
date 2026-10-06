@@ -69,7 +69,26 @@ function runTests() {
     const sessionsDir = utils.getSessionsDir();
     const claudeDir = utils.getClaudeDir();
     assert.ok(sessionsDir.startsWith(claudeDir), 'Sessions should be under Claude dir');
-    assert.ok(sessionsDir.includes('sessions'), 'Should contain sessions');
+    assert.ok(sessionsDir.endsWith('session-notes'), 'Should be session-notes');
+    assert.notStrictEqual(sessionsDir, path.join(claudeDir, 'sessions'), 'Should not use Claude Code\'s own sessions dir');
+  })) passed++; else failed++;
+
+  if (test('getUserPrompts extracts only real user prompts', () => {
+    const testDir = path.join(os.tmpdir(), `utils-prompts-${Date.now()}`);
+    fs.mkdirSync(testDir, { recursive: true });
+    const transcript = path.join(testDir, 't.jsonl');
+    fs.writeFileSync(transcript, [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: 'first prompt' } }),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'reply' } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'x' }] } }),
+      JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: 'meta' } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '<command-name>/clear</command-name>' } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'second prompt' }] } }),
+      'not json'
+    ].join('\n'));
+    assert.deepStrictEqual(utils.getUserPrompts(transcript), ['first prompt', 'second prompt']);
+    assert.deepStrictEqual(utils.getUserPrompts(path.join(testDir, 'missing.jsonl')), []);
+    fs.rmSync(testDir, { recursive: true, force: true });
   })) passed++; else failed++;
 
   if (test('getTempDir returns valid temp directory', () => {

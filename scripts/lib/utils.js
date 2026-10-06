@@ -28,10 +28,29 @@ function getClaudeDir() {
 }
 
 /**
- * Get the sessions directory
+ * Get the session notes directory
+ * (~/.claude/sessions is used by Claude Code itself, so notes live elsewhere)
  */
 function getSessionsDir() {
-  return path.join(getClaudeDir(), 'sessions');
+  return path.join(getClaudeDir(), 'session-notes');
+}
+
+/**
+ * Get the note file for a session: an existing one for this session ID,
+ * otherwise a new name for today
+ */
+function getSessionNoteFile(sessionId) {
+  const dir = getSessionsDir();
+  if (!sessionId) {
+    return path.join(dir, `${getDateString()}-session.tmp`);
+  }
+
+  const shortId = String(sessionId).replace(/[^A-Za-z0-9-]/g, '').slice(0, 8);
+  const existing = findFiles(dir, `*-${shortId}.tmp`);
+  if (existing.length > 0) {
+    return existing[0].path;
+  }
+  return path.join(dir, `${getDateString()}-${shortId}.tmp`);
 }
 
 /**
@@ -174,6 +193,50 @@ async function readStdinJson() {
 
     process.stdin.on('error', reject);
   });
+}
+
+/**
+ * Read the hook input JSON from stdin, returning {} when it is missing or invalid
+ */
+async function readHookInput() {
+  if (process.stdin.isTTY) return {};
+  try {
+    return await readStdinJson();
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Extract the user's own prompts from a Claude Code transcript (JSONL),
+ * skipping tool results and harness-injected messages
+ */
+function getUserPrompts(transcriptPath) {
+  const content = transcriptPath ? readFile(transcriptPath) : null;
+  if (content === null) return [];
+
+  const prompts = [];
+  for (const line of content.split('\n')) {
+    if (!line.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (entry.type !== 'user' || entry.isMeta) continue;
+
+    const msg = entry.message ? entry.message.content : entry.content;
+    let text = '';
+    if (typeof msg === 'string') {
+      text = msg;
+    } else if (Array.isArray(msg)) {
+      text = msg.filter(b => b && b.type === 'text').map(b => b.text).join('\n');
+    }
+    text = text.trim();
+    if (text && !text.startsWith('<')) prompts.push(text);
+  }
+  return prompts;
 }
 
 /**
@@ -337,6 +400,7 @@ module.exports = {
   getHomeDir,
   getClaudeDir,
   getSessionsDir,
+  getSessionNoteFile,
   getLearnedSkillsDir,
   getTempDir,
   ensureDir,
@@ -357,6 +421,8 @@ module.exports = {
 
   // Hook I/O
   readStdinJson,
+  readHookInput,
+  getUserPrompts,
   log,
   output,
 

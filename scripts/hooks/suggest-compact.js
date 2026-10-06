@@ -19,14 +19,17 @@ const {
   getTempDir,
   readFile,
   writeFile,
-  log
+  readHookInput,
+  log,
+  output
 } = require('../lib/utils');
 
 async function main() {
   // Track tool call count (increment in a temp file)
-  // Use a session-specific counter file based on PID from parent process
-  // or session ID from environment
-  const sessionId = process.env.CLAUDE_SESSION_ID || process.ppid || 'default';
+  // Use a session-specific counter file keyed by the hook input's session ID
+  const input = await readHookInput();
+  const sessionId = String(input.session_id || process.env.CLAUDE_SESSION_ID || process.ppid || 'default')
+    .replace(/[^A-Za-z0-9-]/g, '');
   const counterFile = path.join(getTempDir(), `claude-tool-count-${sessionId}`);
   const threshold = parseInt(process.env.COMPACT_THRESHOLD || '50', 10);
 
@@ -42,13 +45,18 @@ async function main() {
   writeFile(counterFile, String(count));
 
   // Suggest compact after threshold tool calls
+  // systemMessage is shown to the user; stderr on exit 0 is not
+  let message = null;
   if (count === threshold) {
-    log(`[StrategicCompact] ${threshold} tool calls reached - consider /compact if transitioning phases`);
+    message = `[StrategicCompact] ${threshold} tool calls reached - consider /compact if transitioning phases`;
+  } else if (count > threshold && count % 25 === 0) {
+    // Suggest at regular intervals after threshold
+    message = `[StrategicCompact] ${count} tool calls - good checkpoint for /compact if context is stale`;
   }
 
-  // Suggest at regular intervals after threshold
-  if (count > threshold && count % 25 === 0) {
-    log(`[StrategicCompact] ${count} tool calls - good checkpoint for /compact if context is stale`);
+  if (message) {
+    log(message);
+    output({ systemMessage: message });
   }
 
   process.exit(0);

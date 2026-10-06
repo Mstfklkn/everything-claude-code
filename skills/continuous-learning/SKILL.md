@@ -9,11 +9,11 @@ Automatically evaluates Claude Code sessions on end to extract reusable patterns
 
 ## How It Works
 
-This skill runs as a **Stop hook** at the end of each session:
+The plugin's **SessionEnd hook** (`scripts/hooks/session-end.js`) evaluates each session:
 
-1. **Session Evaluation**: Checks if session has enough messages (default: 10+)
-2. **Pattern Detection**: Identifies extractable patterns from the session
-3. **Skill Extraction**: Saves useful patterns to `~/.claude/skills/learned/`
+1. **Session Evaluation**: Counts the user's own prompts in the transcript (default threshold: 10+)
+2. **Flagging**: Records in the session note whether the session is a learning candidate
+3. **Surfacing**: The next session in the same project loads that note, so Claude can offer to extract patterns into `~/.claude/skills/learned/`
 
 ## Configuration
 
@@ -52,27 +52,9 @@ Edit `config.json` to customize:
 
 ## Hook Setup
 
-Add to your `~/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "Stop": [{
-      "matcher": "*",
-      "hooks": [{
-        "type": "command",
-        "command": "~/.claude/skills/continuous-learning/evaluate-session.sh"
-      }]
-    }]
-  }
-}
-```
-
-## Why Stop Hook?
-
-- **Lightweight**: Runs once at session end
-- **Non-blocking**: Doesn't add latency to every message
-- **Complete context**: Has access to full session transcript
+Installed automatically with the plugin (see `hooks/hooks.json`). A session that ends
+cannot talk to Claude anymore, which is why the result is stored in the session note
+and picked up by the SessionStart hook.
 
 ## Related
 
