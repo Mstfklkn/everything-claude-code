@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
 
+import { defaultLog, type LogFn } from '../lib/logger.ts'
+
 /** Tools that carry no file path. Every other tool is denied (fail closed). */
 const PATHLESS_TOOLS: readonly string[] = ['Agent', 'Task']
 
@@ -131,15 +133,17 @@ export function checkToolAccess(root: string, toolName: string, toolInput: unkno
 
 /**
  * PreToolUse hook that confines tools to `root`. A deny here is resolved
- * before permission rules, so `allowedTools` cannot override it.
+ * before permission rules, so `allowedTools` cannot override it. Denials are
+ * logged (tool name and reason only, never tool input).
  */
-export function createPathGuard(root: string): HookCallback {
+export function createPathGuard(root: string, log: LogFn = defaultLog): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {}
 
     const reason = checkToolAccess(root, input.tool_name, input.tool_input)
     if (!reason) return {}
 
+    log('warn', 'tool call denied', { tool: input.tool_name, reason })
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

@@ -177,3 +177,19 @@ test('createPathGuard stays silent for allowed calls and other events', async ()
   assert.deepEqual(ok, {})
   assert.deepEqual(other, {})
 })
+
+test('createPathGuard logs every denial without logging tool input', async () => {
+  const logged: Array<{ level: string; message: string; context: unknown }> = []
+  const hook = createPathGuard(root, (level, message, context) => logged.push({ level, message, context }))
+
+  await hook(
+    { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'cat .env' } } as never,
+    'id',
+    { signal: new AbortController().signal },
+  )
+
+  assert.equal(logged.length, 1)
+  assert.equal(logged[0].level, 'warn')
+  assert.match(JSON.stringify(logged[0].context), /Bash/)
+  assert.doesNotMatch(JSON.stringify(logged[0].context), /cat \.env/)
+})
