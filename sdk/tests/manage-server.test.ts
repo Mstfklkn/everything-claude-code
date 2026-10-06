@@ -29,6 +29,7 @@ const fakeClient: AgentClient = {
     if (failWith) throw failWith
     return RUN
   },
+  listRuns: async () => [],
   getRun: async (id) => ({ ...RUN, id, status: 'succeeded', result: 'done' }),
   cancelRun: async (id) => ({ ...RUN, id, status: 'cancelled' }),
   streamEvents: async function* () {},
@@ -68,7 +69,7 @@ const send = (method: string, p: string, body: unknown, headers: Record<string, 
   fetch(base + p, { method, headers, body: JSON.stringify(body) })
 
 test('the UI files are public and carry a strict content security policy', async () => {
-  for (const p of ['/', '/app.js', '/commands.js', '/app.css']) {
+  for (const p of ['/', '/js/core.js', '/js/commands.js', '/css/base.css', '/js/views/settings.js', '/favicon.svg']) {
     const res = await get(p, {})
     assert.equal(res.status, 200, p)
     const csp = res.headers.get('content-security-policy') ?? ''
@@ -226,7 +227,7 @@ test('loading the panel files never uses up the budget for unauthenticated probe
   const limited = await listen(fakeClient, { anonRateLimit: { max: 2, windowMs: 60_000 } })
   try {
     for (let i = 0; i < 6; i += 1) assert.equal((await fetch(limited.base + '/')).status, 200)
-    assert.equal((await fetch(limited.base + '/app.js')).status, 200)
+    assert.equal((await fetch(limited.base + '/js/main.js')).status, 200)
     assert.equal((await fetch(limited.base + '/api/items')).status, 401)
   } finally {
     limited.server.closeAllConnections()

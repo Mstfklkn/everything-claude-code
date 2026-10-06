@@ -18,6 +18,7 @@ function fakeClient(overrides: Partial<AgentClient> = {}): AgentClient & { calls
       calls.push(args)
       return baseRun
     },
+    listRuns: async () => [],
     getRun: async () => baseRun,
     cancelRun: async () => baseRun,
     streamEvents: async function* () {},

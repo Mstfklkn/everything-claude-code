@@ -57,7 +57,7 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
-| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local web panel to browse and edit agents, skills and commands. `-- --allow-shell` adds the opt-in real shell (macOS) |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Flags after `--`: `--allow-shell` (opt-in real shell, macOS) and `--allow-install` (package updates from the Dependencies page) |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
@@ -88,7 +88,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page and of the terminal commands), agent registry, and the real shell (needs macOS; those tests are skipped elsewhere) |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management console (server, settings, services, jobs, and jsdom tests that load the whole page and click through it, including the terminal commands), agent registry, and the real shell (needs macOS; those tests are skipped elsewhere) |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.
@@ -96,6 +96,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 - Run one file: `node --import tsx --test sdk/tests/<name>.test.ts`.
 - Behaviour that needs a real model (for example that a model never tries a blocked tool) cannot be tested offline. Check it by hand: run `npm run sdk:serve`, run a task with `npm run sdk:client`, and read the server log for `tool call denied` entries. This spends usage, so do it deliberately.
 - Tests that start servers use port 0 and close their servers; if a run hangs, a test left a handle open.
+- The page is also worth looking at in a real browser after a UI change. Playwright is not a project dependency: install it somewhere else (`npm i playwright && npx playwright install chromium` in a scratch folder), start `npm run sdk:manage`, and drive the printed address from a script there.
 
 ## Adding agents, skills and commands
 

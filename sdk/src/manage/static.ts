@@ -10,17 +10,25 @@ export interface Asset {
   readonly type: string
 }
 
-// A fixed list: request paths are never mapped to files.
-const ASSETS: readonly Asset[] = [
-  { url: '/', file: 'index.html', type: 'text/html; charset=utf-8' },
-  { url: '/commands.js', file: 'commands.js', type: 'text/javascript; charset=utf-8' },
-  { url: '/app.js', file: 'app.js', type: 'text/javascript; charset=utf-8' },
-  { url: '/app.css', file: 'app.css', type: 'text/css; charset=utf-8' },
-]
+const TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+}
+
+/** Every page file under the UI folder, found once at startup. Request paths are never mapped to files. */
+function scanAssets(uiDir: string): readonly Asset[] {
+  return (fs.readdirSync(uiDir, { recursive: true }) as string[])
+    .map((entry) => entry.split(path.sep).join('/'))
+    .filter((entry) => TYPES[path.extname(entry)] && !entry.split('/').some((part) => part.startsWith('.')))
+    .sort()
+    .map((entry) => ({ url: entry === 'index.html' ? '/' : `/${entry}`, file: entry, type: TYPES[path.extname(entry)] }))
+}
 
 /** Public GET routes that serve the panel's own files, read once at startup. */
 export function staticRoutes(uiDir: string, extra: readonly Asset[] = []): readonly Route[] {
-  return [...ASSETS, ...extra].map((asset) => {
+  return [...scanAssets(uiDir), ...extra].map((asset) => {
     const body = fs.readFileSync(path.isAbsolute(asset.file) ? asset.file : path.join(uiDir, asset.file))
     return {
       method: 'GET',

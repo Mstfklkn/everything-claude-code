@@ -11,7 +11,7 @@ interface Commands {
   HELP: string[]
 }
 
-const source = fs.readFileSync(path.resolve(import.meta.dirname, '../src/manage/ui/commands.js'), 'utf8')
+const source = fs.readFileSync(path.resolve(import.meta.dirname, '../src/manage/ui/js/commands.js'), 'utf8')
 const inVm = vm.runInNewContext(`${source}\nTerminalCommands`) as Commands
 // Values created inside the vm have another realm's prototypes; a JSON round trip makes them comparable.
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T

@@ -44,6 +44,8 @@ export function isLoopbackUrl(value: string): boolean {
 export interface AgentClient {
   listAgents(): Promise<readonly AgentInfo[]>
   startRun(agent: string, task: string, options?: StartRunOptions): Promise<Run>
+  /** Every run the API still remembers, newest first. */
+  listRuns(): Promise<readonly Run[]>
   getRun(id: string): Promise<Run>
   /** Cancels an active run. */
   cancelRun(id: string): Promise<Run>
@@ -125,6 +127,7 @@ export function createClient(options: ClientOptions): AgentClient {
         body: JSON.stringify({ task, wait: opts.wait === true }),
         signal: opts.signal,
       }),
+    listRuns: () => transport.call<readonly Run[]>('/runs'),
     getRun: (id) => transport.call<Run>(runPath(id)),
     cancelRun: (id) => transport.call<Run>(runPath(id), { method: 'DELETE' }),
     streamEvents: (id, signal) => streamRunEvents(transport, id, signal),

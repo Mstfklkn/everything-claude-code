@@ -12,13 +12,13 @@ function builtin(name: string, subagentType: string, description: string, note: 
   }
 }
 
-const SANDBOX = 'Runs read-only here: it can search and read this repository, nothing else.'
+const SANDBOX = 'Burada salt okunur çalışır: bu depoyu arayıp okuyabilir, başka bir şey yapamaz.'
 
 /** Claude Code's own subagents that are useful inside the read-only sandbox. */
 export const BUILTIN_AGENTS: readonly AgentSpec[] = [
-  builtin('builtin-explore', 'Explore', 'Claude Code built-in Explore agent: fast, read-only search across the repository.', SANDBOX),
-  builtin('builtin-general-purpose', 'general-purpose', 'Claude Code built-in general-purpose agent for research and multi-step questions.', `${SANDBOX} Its shell, edit and web tools are not available.`),
-  builtin('builtin-plan', 'Plan', 'Claude Code built-in Plan agent: designs an implementation plan.', SANDBOX),
+  builtin('builtin-explore', 'Explore', 'Claude Code yerleşik Explore ajanı: depoda hızlı, salt okunur arama.', SANDBOX),
+  builtin('builtin-general-purpose', 'general-purpose', 'Claude Code yerleşik genel amaçlı ajanı: araştırma ve çok adımlı sorular için.', `${SANDBOX} Kabuk, düzenleme ve web araçları yoktur.`),
+  builtin('builtin-plan', 'Plan', 'Claude Code yerleşik Plan ajanı: uygulama planı hazırlar.', SANDBOX),
 ]
 
 export interface UnavailableAgent {
@@ -28,7 +28,7 @@ export interface UnavailableAgent {
 
 /** Claude Code subagents that need tools the sandbox removes, so running them here would be pointless. */
 export const UNAVAILABLE_BUILTINS: readonly UnavailableAgent[] = [
-  { name: 'web-fetch', reason: 'It only fetches web pages, and web access is disabled in the sandbox.' },
-  { name: 'claude-code-guide', reason: 'It answers from the web and the shell, both disabled in the sandbox.' },
-  { name: 'statusline-setup', reason: 'It edits your Claude Code settings, which the read-only sandbox must never do.' },
+  { name: 'web-fetch', reason: 'Yalnızca web sayfası getirir; sandbox içinde web erişimi kapalıdır.' },
+  { name: 'claude-code-guide', reason: 'Web ve kabuk kullanır; ikisi de sandbox içinde kapalıdır.' },
+  { name: 'statusline-setup', reason: 'Claude Code ayarlarınızı düzenler; salt okunur sandbox bunu asla yapmamalıdır.' },
 ]

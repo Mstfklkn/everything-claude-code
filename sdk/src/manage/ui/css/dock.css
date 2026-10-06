@@ -1,0 +1,33 @@
+/* Bottom drawer, in the style of Cloud Shell. Always dark. */
+#dock { position: fixed; left: var(--nav-w); right: 0; bottom: 0; height: var(--dock-h, 40vh); min-height: 160px; display: flex; flex-direction: column; background: var(--term-bg); color: var(--term-text); border-top: 3px solid var(--accent); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.25); z-index: 15; transition: left 0.15s ease; }
+body.nav-collapsed #dock { left: var(--nav-w-collapsed); }
+#dock.minimized { height: auto; min-height: 0; }
+#dock.minimized #term, #dock.minimized #dock-form, #dock.minimized #shell, #dock.minimized .dock-float { display: none; }
+@media (max-width: 960px) { #dock, body.nav-collapsed #dock { left: 0; } }
+
+.dock-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px; min-height: 42px; background: var(--term-head); border-bottom: 1px solid var(--term-line); flex-wrap: wrap; }
+.dock-tabs { display: flex; gap: 2px; }
+.dock-tabs button { height: 32px; padding: 0 14px; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--term-muted); font-weight: 500; }
+.dock-tabs button:hover { color: var(--term-text); background: rgba(255, 255, 255, 0.06); }
+.dock-tabs button.active { color: #8ab4f8; background: var(--term-bg); }
+.dock-title { font-weight: 500; font-size: 13px; }
+.dock-time { color: var(--term-muted); font-size: 12px; }
+.dock-btn { height: 28px; padding: 0 12px; border: 1px solid var(--term-line); border-radius: 4px; background: transparent; color: var(--term-text); font-size: 12.5px; }
+.dock-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+.dock-btn:disabled { opacity: 0.4; }
+#dock .chip { background: rgba(255, 255, 255, 0.08); color: var(--term-text); }
+#dock .chip.success { background: rgba(129, 201, 149, 0.18); color: #81c995; }
+#dock .chip.warning { background: rgba(253, 214, 99, 0.18); color: #fdd663; }
+#dock .chip.error { background: rgba(242, 139, 130, 0.18); color: #f28b82; }
+
+#term { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; outline: none; }
+#term .t-status { color: #8aa0c8; }
+#term .t-tool { color: #8ab4f8; }
+#term .t-error { color: #f28b82; }
+#term .t-result { color: #81c995; }
+#term .t-cmd { color: #fff; font-weight: 600; }
+#dock-form { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: var(--term-head); border-top: 1px solid var(--term-line); }
+#dock-form .prompt { color: #81c995; font: 13px var(--mono); }
+#dock-input { flex: 1; padding: 4px 6px; border: 0; outline: none; background: transparent; color: #fff; font: 13px var(--mono); }
+#shell { flex: 1; min-height: 0; padding: 6px 10px; background: var(--term-bg); }
+.dock-float { position: absolute; right: 16px; bottom: 56px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on-accent); font-weight: 500; box-shadow: var(--shadow-2); }

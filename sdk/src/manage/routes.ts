@@ -15,6 +15,8 @@ export interface ManageDeps {
   readonly registry: AgentRegistry
   readonly client?: AgentClient
   readonly shellEnabled?: boolean
+  readonly adminEnabled?: boolean
+  readonly installEnabled?: boolean
 }
 
 const MAX_TASK_LENGTH = 10_000
@@ -61,6 +63,11 @@ function runRoutes({ registry, client }: ManageDeps): readonly Route[] {
         return { status: 202, data: await viaClient(() => api.startRun(body.agent as string, task)) }
       },
     },
+    {
+      method: 'GET',
+      pattern: /^\/api\/runs$/,
+      handler: async () => ({ status: 200, data: await viaClient(() => requireClient(client).listRuns()) }),
+    },
     runStreamRoute(client),
     {
       method: 'GET',
@@ -93,6 +100,8 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           unavailableAgents: UNAVAILABLE_BUILTINS,
           runsEnabled: deps.client !== undefined,
           shellEnabled: deps.shellEnabled === true,
+          adminEnabled: deps.adminEnabled === true,
+          installEnabled: deps.installEnabled === true,
         },
       }),
     },

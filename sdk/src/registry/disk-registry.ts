@@ -14,9 +14,9 @@ export interface DiskRegistryOptions {
 const BUILTIN_PREFIX = 'builtin-'
 
 function noteFor(tools: readonly string[] | undefined): string | undefined {
-  if (!tools || tools.length === 0) return 'Declares no tools, so it would inherit every tool; it runs read-only here.'
+  if (!tools || tools.length === 0) return 'Hiç araç bildirmiyor, yani tüm araçları devralırdı; burada salt okunur çalışır.'
   const risky = tools.filter((tool) => RISKY_TOOLS.includes(tool))
-  return risky.length > 0 ? `Declares ${risky.join(', ')}, but runs read-only here, so it cannot use them.` : undefined
+  return risky.length > 0 ? `${risky.join(', ')} araçlarını bildiriyor ama burada salt okunur çalışır; bunları kullanamaz.` : undefined
 }
 
 function repoSpec(name: string, content: string): AgentSpec {

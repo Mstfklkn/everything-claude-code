@@ -8,7 +8,7 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
-| **Management panel** | Local web page to browse and edit agents, skills and commands, run agents with a live terminal, and (opt-in, macOS) open a sandboxed real shell with no route to root | `npm run sdk:manage` |
+| **Management console** | Local web console (Google Cloud Console style): agents, skills, commands, runs, the agent API process, MCP registration, npm dependencies and `.env` settings, plus (opt-in, macOS) a sandboxed real shell with no route to root | `npm run sdk:manage` |
 | **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
@@ -44,7 +44,12 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus) and the in-memory run store |
 | `src/client/` | API client library and CLI |
 | `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
-| `src/manage/` | Management panel: item store, edit validation, server, routes, `ui/` (plain HTML, CSS, JS) |
+| `src/manage/` | Management console: item store, edit validation, server and routes |
+| `src/manage/admin/` | Administrator routes (settings, services, MCP, packages, overview), guard, alerts, wiring |
+| `src/manage/settings/` | `.env` schema, parser that keeps comments, atomic private writes |
+| `src/manage/services/` | Process manager, agent API service, MCP registration, git and plugin status, log redaction |
+| `src/manage/deps/` | npm facts (`outdated`, `audit`), job runner |
+| `src/manage/ui/` | The page: `index.html`, `css/` (tokens, layout, components), `js/` (core, ui kit, chrome, drawer, `views/`) as plain classic scripts |
 | `src/manage/terminal/` | Opt-in real shell: sandbox profile and self test, tickets, pseudo-terminal sessions, WebSocket gateway |
 | `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
@@ -57,7 +62,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `npm run sdk:serve` | Start the local agent API (reads `.env`) |
 | `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
 | `npm run sdk:agent -- <command>` | Generator: `new`, `validate`, `list`, `show` |
-| `npm run sdk:manage` | Management panel on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) |
+| `npm run sdk:manage` | Management console on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) and `-- --allow-install` for package updates |
 | `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
 | `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
 | `npm run sdk:test` | SDK tests (offline, free) |
@@ -107,7 +112,7 @@ Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`).
 | `sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Local agent API, `127.0.0.1:8787` |
 | `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
 | `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `validate`, `list`, `show`) |
-| `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management panel, `127.0.0.1:8788`. Add `-- --allow-shell` to switch on the real shell (macOS) |
+| `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management console, `127.0.0.1:8788`. Flags after `--`: `--allow-shell` (real shell, macOS), `--allow-install` (package updates) |
 | `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
 | `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
 
@@ -257,57 +262,86 @@ Final plan text
 - It refuses to send the token to a non-local URL, and strips terminal control characters from model output.
 - The same code is a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
 
-## Management panel
+## Management console
 
-`npm run sdk:manage` starts a local web page where you can see every agent, skill and slash command in this repository, change their scope and text, create new ones and run agents. It prints an address like `http://127.0.0.1:8788/#token=...`; open that exact address in your browser.
+`npm run sdk:manage` starts a local web console in the style of Google Cloud Console (Turkish interface): a top bar with search and status, a left navigation, list and detail pages, dialogs and snackbars, light and dark themes (it follows the system, with a switch), and a Cloud Shell style drawer at the bottom. It manages everything of this project from one place: agents, skills and commands, runs, the agent API process, the MCP bridge, the npm dependencies and the `.env` settings.
 
 ```bash
-npm run sdk:manage          # prints the address; Ctrl+C stops it
+npm run sdk:manage                        # the console
+npm run sdk:manage -- --allow-shell       # also a real, sandboxed shell (macOS, see below)
+npm run sdk:manage -- --allow-install     # also package updates from the Dependencies page
 ```
 
-| Tab | What you can do |
-|---|---|
-| Agents, Skills, Commands | Search and open an item. Edit its description, tools (or pre-approved tools), model, color and the instruction text. See the git diff of your change. Create a new item with the form |
-| Run | Send a task to one of the 12 agents (repository agents and Claude Code built-ins, grouped, with a note when an agent declares tools that it cannot use here). A terminal dock opens at the bottom of the page and streams the run live: status changes, each tool the agent uses, its text, then the result (the same lines `npm run sdk:client` prints). Needs `AGENT_API_TOKEN` and `npm run sdk:serve` |
+It prints one address that carries up to three keys in the fragment (`#token=...&admin=...&shell=...`). Open that exact address. The page stores the keys in session storage and removes them from the address bar. Stopping the panel invalidates all of them.
 
-The terminal dock streams the run's output and also has a command line at the bottom (open it any time with the **Terminal** button). It is a small command language, **not a shell**: only the commands below exist, input that is not one of them is refused with a pointer to `help`, and nothing typed is ever passed to an operating system shell.
+| Key | What it allows |
+|---|---|
+| `token` | Everything that reads or edits agents, skills and commands, and runs |
+| `admin` | Reading and changing settings, starting and stopping the agent API, registering the MCP bridge, updating packages |
+| `shell` | Asking for a real shell (only exists with `--allow-shell`) |
+
+### Pages
+
+| Page | What you can do |
+|---|---|
+| **Genel Bakış** (overview) | Counts of resources, agent API status, git and plugin state, recent runs, quick actions, and alerts (missing token, `.env` not ignored by git, outdated plugin copy, API down) |
+| **Ajanlar / Skiller / Komutlar** | Filterable table. A detail page has Overview, Edit and Git diff tabs. Edit description, tools (or pre-approved tools), model, color and the instruction text; create new items with a form |
+| **Çalışmalar** (runs) | The runs in the agent API's memory with status, task and duration; a run page with summary, task and result; start a new run with any of the 12 agents (repository agents and Claude Code built-ins, grouped, with a note when an agent declares tools it cannot use here). Each run opens in the terminal drawer and streams live |
+| **Bağlantılar** (connections) | The agent API: status, start, stop, restart and its log. The MCP bridge: status, register, remove. The Claude Code plugin copy compared with this checkout. Git: branch, remote, ahead/behind, changed files |
+| **Bağımlılıklar** (dependencies) | Every npm package with its range, installed version and purpose; "check for updates" (`npm outdated` and `npm audit`, read only) with the result per package; with `--allow-install`, update buttons and a type-check-and-tests job |
+| **Ayarlar** (settings) | The five editable `.env` values (`AGENT_API_TOKEN`, `AGENT_API_PORT`, `AGENT_API_URL`, `MANAGE_PORT`, `ANTHROPIC_API_KEY`), each with what it affects and which service needs a restart |
+
+The top-bar search finds pages, resources and setting names (press `/` or Ctrl/Cmd+K). The status pill shows whether the agent API answers.
+
+### The terminal drawer
+
+The drawer streams the output of a run and also has a command line at the bottom (open it any time with the terminal button). It is a small command language, **not a shell**: only the commands below exist, input that is not one of them is refused with a pointer to `help`, and nothing typed is ever passed to an operating system shell. For a real shell see the opt-in section below.
 
 | Command | What it does |
 |---|---|
 | `help` | Lists the commands |
 | `agents` | Lists the callable agents with their notes, and the built-ins that are unavailable |
-| `run <agent> <task>` | Starts a run; the rest of the line is the task (no quote processing). The output continues in the same terminal |
+| `run <agent> <task>` | Starts a run; the rest of the line is the task (no quote processing). The output continues in the same drawer |
 | `cancel` | Cancels the run that is shown |
 | `list [agent\|skill\|command]` | Lists items with their descriptions |
 | `show <kind> <name>` | Prints an item's fields, lint results and text (the first 60 lines) |
 | `clear` | Clears the screen |
 
-Arrow keys walk through what you typed, Tab completes commands, agent names, kinds and item names. Editing still happens in the forms above, not in the terminal. The dock has Cancel (stops the run on the server), Clear, Copy and Collapse, follows the output unless you scroll up (then a "go to bottom" button appears), keeps the last 2000 lines, and stays open when you switch tabs. If the live stream drops, it falls back to polling the run's status. Closing the tab does not cancel a run; it keeps going until it finishes or you cancel it (the API's own timeout applies).
+Arrow keys walk through what you typed, Tab completes commands, agent names, kinds and item names. The drawer has Cancel (stops the run on the server), Clear, Copy, Collapse and Close, follows the output unless you scroll up (then a "go to bottom" button appears), keeps the last 2000 lines, and stays open when you change page. If the live stream drops, it falls back to polling the run's status. Closing the tab does not cancel a run; it keeps going until it finishes or you cancel it (the API's own timeout applies).
 
-How edits are applied:
+### How edits are applied
 
 - Only the listed frontmatter fields change. Every other line of the file is kept as it is, and saving an unedited item leaves it byte for byte unchanged (checked on all 38 agents, skills and commands of this repo). The text body is replaced as you wrote it.
 - Each save goes through the generator's validation first (tools, models, secrets, name match). Errors that were already in the file do not block an unrelated edit; new ones do.
 - **Risky power needs a tick.** Granting Write, Edit, Bash, NotebookEdit or a web tool, or clearing an agent's tools (which makes it inherit every tool), is refused until you confirm it in the page. Edits that keep what a file already had need nothing.
-- A file that changed on disk since you opened it is not overwritten (you get a conflict message; reload and redo). Saves are atomic and never go through a symlink. The panel only works on files that already exist or that the generator creates; names come from the repo, never from a path you type.
+- A file that changed on disk since you opened it is not overwritten (you get a conflict message; reload and redo). Saves are atomic and never go through a symlink. The console only works on files that already exist or that the generator creates; names come from the repository, never from a path you type.
 - New items are created read-only (agents get Read, Grep and Glob; skills and commands pre-approve nothing). Raise that afterwards with the confirmation above.
 - There is **no delete** button on purpose. Remove a file with git, which can undo it.
 - Saved changes reach other Claude Code sessions only after the plugin is updated (the installed copy is a snapshot). Changing an agent's `tools` here does not widen what the agent API's sandbox allows: every agent runs with the read-only tool set from `src/registry/`, and the path guard denies everything else.
 
-Security model (the panel can write files, so it is stricter than the read-only agent API):
+### Settings, processes and packages (administrator actions)
+
+These change the machine, so each needs the `admin` key on top of the panel key, and the dangerous ones need more:
+
+- **Settings (`.env`).** Only the five known keys can be changed; anything else in the file, including comments, is left as it is. Values are validated (token of at least 32 safe characters, ports 1024 to 65535, the URL must point at this machine). **Secrets are write-only**: `AGENT_API_TOKEN` and `ANTHROPIC_API_KEY` are never sent to the browser, not even masked, only "set" or "not set". To change one you type the new value (it goes to the server and is not shown again) or press "Üret" for a random token that never leaves the server. Saving needs, in this order: the admin key, a single-use ticket that is valid for 60 seconds and is spent by every attempt (so a captured request cannot be retried), a confirmation flag, and a typed `ONAYLA` in a dialog that lists what will change. The file is written atomically with mode 600 (a symlinked `.env` is refused), the previous version is kept as `.env.bak` (also 600), and the log records only key names and actions, never values. The page warns when git does not ignore `.env` or its backup `.env.bak`.
+- **Restarts.** A changed value does not reach running processes by itself. The page lists which services need a restart (agent API, this panel, MCP sessions). An agent API that the panel starts reads `.env` fresh: the panel strips the editable keys from the environment it passes on, because `--env-file` never overrides a variable that is already set.
+- **Agent API process.** Start, stop and restart run one fixed command (`tsx --env-file-if-exists=.env sdk/src/server/main.ts`); nothing from the browser becomes an argument. The panel only stops a process it started (an API started in a terminal is shown as such and left alone), waits for the health check after starting, keeps a redacted log of the last 500 lines (keys and tokens shown as `••••`), and ends the process when the panel exits. Stop and restart ask for a confirmation.
+- **MCP bridge registration.** Register and remove run `claude mcp add/remove` with fixed arguments in the user scope; the path of this checkout is computed on the server. Both ask for a confirmation. The status check is read only.
+- **Packages.** "Check for updates" runs `npm outdated` and `npm audit` (read only, needs the network). Updating needs `--allow-install`, the admin key and a confirmation; it only accepts names that are declared in `package.json` and runs `npm update <name> --ignore-scripts --no-audit --no-fund` as a job (one at a time, output redacted), so a package never runs install scripts from this page. A second job runs `npm run sdk:typecheck` and `npm run sdk:test`. There is no rollback button, because `git checkout -- package.json package-lock.json && npm ci` would also discard changes you made yourself; the page shows the command.
+
+### Security model
 
 - Separate process and port from the agent API, bound to `127.0.0.1`, non-local `Host` rejected, no CORS.
-- A random key is generated at every start and sent in the URL **fragment** (`#token=...`), which browsers never send to a server. The page keeps it in session storage, removes it from the address bar, and sends it as a bearer token. Stopping the server invalidates it. Do not share the address or paste it into logs.
-- Writes also need a same-origin `Origin` (when sent) and a JSON content type, so another website cannot trigger them.
-- Strict Content Security Policy (`default-src 'none'`, scripts and styles only from the panel itself, no framing). Only while the real shell is on, styles may also be inline and WebSockets to this host are allowed, because the terminal library injects `<style>` elements; the script rule does not change. The page builds all text with `textContent`, so file contents and agent results cannot inject markup (checked by tests).
-- The agent API token stays in the panel process; the browser never sees it. Requests without the key are rate limited separately, request bodies are capped at 256 KB.
-- The panel never starts agents itself: runs go through the agent API, with all its limits.
+- The keys are random per start and travel in the URL **fragment**, which browsers never send to a server. Each is sent as a header (bearer token, `x-admin-key`, `x-shell-key`); there are no cookies, so another website cannot make your browser act.
+- Writes also need a same-origin `Origin` (when sent) and a JSON content type. The administrator routes have their own call budget (60 per minute), requests without a valid key are rate limited separately, and request bodies are capped at 256 KB. The panel's own files are public and do not use that budget.
+- Strict Content Security Policy (`default-src 'none'`, scripts and styles only from the panel itself, no framing). Only while the real shell is on, styles may also be inline and WebSockets to this host are allowed, because the terminal library injects `<style>` elements; the script rule does not change. The page builds all text with `textContent` and no markup is ever built from strings; file contents, run results and logs cannot inject anything (checked by tests that load the page).
+- The agent API token stays in the panel process; the browser never sees it. The panel never starts agents itself: runs go through the agent API, with all its limits.
 
-Known limits: any program on your machine that can read the terminal output or your browser's session can use the keys, so run the panel only while you need it. It has been checked with a DOM test (jsdom) against the real server and with `curl`; it has not been opened in a real browser by the author, so layout is untested.
+Known limits: any program on your machine that can read the terminal output or your browser's session can use the keys, so run the panel only while you need it. The console was rendered and exercised in Chromium (through Playwright) against the real repository, and its start/stop and settings paths were run end to end in a throwaway copy of the repository; Safari and Firefox were not tried.
 
 ### Real shell (opt-in, macOS)
 
-The Çıktı pane's command line is a small command language. If you want a real terminal, start the panel with a flag:
+The Çıktı pane's command line is a small command language (`help` lists it); `ls`, `git` or `npm` typed there are answered with a hint, not run. If you want a real terminal, start the panel with a flag (without it the Kabuk tab is still shown, but only explains this):
 
 ```bash
 npm run sdk:manage -- --allow-shell
@@ -328,7 +362,7 @@ What the sandbox does and does not give you: it stops *this shell* from reaching
 
 Not the same as Terminal.app: tabs, windows, profiles and macOS shortcuts (Cmd+T, Cmd+K, Services) belong to Terminal.app, and a browser keeps some shortcuts for itself.
 
-Checked: real shells through real WebSockets (commands, the sandbox blocks, resizing with `stty size`, Ctrl+C, exit codes, background jobs ending with the connection, idle timeout, session limit, ticket reuse, wrong origin and host, oversized and malformed messages, no inherited tokens), plus a run against your own login shell. Not checked: how xterm.js draws and behaves in a real browser (the page tests use stand-ins for xterm and WebSocket), so `vim`, colors, scrolling and key handling need your eyes.
+Checked: real shells through real WebSockets (commands, the sandbox blocks, resizing with `stty size`, Ctrl+C, exit codes, background jobs ending with the connection, idle timeout, session limit, ticket reuse, wrong origin and host, oversized and malformed messages, no inherited tokens), plus a run against your own login shell. In Chromium (Playwright) the Kabuk tab opened your login shell with the conda prompt, typed commands came back, `ls` printed, and `sudo` answered "operation not permitted". Not checked: `vim` and other full-screen programs, colors in depth, scrolling, key handling and other browsers (the page tests use stand-ins for xterm and WebSocket), so give those a try.
 
 ## Using the agents from another project (MCP bridge)
 
@@ -395,8 +429,9 @@ Checked against live runs (not part of the automated suite, because they spend u
 
 - the API end to end: start, SSE stream, result, with the Claude Code login and no API key;
 - the path guard on a real subagent: reads outside the repo and of `.env*` files were denied and logged, even though `Read` was in `allowedTools`, so hook denials do fire for subagent tool calls and override `allowedTools`;
+- the management console in Chromium (Playwright, outside the project): every page against the real repository in light, dark and phone width, the search, a real run of the built-in Explore agent streamed into the drawer, the real shell tab (`sudo` refused), the typed settings confirmation (cancelled, nothing written), the MCP status, and a dependency check; plus, in a throwaway copy of the repository, starting the agent API from the Connections page, changing its port on the Settings page (`.env` mode 600, backup written), restarting it onto the new port and stopping it again, with no process left behind;
 - the management panel server with `curl` against the real repository (list, read, diff, token checks), and real runs streamed through the panel's event route: the planner, the built-in Explore agent, and `tdd-guide` (which declares Write, Edit and Bash) asked to create a file, which it could not (the tools are not even offered to it; the guard itself did not need to deny anything because the model never tried);
 - the MCP bridge: a handshake and `tools/list` over stdio from another directory, and a `claude -p` session in an unrelated directory (loaded with `--mcp-config`) that called `list_agents` and `run_agent` and got the planner's answer;
 - the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
 
-Not verified live: the panel and the shell's terminal screen in a real browser (only jsdom with stand-ins), registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.
+Not verified live: Safari and Firefox, the "Kaydet" button of the MCP registration and the package update buttons on this machine (their server logic is tested with fakes and with real child processes, and the status reads are real), registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.

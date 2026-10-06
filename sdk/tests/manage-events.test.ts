@@ -33,6 +33,7 @@ let hang = false
 const fakeClient: AgentClient = {
   listAgents: async () => [],
   startRun: async () => RUN,
+  listRuns: async () => [],
   getRun: async (id) => {
     if (id === 'missing') throw new ClientError(404, 'Run not found')
     return RUN

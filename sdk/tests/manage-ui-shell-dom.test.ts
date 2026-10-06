@@ -1,53 +1,18 @@
-import { test, before, after } from 'node:test'
+import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import type { Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { JSDOM } from 'jsdom'
 
-import { createItemStore } from '../src/manage/items.ts'
-import { createManageServer } from '../src/manage/server.ts'
-import { createDiskRegistry } from '../src/registry/disk-registry.ts'
-import { createTicketStore } from '../src/manage/terminal/tickets.ts'
-import type { SessionManager } from '../src/manage/terminal/sessions.ts'
+import { SHELL_KEY, TOKEN, ADMIN, startConsole, type Fixture } from './helpers/console-fixture.ts'
+import { byId, closePages, openPage, query, ready, type, until } from './helpers/page.ts'
 
-const TOKEN = 'shell-dom-token-0123456789abcdef0123'
-const KEY = 'shell-dom-key-0123456789abcdef012345'
-const idleManager: SessionManager = { open: () => undefined, count: () => 0, closeAll: () => {} }
-
-let root: string
-let servers: { plain: Server; shell: Server }
-let bases: { plain: string; shell: string }
-
-const listen = async (shell: boolean) => {
-  const server = createManageServer({
-    store: createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } }),
-    registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
-    token: TOKEN,
-    log: () => {},
-    ...(shell && { shell: { key: KEY, tickets: createTicketStore(), manager: idleManager } }),
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
-}
+let plain: Fixture
+let withShell: Fixture
 
 before(async () => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'manage-shell-dom-'))
-  for (const dir of ['agents', 'skills', 'commands']) fs.mkdirSync(path.join(root, dir))
-  fs.writeFileSync(path.join(root, 'agents/planner.md'), '---\nname: planner\ndescription: Plans.\ntools: Read\n---\n\nbody\n')
-  const [plain, shell] = [await listen(false), await listen(true)]
-  servers = { plain: plain.server, shell: shell.server }
-  bases = { plain: plain.base, shell: shell.base }
+  plain = await startConsole()
+  withShell = await startConsole({ shell: true })
 })
-after(() => {
-  for (const server of Object.values(servers)) {
-    server.closeAllConnections()
-    server.close()
-  }
-  fs.rmSync(root, { recursive: true, force: true })
-})
+after(() => [plain, withShell].forEach((f) => f.close()))
+afterEach(() => closePages())
 
 class FakeSocket {
   static all: FakeSocket[] = []
@@ -86,58 +51,97 @@ class FakeTerminal {
 
 let observerCallback: (() => void) | undefined
 
-async function openPage(which: 'plain' | 'shell', hash: string): Promise<JSDOM> {
-  const base = bases[which]
-  const html = await (await fetch(base + '/')).text()
-  const dom = new JSDOM(html, { url: base + '/' + hash, runScripts: 'outside-only', pretendToBeVisual: true })
-  const win = dom.window as unknown as Record<string, unknown>
-  win.TextDecoder = TextDecoder
-  win.fetch = (input: string, init?: RequestInit) => fetch(new URL(input, base), init)
-  win.Terminal = FakeTerminal
-  win.FitAddon = { FitAddon: class { fit() {} } }
-  win.WebSocket = FakeSocket
-  win.ResizeObserver = class { constructor(callback: () => void) { observerCallback = callback } observe() {} }
-  dom.window.eval(await (await fetch(base + '/commands.js')).text())
-  dom.window.eval(await (await fetch(base + '/app.js')).text())
+const open = async (which: Fixture, hash: string) => {
+  FakeSocket.all = []
+  const dom = await openPage(which.base, hash, {
+    extra: (win) => {
+      win.Terminal = FakeTerminal
+      win.FitAddon = { FitAddon: class { fit() {} } }
+      win.WebSocket = FakeSocket
+      win.ResizeObserver = class { constructor(callback: () => void) { observerCallback = callback } observe() {} disconnect() {} }
+    },
+  })
+  await ready(dom)
   return dom
 }
-
-const until = async (check: () => boolean, label: string) => {
-  for (let i = 0; i < 100; i += 1) {
-    if (check()) return
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  assert.fail(`timed out waiting for: ${label}`)
-}
-const byId = (dom: JSDOM, id: string) => dom.window.document.getElementById(id) as HTMLElement
-
-async function openShellPane(dom: JSDOM): Promise<FakeSocket> {
-  await until(() => (dom.window.document.body.textContent ?? '').includes('planner'), 'page')
-  FakeSocket.all = []
+const openShellPane = async (dom: Awaited<ReturnType<typeof open>>) => {
+  byId(dom, 'dock-tab-shell').click === undefined || (dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
   await until(() => FakeSocket.all.length === 1 && FakeSocket.all[0].readyState === 1, 'socket open')
   return FakeSocket.all[0]
 }
+const keys = (shell: string) => `#token=${TOKEN}&admin=${ADMIN}${shell ? `&shell=${shell}` : ''}`
 
-test('without the shell option the Kabuk tab is not offered', async () => {
-  const dom = await openPage('plain', `#token=${TOKEN}`)
-  await until(() => (dom.window.document.body.textContent ?? '').includes('planner'), 'page')
-  assert.equal(byId(dom, 'dock-tabs').hidden, true)
+const openTerminal = (dom: Awaited<ReturnType<typeof open>>) =>
+  (dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
+
+const submit = (dom: Awaited<ReturnType<typeof open>>, line: string) => {
+  type(dom, byId(dom, 'dock-input') as HTMLInputElement, line)
+  byId(dom, 'dock-form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+}
+
+test('without the shell option the Kabuk tab is still there and says how to turn the shell on', async () => {
+  const dom = await open(plain, keys(''))
+  assert.equal(byId(dom, 'dock-tab-shell').hidden, false)
+  openTerminal(dom)
+  ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
+  await until(() => /--allow-shell/.test(byId(dom, 'shell').textContent ?? ''), 'explanation')
+  assert.match(byId(dom, 'shell').textContent ?? '', /npm run sdk:manage -- --allow-shell/)
+  assert.equal(FakeSocket.all.length, 0, 'nothing is opened')
+  assert.equal(byId(dom, 'dock-reconnect').hidden, true, 'there is nothing to reconnect to')
 })
 
-test('with the shell on, the tab is offered and opening it asks for a ticket and connects to the WebSocket', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=${KEY}`)
-  await until(() => !byId(dom, 'dock-tabs').hidden, 'tabs')
+const textAfter = (dom: Awaited<ReturnType<typeof open>>, marker: string) => (byId(dom, 'term').textContent ?? '').split(marker)[1] ?? ''
+
+test('a real command typed into the output pane points to the shell, or to how to enable it', async () => {
+  const off = await open(plain, keys(''))
+  openTerminal(off)
+  submit(off, 'ls')
+  await until(() => /Bilinmeyen komut: ls/.test(byId(off, 'term').textContent ?? ''), 'refusal')
+  assert.match(textAfter(off, '$ ls'), /Kabuk kapalı.*--allow-shell/)
+
+  const on = await open(withShell, keys(SHELL_KEY))
+  openTerminal(on)
+  submit(on, 'git status')
+  await until(() => /Bilinmeyen komut: git/.test(byId(on, 'term').textContent ?? ''), 'refusal')
+  assert.match(textAfter(on, '$ git status'), /Kabuk sekmesine geçin/)
+
+  const noKey = await open(withShell, keys(''))
+  openTerminal(noKey)
+  submit(noKey, 'pwd')
+  await until(() => /Bilinmeyen komut: pwd/.test(byId(noKey, 'term').textContent ?? ''), 'refusal')
+  assert.match(textAfter(noKey, '$ pwd'), /&shell=/)
+})
+
+test('a typo in a real command name still gets the plain help hint, not a shell hint', async () => {
+  const dom = await open(plain, keys(''))
+  openTerminal(dom)
+  submit(dom, 'run')
+  await until(() => /Kullanım: run/.test(byId(dom, 'term').textContent ?? ''), 'usage')
+  assert.doesNotMatch(textAfter(dom, '$ run'), /Kabuk kapalı/)
+})
+
+test('going back to the output pane puts the cursor in the command line', async () => {
+  const dom = await open(withShell, keys(SHELL_KEY))
+  await openShellPane(dom)
+  byId(dom, 'dock-tab-out').focus() // a real click leaves the focus on the tab button
+  byId(dom, 'dock-tab-out').click()
+  assert.equal(dom.window.document.activeElement, byId(dom, 'dock-input'))
+})
+
+test('with the shell on, opening the tab asks for a ticket and connects to the WebSocket', async () => {
+  const dom = await open(withShell, keys(SHELL_KEY))
+  assert.equal(byId(dom, 'dock-tab-shell').hidden, false)
   const socket = await openShellPane(dom)
   assert.match(socket.url, /^ws:\/\/127\.0\.0\.1:\d+\/api\/terminal\/ws\?ticket=[0-9a-f]{48}$/)
   assert.equal(FakeTerminal.last.opened, true)
   assert.equal(byId(dom, 'shell').hidden, false)
   assert.equal(byId(dom, 'term').hidden, true)
-  assert.equal(dom.window.location.hash, '', 'neither key stays in the address bar')
+  assert.equal(dom.window.location.hash, '', 'none of the keys stays in the address bar')
 })
 
 test('typing goes to the shell as input and shell output is written to the screen', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=${KEY}`)
+  const dom = await open(withShell, keys(SHELL_KEY))
   const socket = await openShellPane(dom)
   FakeTerminal.last.type('ls\r')
   assert.deepEqual(socket.sent.map((s) => JSON.parse(s)).filter((m) => m.t === 'i'), [{ t: 'i', d: 'ls\r' }])
@@ -146,7 +150,7 @@ test('typing goes to the shell as input and shell output is written to the scree
 })
 
 test('the size of the screen is sent to the shell, also when the window changes', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=${KEY}`)
+  const dom = await open(withShell, keys(SHELL_KEY))
   const socket = await openShellPane(dom)
   FakeTerminal.last.cols = 120
   FakeTerminal.last.rows = 40
@@ -156,7 +160,7 @@ test('the size of the screen is sent to the shell, also when the window changes'
 })
 
 test('when the shell exits the exit code is shown and the page offers to reconnect', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=${KEY}`)
+  const dom = await open(withShell, keys(SHELL_KEY))
   const socket = await openShellPane(dom)
   assert.equal(byId(dom, 'dock-reconnect').hidden, true)
   socket.receive({ t: 'x', code: 3 })
@@ -168,7 +172,7 @@ test('when the shell exits the exit code is shown and the page offers to reconne
 })
 
 test('switching back to the output pane hides the shell', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=${KEY}`)
+  const dom = await open(withShell, keys(SHELL_KEY))
   await openShellPane(dom)
   byId(dom, 'dock-tab-out').click()
   assert.equal(byId(dom, 'shell').hidden, true)
@@ -176,8 +180,8 @@ test('switching back to the output pane hides the shell', async () => {
 })
 
 test('without the shell key in the address the pane explains what to do and never connects', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}`)
-  await until(() => !byId(dom, 'dock-tabs').hidden, 'tabs')
+  const dom = await open(withShell, keys(''))
+  ;(dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
   FakeSocket.all = []
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
   await until(() => /Kabuk anahtarı yok/.test(byId(dom, 'shell').textContent ?? ''), 'explanation')
@@ -185,8 +189,9 @@ test('without the shell key in the address the pane explains what to do and neve
 })
 
 test('a refused ticket is reported in the pane', async () => {
-  const dom = await openPage('shell', `#token=${TOKEN}&shell=wrong-key`)
-  await until(() => !byId(dom, 'dock-tabs').hidden, 'tabs')
+  const dom = await open(withShell, keys('wrong-key'))
+  ;(dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
   await until(() => /Kabuk açılamadı: Forbidden/.test(byId(dom, 'shell').textContent ?? ''), 'refusal')
+  assert.equal(query(dom, '.banner.error') !== null, true)
 })

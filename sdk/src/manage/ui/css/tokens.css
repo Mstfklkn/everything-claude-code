@@ -1,0 +1,97 @@
+:root {
+  /* Surfaces */
+  --bg: #f8f9fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f4;
+  --border: #dadce0;
+  --border-strong: #bdc1c6;
+  /* Text */
+  --text: #202124;
+  --text-2: #5f6368;
+  --text-3: #80868b;
+  /* Brand and states */
+  --accent: #1a73e8;
+  --accent-hover: #1765cc;
+  --accent-bg: #e8f0fe;
+  --on-accent: #ffffff;
+  --success: #188038;
+  --success-bg: #e6f4ea;
+  --warning: #b06000;
+  --warning-bg: #fef7e0;
+  --error: #d93025;
+  --error-bg: #fce8e6;
+  --info: #1967d2;
+  --info-bg: #e8f0fe;
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  --shadow-2: 0 1px 3px rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
+  --scrim: rgba(32, 33, 36, 0.5);
+  /* Shape and rhythm */
+  --radius: 8px;
+  --radius-sm: 4px;
+  --topbar-h: 56px;
+  --nav-w: 256px;
+  --nav-w-collapsed: 72px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Terminal drawer (always dark, like Cloud Shell) */
+  --term-bg: #1e2227;
+  --term-head: #2a2f36;
+  --term-text: #e6e9ef;
+  --term-muted: #9aa5b8;
+  --term-line: #3a424d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #202124;
+    --surface: #292a2d;
+    --surface-2: #35363a;
+    --border: #3c4043;
+    --border-strong: #5f6368;
+    --text: #e8eaed;
+    --text-2: #9aa0a6;
+    --text-3: #80868b;
+    --accent: #8ab4f8;
+    --accent-hover: #aecbfa;
+    --accent-bg: #394457;
+    --on-accent: #202124;
+    --success: #81c995;
+    --success-bg: #1e3a2a;
+    --warning: #fdd663;
+    --warning-bg: #3d3416;
+    --error: #f28b82;
+    --error-bg: #442726;
+    --info: #8ab4f8;
+    --info-bg: #394457;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 3px 1px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 1px 3px rgba(0, 0, 0, 0.6), 0 4px 8px 3px rgba(0, 0, 0, 0.4);
+    --scrim: rgba(0, 0, 0, 0.6);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #202124;
+  --surface: #292a2d;
+  --surface-2: #35363a;
+  --border: #3c4043;
+  --border-strong: #5f6368;
+  --text: #e8eaed;
+  --text-2: #9aa0a6;
+  --text-3: #80868b;
+  --accent: #8ab4f8;
+  --accent-hover: #aecbfa;
+  --accent-bg: #394457;
+  --on-accent: #202124;
+  --success: #81c995;
+  --success-bg: #1e3a2a;
+  --warning: #fdd663;
+  --warning-bg: #3d3416;
+  --error: #f28b82;
+  --error-bg: #442726;
+  --info: #8ab4f8;
+  --info-bg: #394457;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 3px 1px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 1px 3px rgba(0, 0, 0, 0.6), 0 4px 8px 3px rgba(0, 0, 0, 0.4);
+  --scrim: rgba(0, 0, 0, 0.6);
+}

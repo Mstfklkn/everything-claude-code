@@ -13,7 +13,7 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management panel | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`); prints a one-time address with `#token=...`. With `-- --allow-shell` the address also has `&shell=...` and the Kabuk tab opens a sandboxed real shell |
+| Management console | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates |
 | Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
@@ -93,13 +93,23 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | MCP tool in another project says `Cannot reach ...` | The API is not running | `npm run sdk:serve` in this clone |
 | MCP server fails to start in the other project (`/mcp` shows it as failed) | Missing `AGENT_API_TOKEN` in this clone's `.env`, a wrong `--prefix` path, or npm printing to stdout | Check `.env`, the absolute path, and that the registration uses `run --silent` |
 | Panel page says "Oturum anahtarı yok" or requests return 401 | The key is per start and lives in the address | Open the address printed in the terminal again (it changes on every start) |
+| The page says `Ayarlar kilitli`, or Connections buttons are disabled | The address was opened without the administrator key (`&admin=...`) | Open the full address printed in the terminal again |
+| Saving settings says the ticket expired or was used | Each save spends a 60 second single-use ticket, also when the values are rejected | Reload the page and save again |
+| Saving settings says the value is invalid | The value failed validation (token under 32 characters, port outside 1024-65535, URL not pointing at this machine) | Fix the value; nothing was written |
+| Saved settings do not seem to apply | Running processes do not re-read `.env` | Restart what the notice lists: the agent API (Connections page), this panel (Ctrl+C and start again) and Claude Code sessions for the MCP bridge |
+| Starting the API from the page says it already runs "panel dışında" | It was started in a terminal, so the panel will not touch it | Stop it in that terminal, or leave it and use it as it is |
+| The API started from the page stops at once | Usually `AGENT_API_TOKEN` is missing or short | Open "Günlükleri göster" on the Connections page; set the token on the Settings page |
+| The MCP card says `claude komutu bulunamadı` | Claude Code's command is not on the PATH of the panel | Start the panel from a terminal where `claude` works |
+| "Güncellemeleri denetle" reports problems | No network, or npm could not answer | The page lists why; try again online. Nothing was changed |
+| There are no update buttons on the Dependencies page | Updates are off by default | Restart with `npm run sdk:manage -- --allow-install` |
+| After a package update something broke | The update changed `package.json` and `package-lock.json` | `git checkout -- package.json package-lock.json && npm ci` (this also discards your own uncommitted changes to those two files) |
 | Panel save fails with a conflict message | The file changed on disk after you opened it | Click "Yeniden yükle" and redo the edit |
 | Panel save says "Needs confirmation" | The edit grants a risky tool or clears an agent's tools | Tick the confirmation in the page if that is what you want |
 | The panel terminal prints `[bağlantı koptu]` | The live stream to the panel dropped | It falls back to polling and still prints the result; if the status stays `running`, check `npm run sdk:serve` and the run's timeout |
 | A new agent file is not offered in the Run tab or the API (`Unknown agent`) | The file could not be parsed (no frontmatter, no `description`), or its name starts with `builtin-` | `npm run sdk:agent -- validate`; fix the file. No restart is needed |
 | The terminal answers `Bilinmeyen komut` | Only `help`, `agents`, `run`, `cancel`, `list`, `show`, `clear` exist; it is not a shell | Type `help` |
 | The log says `shell not enabled` and gives a reason | A safety check failed: not macOS, `sandbox-exec` unusable, the sandbox did not block `sudo`, `sudo` works without a password, or `node-pty` could not load | Read the reason. The shell never starts when a check fails; fix the cause or do without the shell |
-| The Kabuk tab is missing | The panel was not started with `--allow-shell` (or the safety checks failed) | Restart with `npm run sdk:manage -- --allow-shell` and open the new address |
+| `ls`, `git` or `npm` typed in the Çıktı pane answers "Bilinmeyen komut", or the Kabuk tab only shows an explanation | The Çıktı pane is a small command language, not a shell, and the panel was not started with `--allow-shell` (or the safety checks failed) | Restart with `npm run sdk:manage -- --allow-shell` and open the new address (it ends in `&shell=...`) |
 | Kabuk says `Kabuk anahtarı yok` | The address was opened without `&shell=...`, or the session was reset | Open the full address from the terminal again |
 | `ps` or `top` say `operation not permitted` in the Kabuk | macOS refuses setuid-root programs in the sandbox (on purpose) | Use `pgrep`, `lsof` or `htop` |
 | Shell fails with `posix_spawnp failed` | `node-pty`'s helper lost its executable bit | The panel repairs it at start; if it persists run `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper` |
@@ -126,7 +136,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically. The MCP bridge also reads it at start: restart the other Claude Code sessions (or `/mcp` reconnect) after rotating.
 4. If it was ever committed, rotating is not enough: the old value stays in git history.
 
-**Stop the panel when you are done.** It can write to agents, skills and commands, and with `--allow-shell` it can run commands as you. Ctrl+C ends every shell session and its background jobs. To check for leftovers: `pgrep -fl sandbox-exec`; end them with `pkill -f sandbox-exec`. Restarting the panel changes both keys, so a leaked address stops working. Ctrl+C stops it and invalidates its key. If a panel edit went wrong: `git diff`, then `git restore <path>`.
+**Stop the panel when you are done.** It can write to agents, skills, commands and `.env`, start and stop the agent API, and with `--allow-shell` it can run commands as you. The three keys change at every start, so a leaked address stops working once you restart. If the administrator key or the `.env` file may have leaked, also generate a new `AGENT_API_TOKEN` on the Settings page (or by hand) and restart. The panel ends the agent API process it started when it exits. Ctrl+C ends every shell session and its background jobs. To check for leftovers: `pgrep -fl sandbox-exec`; end them with `pkill -f sandbox-exec`. Restarting the panel changes both keys, so a leaked address stops working. Ctrl+C stops it and invalidates its key. If a panel edit went wrong: `git diff`, then `git restore <path>`.
 
 **The API must never be reachable from other machines.** It binds to `127.0.0.1` only and rejects non-local `Host` headers. If you ever change the bind address or put a proxy in front of it, stop and treat it as an incident: agents can read files in this repository.
 
@@ -136,6 +146,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 |---|---|
 | A code change broke the API | `git log --oneline`, then `git revert <sha>` (keeps history; use on shared branches) or `git switch` to the last good branch or commit; `npm install`; restart the server |
 | A bad dependency update | `git checkout <good-sha> -- package.json package-lock.json`, then `npm ci` |
+| A settings change went wrong | Restore the previous file: `cp .env.bak .env` (keep mode 600), then restart the services |
 | A panel edit went wrong | `git restore <path>` (not yet committed) or `git revert <sha>` |
 | A generated agent, skill or command is wrong | Not yet committed: `git restore <path>` for a changed file, or delete the new file. Committed: `git revert <sha>` |
 | The plugin update broke Claude Code behaviour (hooks, commands) | Check out the last good commit in this clone, update the plugin from `/plugin`, restart Claude Code. `~/.claude/plugins/installed_plugins.json` shows what is installed |

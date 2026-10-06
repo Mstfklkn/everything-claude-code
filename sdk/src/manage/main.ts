@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createClient, isLoopbackUrl } from '../client/client.ts'
 import { defaultLog } from '../lib/logger.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
+import { buildAdmin } from './admin/build.ts'
 import { readManageConfig } from './config.ts'
 import { createGitInfo } from './git-info.ts'
 import { createItemStore } from './items.ts'
@@ -62,6 +63,9 @@ async function main(): Promise<void> {
   // Agents are never started from this process, so they cannot inherit the token.
   delete process.env.AGENT_API_TOKEN
   const shell = await prepareShell(process.env)
+  const installEnabled = process.argv.includes('--allow-install')
+  // Taken before the secrets are removed from this process, and without the editable settings (see childEnvironment).
+  const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log: defaultLog })
 
   if (config.agentToken && !isLoopbackUrl(config.agentUrl)) {
     throw new Error(`Refusing to send the agent API token to a non-local server: ${config.agentUrl}`)
@@ -76,6 +80,7 @@ async function main(): Promise<void> {
     client,
     token,
     shell,
+    admin,
   })
 
   server.on('error', (error) => {
@@ -84,8 +89,9 @@ async function main(): Promise<void> {
   })
   server.listen(config.port, HOST, () => {
     defaultLog('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined })
-    const address = `http://${HOST}:${config.port}/#token=${token}${shell ? `&shell=${shell.key}` : ''}`
+    const address = `http://${HOST}:${config.port}/#token=${token}&admin=${admin.key}${shell ? `&shell=${shell.key}` : ''}`
     process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
+    if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {
       process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: no sudo, su or other route to root).\nKeep the address private and stop the panel when you are done.\n\n')
     }
@@ -93,6 +99,7 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     shell?.manager.closeAll()
+    admin.api.shutdown()
     server.close(() => process.exit(0))
     server.closeAllConnections()
   }

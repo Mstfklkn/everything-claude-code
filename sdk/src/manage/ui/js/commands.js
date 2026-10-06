@@ -50,7 +50,7 @@ globalThis.TerminalCommands = (() => {
       case 'show':
         return parseShow(parts)
       default:
-        return fail(`Bilinmeyen komut: ${parts[0].slice(0, 40)}. Komutlar için "help" yazın.`)
+        return { ...fail(`Bilinmeyen komut: ${parts[0].slice(0, 40)}. Komutlar için "help" yazın.`), unknown: true }
     }
   }
 

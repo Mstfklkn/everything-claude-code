@@ -3,29 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ajan Yönetimi</title>
-  <link rel="stylesheet" href="/app.css">
+  <meta name="color-scheme" content="light dark">
+  <title>Ajan Konsolu</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/views.css">
+  <link rel="stylesheet" href="/css/dock.css">
 </head>
 <body>
-  <header>
-    <h1>Ajan Yönetimi</h1>
-    <nav id="tabs" aria-label="Bölümler"></nav>
-  </header>
-  <main id="app"></main>
-  <section id="dock" hidden aria-label="Çalışma çıktısı">
+  <a class="skip-link" href="#content">Ana içeriğe geç</a>
+  <header id="topbar" role="banner"></header>
+  <div id="layout">
+    <nav id="nav" aria-label="Ana gezinti"></nav>
+    <div id="scrim" hidden></div>
+    <main id="content" tabindex="-1"></main>
+  </div>
+
+  <aside id="dock" hidden aria-label="Terminal">
     <div class="dock-head">
-      <span id="dock-tabs" hidden>
-        <button id="dock-tab-out" type="button" class="active">Çıktı</button>
-        <button id="dock-tab-shell" type="button">Kabuk</button>
-      </span>
-      <strong id="dock-title">Çıktı</strong>
-      <span id="dock-status" class="badge"></span>
-      <span id="dock-time" class="muted"></span>
-      <span class="spacer-grow"></span>
-      <button id="dock-cancel" type="button">İptal et</button>
-      <button id="dock-clear" type="button">Temizle</button>
-      <button id="dock-copy" type="button">Kopyala</button>
-      <button id="dock-toggle" type="button">Daralt</button>
+      <div id="dock-tabs" class="dock-tabs" role="tablist">
+        <button id="dock-tab-out" type="button" role="tab" class="active">Çıktı</button>
+        <button id="dock-tab-shell" type="button" role="tab">Kabuk</button>
+      </div>
+      <strong id="dock-title" class="dock-title">Terminal</strong>
+      <span id="dock-status" class="chip"></span>
+      <span id="dock-time" class="dock-time"></span>
+      <span class="grow"></span>
+      <button id="dock-cancel" type="button" class="dock-btn">İptal et</button>
+      <button id="dock-clear" type="button" class="dock-btn">Temizle</button>
+      <button id="dock-copy" type="button" class="dock-btn">Kopyala</button>
+      <button id="dock-toggle" type="button" class="dock-btn" aria-label="Daralt">Daralt</button>
+      <button id="dock-close" type="button" class="dock-btn" aria-label="Kapat">Kapat</button>
     </div>
     <pre id="term" role="log" aria-live="polite" tabindex="0"></pre>
     <form id="dock-form" autocomplete="off">
@@ -33,10 +44,24 @@
       <input id="dock-input" type="text" maxlength="10200" spellcheck="false" aria-label="Komut" placeholder="komut yazın, örn. help">
     </form>
     <div id="shell" hidden></div>
-    <button id="dock-reconnect" type="button" hidden>Yeniden bağlan</button>
-    <button id="dock-jump" type="button" hidden>En alta git</button>
-  </section>
-  <script src="/commands.js" defer></script>
-  <script src="/app.js" defer></script>
+    <button id="dock-reconnect" type="button" class="dock-float" hidden>Yeniden bağlan</button>
+    <button id="dock-jump" type="button" class="dock-float" hidden>En alta git</button>
+  </aside>
+
+  <div id="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script src="/js/core.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/commands.js" defer></script>
+  <script src="/js/dock.js" defer></script>
+  <script src="/js/chrome.js" defer></script>
+  <script src="/js/views/overview.js" defer></script>
+  <script src="/js/views/items.js" defer></script>
+  <script src="/js/views/runs.js" defer></script>
+  <script src="/js/views/connections.js" defer></script>
+  <script src="/js/views/deps.js" defer></script>
+  <script src="/js/views/settings.js" defer></script>
+  <script src="/js/main.js" defer></script>
 </body>
 </html>

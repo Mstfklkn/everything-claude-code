@@ -45,14 +45,14 @@ test('repo agents run the subagent of the same name and read-only', () => {
 test('agents that declare risky tools carry a note that they run read-only', () => {
   const registry = createDiskRegistry({ agentsDir: dir })
   assert.match(registry.get('tdd-guide')!.note ?? '', /Write, Edit, Bash/)
-  assert.match(registry.get('tdd-guide')!.note ?? '', /read-only/)
+  assert.match(registry.get('tdd-guide')!.note ?? '', /salt okunur/)
   assert.match(registry.get('code-reviewer')!.note ?? '', /Bash/)
   assert.equal(registry.get('planner')!.note, undefined)
 })
 
 test('an agent without a tools line is flagged because it would inherit everything', () => {
   write('open.md', md('open', ''))
-  assert.match(createDiskRegistry({ agentsDir: dir }).get('open')!.note ?? '', /every tool/)
+  assert.match(createDiskRegistry({ agentsDir: dir }).get('open')!.note ?? '', /tüm araçları devralırdı/)
 })
 
 test('planner and architect keep their curated prompts', () => {

@@ -1,0 +1,158 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import type { AgentClient } from '../../src/client/client.ts'
+import type { ClientEvent } from '../../src/client/format.ts'
+import type { AdminDeps } from '../../src/manage/admin/routes.ts'
+import type { Job, JobRunner } from '../../src/manage/deps/jobs.ts'
+import type { CheckResult, DepsService } from '../../src/manage/deps/npm-info.ts'
+import { createItemStore } from '../../src/manage/items.ts'
+import { createManageServer } from '../../src/manage/server.ts'
+import type { ApiService, ApiServiceStatus } from '../../src/manage/services/api-service.ts'
+import type { McpRegistration, McpStatus } from '../../src/manage/services/mcp-registration.ts'
+import { createSettingsStore } from '../../src/manage/settings/store.ts'
+import type { ShellOptions } from '../../src/manage/terminal/gateway.ts'
+import { createTicketStore } from '../../src/manage/terminal/tickets.ts'
+import { createDiskRegistry } from '../../src/registry/disk-registry.ts'
+import type { Run } from '../../src/repositories/run-repo.ts'
+
+export const TOKEN = 'console-token-0123456789abcdef012345'
+export const ADMIN = 'console-admin-0123456789abcdef01234'
+export const SHELL_KEY = 'console-shell-0123456789abcdef0123'
+export const SECRET = 'S3cretValue'.repeat(4)
+
+const AGENT = '---\nname: planner\ndescription: Plans things carefully.\ntools: Read, Grep, Glob\nmodel: opus\n---\n\nYou are a planner.\n'
+const SKILL = '---\nname: tdd-flow\ndescription: Use this skill when writing tests first.\n---\n\n# TDD\n'
+const COMMAND = '---\ndescription: Show the plan.\n---\n\n# Plan\n'
+
+export interface Fixture {
+  readonly base: string
+  readonly root: string
+  readonly calls: string[]
+  readonly jobs: { title: string }[]
+  /** What the fake agent API reports. Tests may change it. */
+  readonly api: { status: ApiServiceStatus }
+  readonly mcp: { status: McpStatus }
+  readonly logs: string[]
+  close(): void
+}
+
+export interface FixtureOptions {
+  readonly installEnabled?: boolean
+  readonly shell?: boolean
+  readonly admin?: boolean
+}
+
+const run = (overrides: Partial<Run> = {}): Run => ({ id: 'run-0001-aaaa', agent: 'planner', task: 'plan it', status: 'succeeded', result: 'the <b>plan</b>', createdAt: Date.now() - 60_000, startedAt: Date.now() - 50_000, finishedAt: Date.now() - 40_000, ...overrides })
+
+const EVENTS: readonly ClientEvent[] = [
+  { seq: 1, type: 'status', data: { status: 'running' } },
+  { seq: 2, type: 'message', data: { kind: 'tool', name: 'Read' } },
+  { seq: 3, type: 'message', data: { kind: 'text', text: 'Working on <i>it</i>' } },
+  { seq: 4, type: 'status', data: { status: 'succeeded' } },
+]
+
+const check: CheckResult = { checkedAt: new Date().toISOString(), outdated: { zod: { current: '4.6.5', wanted: '4.6.6', latest: '5.0.0' } }, audit: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 }, problems: [] }
+
+/** A real panel server on a temporary repository, with fake agent API, MCP, git and npm. */
+export async function startConsole(options: FixtureOptions = {}): Promise<Fixture> {
+  const { installEnabled = false, shell = false, admin = true } = options
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-fixture-'))
+  for (const dir of ['agents', 'skills', 'commands']) fs.mkdirSync(path.join(root, dir))
+  fs.writeFileSync(path.join(root, 'agents/planner.md'), AGENT)
+  fs.mkdirSync(path.join(root, 'skills/tdd-flow'))
+  fs.writeFileSync(path.join(root, 'skills/tdd-flow/SKILL.md'), SKILL)
+  fs.writeFileSync(path.join(root, 'commands/plan.md'), COMMAND)
+  fs.writeFileSync(path.join(root, '.env'), `AGENT_API_TOKEN=${SECRET}\nAGENT_API_PORT=8787\n`, { mode: 0o600 })
+
+  const calls: string[] = []
+  const logs: string[] = []
+  const jobsStarted: { title: string }[] = []
+  const apiState = { status: { url: 'http://127.0.0.1:8787', healthy: true, process: { state: 'running', pid: 4242, startedAt: Date.now() - 5000 }, managed: true, external: false } as ApiServiceStatus }
+  const mcpState = { status: { available: true, registered: true, connected: true, pathMismatch: false, detail: '--prefix /repo run --silent sdk:mcp' } as McpStatus }
+
+  const client: AgentClient = {
+    listAgents: async () => [],
+    startRun: async (agent, task) => (calls.push(`startRun ${agent}`), run({ id: 'run-0002-bbbb', agent, task, status: 'running', result: undefined })),
+    listRuns: async () => [run()],
+    getRun: async (id) => run({ id }),
+    cancelRun: async (id) => (calls.push(`cancel ${id}`), run({ id, status: 'cancelled' })),
+    streamEvents: async function* () { for (const event of EVENTS) yield event },
+  }
+
+  const apiService: ApiService = {
+    status: async () => apiState.status,
+    start: async () => (calls.push('api start'), apiState.status),
+    stop: async () => (calls.push('api stop'), apiState.status),
+    restart: async () => (calls.push('api restart'), apiState.status),
+    logs: () => ['api log line'],
+    shutdown: () => {},
+  }
+  const mcp: McpRegistration = {
+    status: async () => mcpState.status,
+    register: async () => (calls.push('mcp register'), mcpState.status),
+    remove: async () => (calls.push('mcp remove'), { ...mcpState.status, registered: false }),
+  }
+  const job = (title: string, status: Job['status']): Job => ({ id: 'job-1', title, status, startedAt: Date.now(), steps: [{ label: title, status: status === 'running' ? 'running' : 'succeeded' }], output: ['$ ' + title, 'done'] })
+  const jobs: JobRunner = {
+    start: (title) => (jobsStarted.push({ title }), calls.push(`job ${title}`), job(title, 'running')),
+    get: () => job('npm update zod', 'succeeded'),
+    list: () => [],
+  }
+  const deps: DepsService = {
+    list: () => [
+      { name: 'zod', range: '^4.6.5', installed: '4.6.5', kind: 'runtime', purpose: 'MCP araçlarının girdi şemaları.' },
+      { name: 'tsx', range: '^4.0.0', installed: '4.23.15', kind: 'dev', purpose: 'TypeScript çalıştırır.' },
+    ],
+    check: async () => check,
+    lastCheck: () => undefined,
+    isDeclared: (name) => ['zod', 'tsx'].includes(name),
+  }
+
+  const shellOptions: ShellOptions | undefined = shell ? { key: SHELL_KEY, tickets: createTicketStore(), manager: { open: () => undefined, count: () => 0, closeAll: () => {} } } : undefined
+  const adminDeps: AdminDeps | undefined = admin
+    ? {
+        key: ADMIN,
+        settings: createSettingsStore({ envPath: path.join(root, '.env'), isIgnored: async () => true, generate: () => 'G'.repeat(48), log: (_l, message, context) => logs.push(`${message} ${JSON.stringify(context)}`) }),
+        tickets: createTicketStore({ ttlMs: 60_000 }),
+        api: apiService,
+        mcp,
+        repo: { repo: async () => ({ branch: 'main', head: 'abc123def456', remote: 'https://example.com/r.git', ahead: 2, behind: 0, changedFiles: 3 }), plugin: async () => ({ installed: true, installedCommit: 'old123', outdated: true }) },
+        deps,
+        jobs,
+        installEnabled,
+        log: (_l, message, context) => logs.push(`${message} ${JSON.stringify(context)}`),
+      }
+    : undefined
+
+  const server: Server = createManageServer({
+    store: createItemStore({ root, git: { status: async () => 'modified', diff: async () => '+ added line' } }),
+    registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
+    client,
+    token: TOKEN,
+    log: () => {},
+    shell: shellOptions,
+    admin: adminDeps,
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  return {
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    root,
+    calls,
+    jobs: jobsStarted,
+    api: apiState,
+    mcp: mcpState,
+    logs,
+    close: () => {
+      server.closeAllConnections()
+      server.close()
+      fs.rmSync(root, { recursive: true, force: true })
+    },
+  }
+}
+
+export const keys = (extra = '') => `#token=${TOKEN}&admin=${ADMIN}${extra}`

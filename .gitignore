@@ -1,5 +1,6 @@
 # Environment files
 .env
+.env.bak
 .env.local
 .env.*.local
 
