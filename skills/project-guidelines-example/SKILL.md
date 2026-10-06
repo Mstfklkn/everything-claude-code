@@ -1,3 +1,8 @@
+---
+name: project-guidelines-example
+description: Example of a project-specific skill. Use this skill as a template when writing guidelines for your own project.
+---
+
 # Project Guidelines Skill (Example)
 
 This is an example of a project-specific skill. Use this as a template for your own projects.

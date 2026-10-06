@@ -1,3 +1,8 @@
+---
+name: eval-harness
+description: Use this skill to run eval-driven development, defining expected behavior as evals before implementing and measuring the results.
+---
+
 # Eval Harness Skill
 
 A formal evaluation framework for Claude Code sessions, implementing eval-driven development (EDD) principles.

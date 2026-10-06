@@ -1,3 +1,7 @@
+---
+description: Sync documentation from the source of truth, which is the package.json scripts and .env.example.
+---
+
 # Update Documentation
 
 Sync documentation from source-of-truth:
