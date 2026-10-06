@@ -1,0 +1,129 @@
+# Runbook: operating the local agent API
+
+This repository is a Claude Code plugin plus a **local** tool (`sdk/`): there is no hosted service, no deployment pipeline and no alerting system. This runbook covers what can actually be operated: the local agent API on your machine, the plugin installed in Claude Code, and how to undo changes. Where a classic runbook section does not apply, it says so.
+
+See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference, and [sdk/README.md](../sdk/README.md) for how the API works.
+
+## At a glance
+
+| Item | Value |
+|---|---|
+| Server | `npm run sdk:serve`, foreground process, `127.0.0.1:8787` (`AGENT_API_PORT`) |
+| Health check | `curl -s http://127.0.0.1:8787/health` returns `{"success":true,"data":{"status":"ok"}}` (no token needed) |
+| Logs | JSON lines on stderr, one object per line |
+| State | In memory only; lost on restart (nothing to back up or restore) |
+| Auth | Bearer `AGENT_API_TOKEN` from `.env` |
+| Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
+
+## Starting, stopping and updating
+
+**Deployment.** There is nothing to deploy; "deploying" is starting the process from a checkout.
+
+```bash
+git switch <branch>              # the code you want to run
+npm install                      # when package-lock.json changed
+npm run sdk:typecheck && npm test   # optional: confirm the checkout is healthy
+npm run sdk:serve                # terminal stays attached; logs go to stderr
+```
+
+Keep a log file outside the repository (nothing in `.gitignore` covers `*.log`):
+
+```bash
+npm run sdk:serve 2>> ~/agent-api.log
+```
+
+**Verify it is up.**
+
+```bash
+curl -s http://127.0.0.1:8787/health
+lsof -nP -iTCP:8787 -sTCP:LISTEN       # which process owns the port
+```
+
+**Stop.** Press Ctrl+C (or send SIGTERM). The server cancels every active run first, so no agent keeps working in the background, then exits with code 0. If the terminal is gone:
+
+```bash
+pkill -f "sdk/src/server/main.ts"
+```
+
+**Update to new code.** Stop the server, switch or pull the branch, `npm install` if the lockfile changed, start it again. Open client sessions fail with "Cannot reach ..." until it is back; runs in flight are lost.
+
+**Update the Claude Code plugin.** The plugin is a cached snapshot of a commit. On this machine the marketplace source is the local clone, so updating it from `/plugin` installs **whatever commit is checked out right now**; switch to the branch you intend to ship first. The installed commit is recorded in `~/.claude/plugins/installed_plugins.json`. Restart Claude Code after updating.
+
+## Monitoring
+
+There is no metrics endpoint and no alerting. What exists:
+
+- **Liveness:** `GET /health`.
+- **Request log:** one `request` entry per request with `requestId`, `method`, `path`, `status` and `durationMs`.
+- **Security log:** a `tool call denied` entry (tool name and reason, never tool input) whenever the path guard blocks a call.
+- **Failure log:** `agent run failed` with the run id and the real error; clients only ever see a generic message.
+
+Useful checks (replace the log path as needed):
+
+```bash
+grep '"level":"error"' ~/agent-api.log                     # failures
+grep 'tool call denied' ~/agent-api.log                    # blocked tool calls
+grep -c '"status":401' ~/agent-api.log                     # requests without a valid token
+grep -c '"status":429' ~/agent-api.log                     # limits hit
+```
+
+| Signal | Likely meaning | Action |
+|---|---|---|
+| Repeated 401s | A wrong token, or something probing the port | Check what is calling; rotate the token if in doubt (see below) |
+| `tool call denied` for paths outside the repo or `.env*` | A model tried to leave the sandbox, possibly steered by text in a task | The guard did its job; review the task that triggered it |
+| 429 responses | Concurrency or rate limit reached | Wait, cancel stuck runs, or lower the load |
+| `Run timed out after 300000ms` | An agent ran past the deadline | Inspect the task; the run slot is freed when the agent stops |
+| `server error` at startup | Port already in use | See the table below |
+
+## Common issues and fixes
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `AGENT_API_TOKEN must be set` / `must be at least 32 characters` | Missing or short token | Put `openssl rand -hex 24` output after `AGENT_API_TOKEN=` in `.env` |
+| Client: `Cannot reach http://127.0.0.1:8787` | Server not running | `npm run sdk:serve` |
+| Client or curl: 401 `Unauthorized` | Token differs between server and client | Make both read the same `.env`; restart the server after editing it |
+| 403 `Forbidden host` | Request sent with a non-local `Host` header | Call `127.0.0.1` or `localhost` directly, not through a proxy or alias |
+| 429 `Too many active runs` | Two runs are already active | `GET /runs`, then cancel one with `DELETE /runs/<id>` |
+| `server error` and exit 1 on start | Port in use | `lsof -nP -iTCP:8787 -sTCP:LISTEN`, stop that process or set `AGENT_API_PORT` |
+| Client: `Refusing to send the token to a non-local server` | `AGENT_API_URL` points off this machine | Use a local URL; the token must not leave the machine |
+| Run fails with `Agent run failed` | Agent or login problem; details are only in the server log | `grep 'agent run failed' ~/agent-api.log`; check you are signed in to Claude Code |
+| Run ends `error_max_turns` or hits the spend cap | Task too large for the per-run limits | Narrow the task; limits live in `sdk/src/config/defaults.ts` |
+| A new agent, skill or command is missing in other sessions | The installed plugin is an older snapshot | Update the plugin (see above) and restart Claude Code |
+| A command is not listed by Claude Code | Its file has no `description` frontmatter | `npm run sdk:agent -- validate --kind command` |
+| `npm run sdk:test` hangs | A test left a server or timer open | Run one file at a time to find it; there is a 30 s per-test timeout |
+
+## Emergency procedures
+
+**Stop everything the agents are doing.** Stop the server (Ctrl+C or `pkill -f "sdk/src/server/main.ts"`). Then look for leftover agent processes: `ps aux | grep -i "[c]laude"`. Anything still running after the server exited can be ended manually.
+
+**Cancel one run.**
+
+```bash
+TOKEN=...                                  # the value of AGENT_API_TOKEN
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs                       # find the id
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<id>
+```
+
+**Rotate the token** (do this if it was pasted somewhere, committed, or you are unsure):
+
+1. Stop the server.
+2. Replace the value after `AGENT_API_TOKEN=` in `.env` with a new `openssl rand -hex 24`.
+3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically.
+4. If it was ever committed, rotating is not enough: the old value stays in git history.
+
+**The API must never be reachable from other machines.** It binds to `127.0.0.1` only and rejects non-local `Host` headers. If you ever change the bind address or put a proxy in front of it, stop and treat it as an incident: agents can read files in this repository.
+
+## Rollback
+
+| What went wrong | Rollback |
+|---|---|
+| A code change broke the API | `git log --oneline`, then `git revert <sha>` (keeps history; use on shared branches) or `git switch` to the last good branch or commit; `npm install`; restart the server |
+| A bad dependency update | `git checkout <good-sha> -- package.json package-lock.json`, then `npm ci` |
+| A generated agent, skill or command is wrong | Not yet committed: `git restore <path>` for a changed file, or delete the new file. Committed: `git revert <sha>` |
+| The plugin update broke Claude Code behaviour (hooks, commands) | Check out the last good commit in this clone, update the plugin from `/plugin`, restart Claude Code. `~/.claude/plugins/installed_plugins.json` shows what is installed |
+| Corrupt or lost run history | Nothing to restore: runs are in memory only |
+| A secret reached the repository | Rotate it first; removing it from the code does not remove it from history |
+
+## What this runbook does not cover
+
+There is no production environment, scheduled job, database, backup or on-call rotation in this repository, so there are no procedures for them. If the API is ever hosted or shared, that needs a new threat model first (the current design assumes a single local user), and this runbook must be rewritten.
