@@ -1,5 +1,7 @@
 # Everything Claude Code
 
+**🌐 Language / Dil:** [English](#table-of-contents) · [Türkçe](#türkçe-kullanım-kılavuzu)
+
 [![Stars](https://img.shields.io/github/stars/affaan-m/everything-claude-code?style=flat)](https://github.com/affaan-m/everything-claude-code/stargazers)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Shell](https://img.shields.io/badge/-Shell-4EAA25?logo=gnu-bash&logoColor=white)
@@ -9,6 +11,24 @@
 **The complete collection of Claude Code configs from an Anthropic hackathon winner.**
 
 Production-ready agents, skills, hooks, commands, rules, and MCP configurations evolved over 10+ months of intensive daily use building real products.
+
+---
+
+## Table of Contents
+
+- [The Guides](#the-guides)
+- [Cross-Platform Support](#cross-platform-support)
+- [What's Inside](#whats-inside)
+- [Installation](#installation)
+- [Key Concepts](#key-concepts)
+- [Running Tests](#running-tests)
+- [Contributing](#contributing)
+- [Background](#background)
+- [Important Notes](#important-notes)
+- [Türkçe Kullanım Kılavuzu](#türkçe-kullanım-kılavuzu)
+- [Star History](#star-history)
+- [Links](#links)
+- [License](#license)
 
 ---
 
@@ -148,6 +168,11 @@ everything-claude-code/
 |   |   |-- pre-compact.js       # Pre-compaction state saving
 |   |   |-- suggest-compact.js   # Strategic compaction suggestions
 |   |   |-- evaluate-session.js  # Extract patterns from sessions
+|   |   |-- pre-bash.js          # Dev server/tmux/git push guards
+|   |   |-- doc-blocker.js       # Block stray .md files
+|   |   |-- post-bash.js         # PR URL after gh pr create
+|   |   |-- post-edit.js         # Prettier, tsc, console.log checks
+|   |   |-- stop-check.js        # console.log audit after each response
 |   |-- setup-package-manager.js # Interactive PM setup
 |
 |-- tests/            # Test suite (NEW)
@@ -365,6 +390,281 @@ These configs work for my workflow. You should:
 2. Modify for your stack
 3. Remove what you don't use
 4. Add your own patterns
+
+---
+
+## Türkçe Kullanım Kılavuzu
+
+Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli çalışmayı** Türkçe anlatır. Ayrıntılı akış diyagramları ve örnekler için: [docs/AKIS.md](docs/AKIS.md).
+
+**İçindekiler**
+
+1. [Gereksinimler](#gereksinimler)
+2. [Kurulum](#kurulum)
+3. [Kurulumu doğrulama](#kurulumu-doğrulama)
+4. [10 dakikada başlangıç](#10-dakikada-başlangıç)
+5. [Hangi durumda hangi komut?](#hangi-durumda-hangi-komut)
+6. [Ajanlar](#ajanlar)
+7. [Hook'lar: otomatik olanlar](#hooklar-otomatik-olanlar)
+8. [MCP sunucuları](#mcp-sunucuları)
+9. [Özelleştirme](#özelleştirme)
+10. [Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)
+
+### Gereksinimler
+
+| Gereksinim | Neden | Kontrol |
+|---|---|---|
+| Claude Code | Eklenti burada çalışır | `claude --version` |
+| Node.js 18+ | Hook script'leri Node.js ile yazıldı | `node --version` |
+| Git | `stop-check`, `/code-review`, `/checkpoint` kullanır | `git --version` |
+| tmux (önerilir) | Dev server komutları tmux dışında engellenir | `tmux -V` |
+| GitHub CLI `gh` (isteğe bağlı) | PR akışı için | `gh --version` |
+
+Prettier ve TypeScript hook'ları **projenizdeki yerel kurulumu** kullanır, kendisi indirmez:
+
+```bash
+bun add -d prettier typescript     # veya npm i -D / pnpm add -D / yarn add -D
+```
+
+### Kurulum
+
+**Eklenti olarak (önerilen).** Claude Code içinde:
+
+```text
+/plugin marketplace add affaan-m/everything-claude-code
+/plugin install everything-claude-code@everything-claude-code
+```
+
+Ardından Claude Code'u yeniden başlatın. Eklenti komutları, ajanları, skill'leri ve hook'ları getirir. **Kurallar (`rules/`) otomatik yüklenmez**, elle kopyalayın:
+
+```bash
+mkdir -p ~/.claude/rules
+cp rules/*.md ~/.claude/rules/
+```
+
+**Yerel klonu denemek için:**
+
+```bash
+git clone https://github.com/affaan-m/everything-claude-code.git
+cd everything-claude-code
+node tests/run-all.js        # her şey yeşil mi?
+```
+
+```text
+/plugin marketplace add /tam/yol/everything-claude-code
+/plugin install everything-claude-code@everything-claude-code
+```
+
+**Elle kurulum** (parça seçmek için): yukarıdaki [Option 2](#option-2-manual-installation) adımlarını izleyin. Hook'ları elle kurarken `hooks/hooks.json` içindeki `${CLAUDE_PLUGIN_ROOT}` ifadesini repo klasörünün **mutlak yolu** ile değiştirin.
+
+> **Dikkat:** Eklentiyi ve elle kurulumu birlikte yaparsanız komutlar ve hook'lar **iki kez** çalışır. Birini seçin.
+
+### Kurulumu doğrulama
+
+```text
+/help       → /plan, /tdd, /verify gibi komutlar listede mi?
+/plugin     → everything-claude-code "enabled" mı?
+/agents     → planner, tdd-guide, code-reviewer görünüyor mu?
+```
+
+Hook'u denemek için Claude'dan `npm run dev` çalıştırmasını isteyin. Şu mesajı görmelisiniz: `[Hook] BLOCKED: Dev server must run in tmux for log access`.
+
+### 10 dakikada başlangıç
+
+Bir proje klasöründe `claude` başlatın:
+
+```text
+/setup-pm                                          # paket yöneticinizi tanıtın (bir kez)
+/plan Profil sayfasına avatar yükleme ekle         # plan çıkarır, "evet" demeden kod yazmaz
+/tdd                                               # önce test, sonra kod
+/code-review                                       # güvenlik ve kalite incelemesi
+/verify                                            # build + tip + lint + test + console.log
+```
+
+```bash
+git commit -m "feat: add avatar upload"
+```
+
+### Hangi durumda hangi komut?
+
+| Durum | Akış |
+|---|---|
+| Yeni özellik | `/plan` → `/tdd` → `/code-review` → `/verify` |
+| Hata düzeltme | `/tdd` (önce hatayı yeniden üreten test) → `/verify` |
+| Derleme kırıldı | `/build-fix` |
+| Büyük refaktör | `/checkpoint create` → `/refactor-clean` → `/checkpoint verify` |
+| Çok adımlı iş | `/orchestrate feature "JWT girişi ekle"` |
+| Zor bir sorunu çözdünüz | `/learn` |
+
+| Komut | Ne yapar |
+|---|---|
+| `/plan` | Gereksinimi yeniden ifade eder, risk ve faz planı çıkarır, onay bekler |
+| `/tdd` | RED → GREEN → REFACTOR, %80+ kapsam |
+| `/code-review` | Değişen dosyalarda CRITICAL/HIGH/MEDIUM bulgular; CRITICAL veya HIGH varsa commit'i durdurur |
+| `/verify` | Build, tip, lint, test, console.log ve git durumunu sırayla kontrol eder |
+| `/build-fix` | Derleme hatalarını tek tek, küçük değişikliklerle çözer |
+| `/e2e` | Playwright ile uçtan uca test |
+| `/checkpoint` | `create`, `verify`, `list` ile durum noktaları |
+| `/orchestrate` | `feature`, `bugfix`, `refactor`, `security` ajan zincirleri |
+| `/learn` | Oturumdan yeniden kullanılabilir desen çıkarır (`~/.claude/skills/learned/`) |
+| `/refactor-clean`, `/test-coverage`, `/update-docs`, `/update-codemaps`, `/setup-pm`, `/eval` | Ölü kod temizliği, kapsam raporu, doküman ve kod haritası, paket yöneticisi, değerlendirme |
+
+### Ajanlar
+
+Ajan, tek bir işte uzmanlaşmış yardımcıdır. Ana Claude işi ona devreder, ajan **temiz bir bağlamla** çalışır ve yalnızca sonucu geri bildirir. Böylece uzun araştırmalar ana sohbetinizi şişirmez. Ajanlar `agents/` klasöründedir; her biri `name`, `description`, `tools` ve `model` ön yazısı taşıyan bir Markdown dosyasıdır. Hepsi `opus` modelini kullanır.
+
+#### Nasıl çağrılır?
+
+| Yol | Örnek | Ne zaman |
+|---|---|---|
+| Normal cümle | `"Yazdığım login koduna güvenlik açısından bak"` | En kolayı: Claude uygun ajanı `description` alanına bakarak kendisi seçer |
+| Ajanı adıyla isteme | `"code-reviewer ajanıyla son değişiklikleri incele"` | Hangi ajanın çalışacağını kesin belirtmek istediğinizde |
+| Slash komutu | `/plan`, `/tdd`, `/e2e` | Ajanı hazır bir akışla çalıştırır (aşağıdaki tabloda hangi komutun hangi ajanı çağırdığı yazıyor) |
+| Paralel | `"Aynı anda: (1) security-reviewer auth.ts'i, (2) code-reviewer utils.ts'i incele"` | Birbirinden bağımsız işleri aynı anda yaptırmak için |
+| Zincir | `/orchestrate feature "JWT girişi ekle"` | Ajanları sırayla çalıştırır, her biri sonucunu sonrakine devreder |
+
+> **İpucu:** Ajan sohbetinizi görmez. İsteğinize dosya adını, sorunu ve beklentinizi yazın; "şunu düzelt" yerine "`src/auth.ts` içindeki token doğrulamasını incele, süresi dolmuş token'ları reddediyor mu?" deyin. Küçük, tek dosyalık düzeltmeler için ajana gerek yoktur; doğrudan Claude'a söylemek daha hızlıdır.
+
+#### Hangi ajan hangi işe?
+
+| Ajan | Dosya değiştirebilir mi? | Çağıran komut | Bir cümleyle |
+|---|---|---|---|
+| `planner` | Hayır (`Read`, `Grep`, `Glob`) | `/plan` | Kod yazmadan önce adım adım uygulama planı çıkarır |
+| `architect` | Hayır (`Read`, `Grep`, `Glob`) | yok (doğrudan isteyin) | Sistem tasarımı ve ölçekleme kararlarında artı/eksi karşılaştırır |
+| `tdd-guide` | Evet | `/tdd` | Önce test, sonra kod; %80+ kapsam |
+| `code-reviewer` | Hayır (`Read`, `Grep`, `Glob`, `Bash`) | yok (doğrudan isteyin) | Değişen kodu kalite ve güvenlik açısından inceler |
+| `security-reviewer` | Evet | yok (doğrudan isteyin) | Güvenlik açıklarını ve sızan sırları bulur, düzeltir |
+| `build-error-resolver` | Evet | yok (doğrudan isteyin) | Derleme ve tip hatalarını en küçük değişiklikle çözer |
+| `e2e-runner` | Evet | `/e2e` | Playwright ile kullanıcı akışı testleri yazar ve çalıştırır |
+| `refactor-cleaner` | Evet | yok (doğrudan isteyin) | Ölü ve tekrarlanan kodu güvenle temizler |
+| `doc-updater` | Evet | yok (doğrudan isteyin) | Doküman ve kod haritalarını koda göre günceller |
+
+Not: `/code-review`, `/build-fix`, `/refactor-clean`, `/update-docs` ve `/update-codemaps` komutları kendi adımlarını izler; ilgili ajanı kendiliğinden çağırdıklarını varsaymayın, ajanın uzmanlığını istiyorsanız adıyla isteyin.
+
+#### `planner`: planlayıcı
+
+- **Ne yapar:** Gereksinimi yeniden ifade eder, mevcut kodu inceler, işi fazlara ve adımlara böler, bağımlılıkları ve riskleri çıkarır. Plan; Genel Bakış, Gereksinimler, Mimari Değişiklikler, fazlara bölünmüş Uygulama Adımları ve Test Stratejisi başlıklarından oluşur.
+- **Ne zaman kullanılır:** Birden çok dosyaya dokunan yeni özellik, mimari değişiklik veya karmaşık refaktör başlamadan önce.
+- **Nasıl çağrılır:** `/plan şifre sıfırlama özelliği ekle`. `/plan` komutu, siz "evet" veya "devam" diyene kadar **kod yazmaz**. Değiştirmek istediğiniz adımı söylemeniz yeterlidir ("adım 3'ü atla").
+- **Kullanmayın:** Tek satırlık düzeltmeler için.
+
+#### `architect`: mimar
+
+- **Ne yapar:** Mevcut mimariyi inceler, işlevsel ve işlevsel olmayan gereksinimleri (performans, güvenlik, ölçek) toplar, tasarım önerir. Her karar için **artılar, eksiler, alternatifler ve gerekçeli seçim** yazar.
+- **Ne zaman kullanılır:** "Bunun için hangi yapıyı seçmeliyiz?" sorularında: yeni servis eklemek, veri modelini değiştirmek, önbellek veya kuyruk eklemek, büyük bir modülü bölmek.
+- **Nasıl çağrılır:** `"architect ajanıyla bildirim sistemi için tasarım öner; günde 100 bin kullanıcı bekliyoruz"`. `/orchestrate refactor` ve `/orchestrate security` zincirlerinde de yer alır.
+- **Fark:** `planner` "nasıl yapılır" adımlarını verir, `architect` "hangi yaklaşım seçilmeli" sorusunu karara bağlar. Önce `architect`, sonra `planner` kullanmak mantıklı bir sıradır.
+
+#### `tdd-guide`: test önce rehberi
+
+- **Ne yapar:** Önce **başarısız** bir test yazdırır (RED), çalıştırıp başarısız olduğunu doğrular, en az kodla geçirir (GREEN), sonra temizler (REFACTOR) ve kapsamı doğrular. Birim, entegrasyon ve kritik akışlar için E2E testlerini ister; dış bağımlılıklar için mock örnekleri bilir.
+- **Ne zaman kullanılır:** Yeni özellik, hata düzeltme ve refaktörde. Hata düzeltmede önce hatayı yeniden üreten bir test yazılır.
+- **Nasıl çağrılır:** `/tdd e-posta doğrulama fonksiyonu ekle` veya `"tdd-guide ajanıyla bu hatayı düzelt: ..."`.
+- **Kural:** Testi geçirmek için testi değiştirmez; önce uygulamayı düzeltir (testin kendisi yanlışsa istisna).
+
+#### `code-reviewer`: kod inceleyici
+
+- **Ne yapar:** `git diff` ile değişen dosyaları bulur ve inceler. Bulguları önem sırasıyla verir: **CRITICAL** (güvenlik: sabit yazılmış anahtar, injection), **HIGH** (kod kalitesi: büyük fonksiyon, eksik hata yönetimi), **MEDIUM** (performans, en iyi uygulamalar). Her bulguda dosya:satır, sorun ve düzeltme önerisi bulunur.
+- **Karar:** CRITICAL veya HIGH yoksa onay; yalnızca MEDIUM varsa dikkatle birleştirilebilir; CRITICAL veya HIGH varsa **engeller**.
+- **Ne zaman kullanılır:** Kod yazdıktan veya değiştirdikten hemen sonra, commit öncesinde.
+- **Nasıl çağrılır:** `"code-reviewer ajanıyla son değişikliklerimi incele"`. Kod değiştirmez, yalnızca rapor verir.
+
+#### `security-reviewer`: güvenlik uzmanı
+
+- **Ne yapar:** OWASP Top 10 kontrolü yapar; sabit yazılmış sırları (API anahtarı, parola, token), SQL ve komut injection'ı, XSS, SSRF, zayıf kimlik doğrulama ve yetkilendirmeyi, güvenli olmayan kriptoyu ve zafiyetli bağımlılıkları arar (`npm audit`, `eslint-plugin-security`, `trufflehog`, `semgrep` gibi araçları kullanabilir). Bulduklarını düzeltebilir.
+- **Ne zaman kullanılır:** Kullanıcı girdisi, giriş/yetkilendirme, API uç noktası, ödeme veya hassas veri işleyen kod yazdıktan sonra; her commit'ten önce.
+- **Nasıl çağrılır:** `"security-reviewer ajanıyla src/api/ klasörünü incele"`.
+- **Önemli:** Gerçek bir sır sızdırdıysanız önce o sırrı **iptal edip yenileyin**; koddan silmek yetmez, git geçmişinde kalır.
+
+#### `build-error-resolver`: derleme hatası çözücü
+
+- **Ne yapar:** Tüm derleme ve TypeScript hatalarını toplar, tek tek **en küçük değişiklikle** çözer ve her düzeltmeden sonra derlemeyi yeniden çalıştırır. Mimariye, tasarıma veya çalışan koda dokunmaz.
+- **Ne zaman kullanılır:** `npm run build` veya `tsc` hata verdiğinde, bağımlılık güncellemesinden sonra tipler bozulduğunda.
+- **Nasıl çağrılır:** `"build-error-resolver ajanıyla derleme hatalarını çöz"` veya `/build-fix`.
+- **Kullanmayın:** Hatanın nedeni tasarım sorunuysa (o zaman `architect` veya `refactor-cleaner`).
+
+#### `e2e-runner`: uçtan uca test uzmanı
+
+- **Ne yapar:** Playwright ile kritik kullanıcı akışlarını (giriş, arama, ödeme gibi) test eder. Sayfa nesnesi (Page Object) düzeniyle test yazar, ekran görüntüsü, video ve trace toplar, kararsız (flaky) testleri karantinaya alır, HTML ve JUnit raporu üretir.
+- **Ne zaman kullanılır:** Para veya veriyle ilgili kritik akışları korumak istediğinizde, arayüz değiştikten sonra testleri güncellerken.
+- **Nasıl çağrılır:** `/e2e kullanıcı kayıt akışını test et` veya `"e2e-runner ajanıyla ödeme akışına test yaz"`.
+- **Not:** Playwright'ın projede kurulu olması gerekir.
+
+#### `refactor-cleaner`: ölü kod temizleyici
+
+- **Ne yapar:** `knip`, `depcheck` ve `ts-prune` ile kullanılmayan dosya, dışa aktarma, bağımlılık ve tekrarlanan kodu bulur. Her öğeyi risk seviyesine ayırır (**SAFE**, **CAREFUL**, **RISKY**), kategori kategori siler, her adımdan sonra testleri çalıştırır ve silinenleri `DELETION_LOG.md` dosyasına yazar.
+- **Ne zaman kullanılır:** Proje şişince, bağımlılıklar birikince, büyük bir özellik bittikten sonra temizlik için.
+- **Nasıl çağrılır:** `"refactor-cleaner ajanıyla kullanılmayan kodu temizle"`. Büyük temizlikten önce `/checkpoint create` ile geri dönüş noktası alın.
+- **Dikkat:** Dinamik import'lar ve dışarıya açık API'ler yanlışlıkla "kullanılmıyor" görünebilir; RISKY öğeleri elle doğrulayın.
+
+#### `doc-updater`: doküman ve kod haritası
+
+- **Ne yapar:** TypeScript AST'ini (`ts-morph`) ve import/export ilişkilerini analiz ederek `docs/CODEMAPS/` altında kısa mimari haritalar (mimari, ana modüller, veri akışı, dış bağımlılıklar) üretir; README ve kılavuzları koda göre günceller.
+- **Ne zaman kullanılır:** Önemli bir özellikten sonra, yeni katılan biri için projeyi özetlemek istediğinizde, dokümanlar koddan sapınca.
+- **Nasıl çağrılır:** `"doc-updater ajanıyla kod haritalarını güncelle"`; ilgili komutlar `/update-docs` ve `/update-codemaps`.
+
+#### Hazır akışlar
+
+| Durum | Önerilen sıra |
+|---|---|
+| Yeni özellik | `planner` → `tdd-guide` → `code-reviewer` → `security-reviewer` (`/orchestrate feature "..."`) |
+| Hata düzeltme | önce hatayı yeniden üreten test (`tdd-guide`) → düzeltme → `code-reviewer` |
+| Derleme kırıldı | `build-error-resolver` |
+| Büyük refaktör | `architect` → `refactor-cleaner` → `code-reviewer` → `tdd-guide` |
+| Güvenlik denetimi | `security-reviewer` → `code-reviewer` → `architect` (`/orchestrate security "..."`) |
+| Temizlik sonrası | `doc-updater` |
+
+`/orchestrate bugfix` zincirinin ilk adımı olan `explorer` bu klasörde tanımlı bir ajan değildir; o zincirde bu adımı Claude kendisi yürütür.
+
+### Hook'lar: otomatik olanlar
+
+| Ne olur | Hook | Etki |
+|---|---|---|
+| Oturum açılır | `session-start.js` | Aynı proje için son oturum notu ve paket yöneticisi yüklenir |
+| `npm run dev` yazılır | `pre-bash.js` | tmux dışındaysa **engellenir** |
+| `npm test`, `docker`, `pytest` | `pre-bash.js` | tmux hatırlatması |
+| `git push` | `pre-bash.js` | "Push öncesi gözden geçir" |
+| Yeni `.md` dosyası yazılır | `doc-blocker.js` | README, CLAUDE, SKILL vb. ve `docs/`, `skills/`, `commands/`, `agents/`, `rules/` dışında **engellenir** |
+| ~50 düzenleme | `suggest-compact.js` | `/compact` önerisi |
+| JS/TS dosyası düzenlenir | `post-edit.js` | Prettier, `tsc`, console.log uyarısı |
+| `gh pr create` | `post-bash.js` | PR URL'si ve inceleme komutu |
+| Her yanıt biter | `stop-check.js` | Değişen dosyalarda console.log uyarısı (`tests/` ve `scripts/` hariç) |
+| Oturum biter | `session-end.js` | Oturum notu yazılır |
+
+```bash
+export COMPACT_THRESHOLD=80          # compact önerisi eşiği (varsayılan 50)
+export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
+```
+
+### MCP sunucuları
+
+`mcp-configs/mcp-servers.json` içindeki sunucuları `~/.claude.json` dosyasına kopyalayın, `YOUR_*_HERE` yer tutucularını kendi anahtarlarınızla değiştirin ve anahtarları **asla commit etmeyin**. Hepsini aynı anda açmayın: proje başına 10'dan az etkin MCP tutun, kullanmadıklarınızı `disabledMcpServers` ile kapatın.
+
+### Özelleştirme
+
+| Eklemek istediğiniz | Dosya |
+|---|---|
+| Komut | `commands/benim-komutum.md` (`description` ön yazısıyla) |
+| Ajan | `agents/benim-ajanim.md` (`name`, `description`, `tools`, `model` ön yazısıyla) |
+| Skill | `skills/benim-skill/SKILL.md` |
+| Hook | `scripts/hooks/benim-hook.js` yazın, `hooks/hooks.json`'a ekleyin, `tests/hooks/hooks.test.js`'e test yazın |
+
+Hook script'inde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemMessage })` ile verin. Çağrıyı engellemek için `process.exit(2)` kullanın.
+
+### Sık karşılaşılan sorunlar
+
+| Belirti | Çözüm |
+|---|---|
+| Komutlar görünmüyor | `/plugin` ile kontrol edin, Claude Code'u yeniden başlatın |
+| Hook'lar iki kez çalışıyor | Eklenti ve elle kurulumdan birini kaldırın |
+| `npm run dev` engelleniyor | Bilinçli: `tmux new-session -d -s dev "npm run dev"` |
+| Yeni `.md` dosyası yazılamıyor | Dosyayı `docs/` altına koyun veya mevcut dokümana ekleyin |
+| Prettier/tsc çalışmıyor | Projeye yerel kurun: `bun add -d prettier typescript` |
+| Önceki oturum notu gelmiyor | Not 7 günden eski veya proje yolu farklı; `~/.claude/session-notes/` altına bakın |
+| Bağlam çabuk doluyor | Gereksiz MCP'leri kapatın, mantıklı noktada `/compact` kullanın |
+| Hook hiç çalışmıyor | `node --version` ve elle kurulumda mutlak yolu kontrol edin |
+
+Testleri çalıştırmak için: `node tests/run-all.js`
 
 ---
 

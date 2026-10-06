@@ -109,20 +109,24 @@ These run automatically - no action needed:
 
 | Hook | When | What it does |
 |------|------|--------------|
-| SessionStart | New session | Loads recent session context |
-| PreCompact | Before /compact | Saves state before context reduction |
-| Stop | Session end | Persists learnings, runs continuous-learning |
+| SessionStart | New session | Adds the previous session note for the same project to context |
+| PreCompact | Before /compact | Marks the compaction in the session note |
+| SessionEnd | Session end | Writes the session note and flags long sessions as learning candidates |
+| Stop | After each response | Warns about console.log in modified JS/TS files |
+| PreToolUse (Bash) | Shell commands | Blocks dev servers outside tmux, reminds about tmux and review before push |
+| PreToolUse (Write) | New files | Blocks stray .md files outside docs/skills/commands/agents/rules |
 | PreToolUse (Edit/Write) | Every ~50 edits | Suggests running /compact |
+| PostToolUse (Edit/Write) | JS/TS edits | Runs the project's Prettier and tsc, warns about console.log |
 
 ### Memory Persistence
 
-Sessions automatically save state to `~/.claude/sessions/`. To resume:
+Sessions automatically save a note to `~/.claude/session-notes/` (project, transcript path, last requests). The next session in the same project loads it automatically. To reference one explicitly:
 ```
 # Start new session, previous context loads automatically
 claude
 
 # Or explicitly reference a session file
-> @~/.claude/sessions/2026-01-23-feature-x.tmp
+> @~/.claude/session-notes/2026-01-23-1a2b3c4d.tmp
 ```
 
 ### Strategic Compaction
@@ -164,7 +168,7 @@ chmod +x ~/.claude/hooks/*/*.sh
 ~/.claude/rules/                             # Rule symlinks
 ~/.claude/hooks/                             # Hook scripts (copied)
 ~/.claude/hooks.json                         # Hook configuration
-~/.claude/sessions/                          # Session memory files
+~/.claude/session-notes/                     # Session memory files
 ```
 
 ## Troubleshooting
