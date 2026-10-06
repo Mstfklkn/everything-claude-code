@@ -5,7 +5,7 @@ import type { AgentSpec } from './spec.ts'
 const NEEDS_QUOTING = /^[\s>|!&*?%@`'"{}[\],#-]|: |\s#|:$|\s$/
 
 const quote = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-const scalar = (value: string): string => (NEEDS_QUOTING.test(value) ? quote(value) : value)
+export const scalar = (value: string): string => (NEEDS_QUOTING.test(value) ? quote(value) : value)
 
 /** Indents continuation lines so multi-line items stay inside their list entry. */
 const indent = (item: string): string => item.replace(/\n/g, '\n  ')
