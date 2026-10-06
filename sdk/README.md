@@ -100,3 +100,25 @@ Final plan text
 `npm run sdk:test` never calls a model. Agent runs are replayed from hand-written SDK message sequences (`tests/helpers/fixtures.ts`) through the real `streamAgent`, API server and client, so message mapping, sandbox options, the path-guard hook, cancellation, timeouts, SSE and the CLI are all exercised end to end. The fixtures follow the SDK's message types; if the SDK's output format changes, update them.
 
 What this cannot prove is how a real model behaves (for example that it never attempts a blocked tool). That needs a live run, which spends money, so it is a manual check: start the server, run the client, and watch `tool call denied` entries in the server log.
+
+## Agent generator
+
+Designs new subagents (`agents/<name>.md`) with validation and safe defaults. Works from Claude Code as `/everything-claude-code:new-agent` (an interview, a preview, then a save after you confirm) or directly from the terminal:
+
+```bash
+npm run sdk:agent -- new --name sql-reviewer \
+  --description "Reviews SQL migrations. Use PROACTIVELY when a migration file changes." \
+  --role "a senior database migration reviewer" \
+  --step "Read the changed migration" --rule "Never run SQL"      # preview only
+npm run sdk:agent -- new ... --write                                # save it
+npm run sdk:agent -- new --ai "an agent that reviews SQL migrations" # a model drafts the text
+npm run sdk:agent -- validate                                       # check every agent
+npm run sdk:agent -- list | show <name>
+```
+
+- **Preview by default.** Nothing is written without `--write`; an existing agent is never replaced without `--force`.
+- **Read-only by default.** `Write`, `Edit`, `Bash`, `NotebookEdit` and the web tools need `--allow-risky-tools` and always produce a warning. Presets: `read-only` (Read, Grep, Glob), `edit`, `full`.
+- **Validation.** Kebab-case names, single-line frontmatter values (no injection), known tools and models, secret scan, name collisions, and advice on weak descriptions. Files are written atomically and never through a symlink.
+- **`--ai` mode** asks a model (no tools, small spend cap, your Claude Code login) for the text only. The model cannot choose tools or the model name; its output goes through the same validation before anything is saved.
+- `validate` also checks the agents that already exist; Write/Edit/Bash agents are reported as warnings, not errors.
+- The output is the same format the SDK loader reads, so a generated agent works in Claude Code and in `sdk/` alike. A new agent appears in other Claude Code sessions after the plugin is updated.
