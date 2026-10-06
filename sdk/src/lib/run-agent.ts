@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { query, type Options } from '@anthropic-ai/claude-agent-sdk'
+import { query, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
 import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { createPathGuard } from '../hooks/path-guard.ts'
@@ -81,6 +81,13 @@ export function buildOptions(
   }
 }
 
+/** The part of the SDK's `query` this module needs; replaceable so runs can be replayed offline. */
+export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>
+
+export interface StreamDeps {
+  readonly query?: QueryFn
+}
+
 export interface StreamAgentInput {
   readonly prompt: string
   readonly overrides?: Partial<AgentRunOptions>
@@ -88,7 +95,10 @@ export interface StreamAgentInput {
 }
 
 /** Runs one agent session and yields client-safe messages as they arrive. */
-export async function* streamAgent(input: StreamAgentInput): AsyncGenerator<AgentMessage> {
+export async function* streamAgent(
+  input: StreamAgentInput,
+  deps: StreamDeps = {},
+): AsyncGenerator<AgentMessage> {
   const { prompt } = validateRunInput(input)
 
   const controller = new AbortController()
@@ -97,7 +107,8 @@ export async function* streamAgent(input: StreamAgentInput): AsyncGenerator<Agen
   input.signal?.addEventListener('abort', abort, { once: true })
 
   try {
-    for await (const message of query({
+    const run = deps.query ?? query
+    for await (const message of run({
       prompt,
       options: buildOptions(input.overrides, controller),
     })) {
@@ -112,11 +123,12 @@ export async function* streamAgent(input: StreamAgentInput): AsyncGenerator<Agen
 export async function runAgent(
   input: unknown,
   overrides: Partial<AgentRunOptions> = {},
+  deps: StreamDeps = {},
 ): Promise<string> {
   const { prompt } = validateRunInput(input)
 
   try {
-    for await (const message of streamAgent({ prompt, overrides })) {
+    for await (const message of streamAgent({ prompt, overrides }, deps)) {
       if (message.kind !== 'result') continue
       if (message.ok) return message.text
       throw new Error(message.text)
