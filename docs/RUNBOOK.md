@@ -13,6 +13,7 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
+| Management panel | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`); prints a one-time address with `#token=...` |
 | Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
@@ -91,6 +92,10 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | A new agent, skill or command is missing in other sessions | The installed plugin is an older snapshot | Update the plugin (see above) and restart Claude Code |
 | MCP tool in another project says `Cannot reach ...` | The API is not running | `npm run sdk:serve` in this clone |
 | MCP server fails to start in the other project (`/mcp` shows it as failed) | Missing `AGENT_API_TOKEN` in this clone's `.env`, a wrong `--prefix` path, or npm printing to stdout | Check `.env`, the absolute path, and that the registration uses `run --silent` |
+| Panel page says "Oturum anahtarı yok" or requests return 401 | The key is per start and lives in the address | Open the address printed in the terminal again (it changes on every start) |
+| Panel save fails with a conflict message | The file changed on disk after you opened it | Click "Yeniden yükle" and redo the edit |
+| Panel save says "Needs confirmation" | The edit grants a risky tool or clears an agent's tools | Tick the confirmation in the page if that is what you want |
+| Panel Run tab is disabled or answers 502 | No `AGENT_API_TOKEN` in `.env`, or the agent API is not running | Add the token and run `npm run sdk:serve` |
 | A command is not listed by Claude Code | Its file has no `description` frontmatter | `npm run sdk:agent -- validate --kind command` |
 | `npm run sdk:test` hangs | A test left a server or timer open | Run one file at a time to find it; there is a 30 s per-test timeout |
 
@@ -113,6 +118,8 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically. The MCP bridge also reads it at start: restart the other Claude Code sessions (or `/mcp` reconnect) after rotating.
 4. If it was ever committed, rotating is not enough: the old value stays in git history.
 
+**Stop the panel when you are done.** It can write to agents, skills and commands. Ctrl+C stops it and invalidates its key. If a panel edit went wrong: `git diff`, then `git restore <path>`.
+
 **The API must never be reachable from other machines.** It binds to `127.0.0.1` only and rejects non-local `Host` headers. If you ever change the bind address or put a proxy in front of it, stop and treat it as an incident: agents can read files in this repository.
 
 ## Rollback
@@ -121,6 +128,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 |---|---|
 | A code change broke the API | `git log --oneline`, then `git revert <sha>` (keeps history; use on shared branches) or `git switch` to the last good branch or commit; `npm install`; restart the server |
 | A bad dependency update | `git checkout <good-sha> -- package.json package-lock.json`, then `npm ci` |
+| A panel edit went wrong | `git restore <path>` (not yet committed) or `git revert <sha>` |
 | A generated agent, skill or command is wrong | Not yet committed: `git restore <path>` for a changed file, or delete the new file. Committed: `git revert <sha>` |
 | The plugin update broke Claude Code behaviour (hooks, commands) | Check out the last good commit in this clone, update the plugin from `/plugin`, restart Claude Code. `~/.claude/plugins/installed_plugins.json` shows what is installed |
 | Corrupt or lost run history | Nothing to restore: runs are in memory only |

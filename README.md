@@ -682,7 +682,7 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 
 ### SDK ve yerel ajan API'si
 
-`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Beş parçası vardır:
+`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Altı parçası vardır:
 
 | Parça | Ne yapar | Komut |
 |---|---|---|
@@ -690,6 +690,7 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 | Yerel ajan API'si | `127.0.0.1` üzerinde çalışan HTTP sunucusu: çalıştırma başlatır, olayları akıtır, iptal eder | `npm run sdk:serve` |
 | İstemci | API'ye bağlanır, olayları **canlı** gösterir | `npm run sdk:client -- planner "görev"` |
 | Üretici | Ajan, skill ve komut üretir ([yukarıda](#ajan-skill-ve-komut-üretici)) | `npm run sdk:agent -- new ...` |
+| Yönetim paneli | Ajan, skill ve komutları tarayıcıda listeler, düzenler, yenisini oluşturur ve ajan çalıştırır | `npm run sdk:manage` |
 | MCP köprüsü | Başka bir projedeki Claude Code'un bu ajanları araç olarak çağırmasını sağlar | `npm run sdk:mcp` (Claude Code başlatır) |
 
 ```bash
@@ -711,6 +712,15 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 - Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
 - Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar bellekte tutulur, sunucu kapanınca silinir.
 - Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir. Sırları repoya koymayın veya `.gitignore`'da tutun.
+
+**Yönetim paneli.** `npm run sdk:manage` yerel bir web sayfası açar (`127.0.0.1:8788`). Terminalde yazılan `http://127.0.0.1:8788/#token=...` adresini tarayıcıda açın. Panelde:
+
+- Ajanlar, skiller ve komutlar listelenir; açıklama, araçlar, model, renk ve talimat metni düzenlenir; değişikliğin git farkı görülür; yeni öğe oluşturulur.
+- "Çalıştır" sekmesi seçtiğiniz ajana görev gönderir (`.env` içinde `AGENT_API_TOKEN` ve açık bir `npm run sdk:serve` gerekir).
+- Her kayıt üretici doğrulamasından geçer. Write, Edit, Bash veya web aracı vermek ya da bir ajanın araçlarını tamamen kaldırmak (o zaman tüm araçları devralır) sayfada **onay kutusu** işaretlenmeden reddedilir. Yeni öğeler salt okunur oluşur. Silme düğmesi bilerek yoktur; silmek için git kullanın.
+- Dosya siz açtıktan sonra diskte değiştiyse üzerine yazılmaz (çakışma uyarısı çıkar). Dosyadaki diğer satırlar olduğu gibi korunur.
+- Anahtar her başlangıçta yeniden üretilir ve adresin `#` kısmında taşınır; tarayıcılar bu kısmı sunucuya göndermez. Adresi paylaşmayın, işiniz bitince paneli durdurun (Ctrl+C). Değişiklikler diğer Claude Code oturumlarında eklenti güncellenene kadar görünmez.
+- Gerçek bir tarayıcıda yazar tarafından denenmedi; sayfa jsdom ile ve gerçek sunucuya karşı `curl` ile denendi. Görünümü siz kontrol edin.
 
 **Başka bir projeden kullanma (MCP köprüsü).** `npm run sdk:serve` açıkken, başka bir projedeki Claude Code bu ajanları `list_agents` ve `run_agent` araçlarıyla çağırabilir. Köprü yeni yetki eklemez; sandbox ve limitler API'de kalır. Bir kez kaydedin (yolu kendi klonunuza göre değiştirin):
 

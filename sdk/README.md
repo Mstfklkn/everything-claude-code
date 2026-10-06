@@ -8,7 +8,9 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
-| **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
+| **Management panel** | Local web page to browse and edit agents, skills and commands, and to run agents | `npm run sdk:manage` |
+| **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:manage` | Start the management panel on `127.0.0.1:8788` |
+| `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
 
@@ -41,6 +43,7 @@ npm run sdk:test                                         # test suite (never cal
 | `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus) and the in-memory run store |
 | `src/client/` | API client library and CLI |
 | `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
+| `src/manage/` | Management panel: item store, edit validation, server, routes, `ui/` (plain HTML, CSS, JS) |
 | `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
 | `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
@@ -128,6 +131,40 @@ Final plan text
 - It refuses to send the token to a non-local URL, and strips terminal control characters from model output.
 - The same code is a library: `createClient({ baseUrl, token })` in `src/client/client.ts`.
 
+## Management panel
+
+`npm run sdk:manage` starts a local web page where you can see every agent, skill and slash command in this repository, change their scope and text, create new ones and run agents. It prints an address like `http://127.0.0.1:8788/#token=...`; open that exact address in your browser.
+
+```bash
+npm run sdk:manage          # prints the address; Ctrl+C stops it
+```
+
+| Tab | What you can do |
+|---|---|
+| Agents, Skills, Commands | Search and open an item. Edit its description, tools (or pre-approved tools), model, color and the instruction text. See the git diff of your change. Create a new item with the form |
+| Run | Send a task to one of the API's agents and watch its status and result (needs `AGENT_API_TOKEN` and `npm run sdk:serve`) |
+
+How edits are applied:
+
+- Only the listed frontmatter fields change. Every other line of the file is kept as it is, and saving an unedited item leaves it byte for byte unchanged (checked on all 38 agents, skills and commands of this repo). The text body is replaced as you wrote it.
+- Each save goes through the generator's validation first (tools, models, secrets, name match). Errors that were already in the file do not block an unrelated edit; new ones do.
+- **Risky power needs a tick.** Granting Write, Edit, Bash, NotebookEdit or a web tool, or clearing an agent's tools (which makes it inherit every tool), is refused until you confirm it in the page. Edits that keep what a file already had need nothing.
+- A file that changed on disk since you opened it is not overwritten (you get a conflict message; reload and redo). Saves are atomic and never go through a symlink. The panel only works on files that already exist or that the generator creates; names come from the repo, never from a path you type.
+- New items are created read-only (agents get Read, Grep and Glob; skills and commands pre-approve nothing). Raise that afterwards with the confirmation above.
+- There is **no delete** button on purpose. Remove a file with git, which can undo it.
+- Saved changes reach other Claude Code sessions only after the plugin is updated (the installed copy is a snapshot). Changing an agent's `tools` here does not widen what the agent API's sandbox allows; that lives in `src/registry/agents.ts` and the path guard.
+
+Security model (the panel can write files, so it is stricter than the read-only agent API):
+
+- Separate process and port from the agent API, bound to `127.0.0.1`, non-local `Host` rejected, no CORS.
+- A random key is generated at every start and sent in the URL **fragment** (`#token=...`), which browsers never send to a server. The page keeps it in session storage, removes it from the address bar, and sends it as a bearer token. Stopping the server invalidates it. Do not share the address or paste it into logs.
+- Writes also need a same-origin `Origin` (when sent) and a JSON content type, so another website cannot trigger them.
+- Strict Content Security Policy (`default-src 'none'`, scripts and styles only from the panel itself, no framing). The page builds all text with `textContent`, so file contents and agent results cannot inject markup (checked by tests).
+- The agent API token stays in the panel process; the browser never sees it. Requests without the key are rate limited separately, request bodies are capped at 256 KB.
+- The panel never starts agents itself: runs go through the agent API, with all its limits.
+
+Known limits: any program on your machine that can read the terminal output or your browser's session can use the key, so run the panel only while you need it. It has been checked with a DOM test (jsdom) against the real server and with `curl`; it has not been opened in a real browser by the author, so layout is untested.
+
 ## Using the agents from another project (MCP bridge)
 
 `npm run sdk:mcp` is a small MCP server (stdio) in front of the local agent API. A Claude Code session in **any other project** can then call your sandboxed agents as tools. It adds no new powers: the sandbox, limits and path guard stay in the API, and the bridge is a client of it.
@@ -193,7 +230,8 @@ Checked against live runs (not part of the automated suite, because they spend u
 
 - the API end to end: start, SSE stream, result, with the Claude Code login and no API key;
 - the path guard on a real subagent: reads outside the repo and of `.env*` files were denied and logged, even though `Read` was in `allowedTools`, so hook denials do fire for subagent tool calls and override `allowedTools`;
+- the management panel server with `curl` against the real repository (list, read, diff, token checks);
 - the MCP bridge: a handshake and `tools/list` over stdio from another directory, and a `claude -p` session in an unrelated directory (loaded with `--mcp-config`) that called `list_agents` and `run_agent` and got the planner's answer;
 - the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
 
-Not verified live: registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.
+Not verified live: the panel in a real browser (only jsdom), registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.

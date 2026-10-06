@@ -57,6 +57,7 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local web panel to browse and edit agents, skills and commands |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
@@ -71,6 +72,7 @@ Defined in `.env.example`; `.env` is loaded automatically by the `sdk:*` scripts
 | `AGENT_API_TOKEN` | For `sdk:serve`, `sdk:client` and `sdk:mcp` | At least 32 characters; generate with `openssl rand -hex 24` | Bearer token for the local API. The server removes it from the environment before agents start |
 | `AGENT_API_PORT` | No | Integer 1 to 65535; default `8787` | Port the API listens on (always `127.0.0.1`) |
 | `AGENT_API_URL` | No | Local `http(s)` URL; default `http://127.0.0.1:8787` | Where the client and the MCP bridge connect. Non-local addresses are refused so the token cannot leave the machine |
+| `MANAGE_PORT` | No | Integer 1 to 65535; default `8788` | Port of the management panel (always `127.0.0.1`) |
 | `ANTHROPIC_API_KEY` | No | API key | Alternative to your Claude Code login; leave empty to use the login |
 
 Variables read by the hook scripts (not in `.env.example`; set them in your shell):
@@ -86,7 +88,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page) |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.
@@ -103,6 +105,8 @@ Use the generator instead of writing the files by hand; it validates names, tool
 npm run sdk:agent -- new --kind skill --ai "a skill for safe database migrations"   # preview
 npm run sdk:agent -- new --kind skill ... --write                                    # save
 ```
+
+You can also create and edit items in the browser with `npm run sdk:manage` (see sdk/README.md).
 
 In Claude Code the same flow is available as `/new-agent`, `/new-skill` and `/new-command`. A new item reaches other Claude Code sessions only after the plugin is updated.
 
