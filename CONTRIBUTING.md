@@ -139,6 +139,8 @@ Detailed instructions...
 
 Make sure your config works with Claude Code before submitting.
 
+Run `npm install` and then `npm test`, and validate new agents, skills and commands with `npm run sdk:agent -- validate`. The generator (`/new-agent`, `/new-skill`, `/new-command`) can create correctly formatted files for you. See [docs/CONTRIB.md](docs/CONTRIB.md) for the full development guide and [sdk/README.md](sdk/README.md) for the SDK.
+
 ### 6. Submit a PR
 
 ```bash

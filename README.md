@@ -144,6 +144,9 @@ everything-claude-code/
 |   |-- checkpoint.md       # /checkpoint - Save verification state (Longform Guide)
 |   |-- verify.md           # /verify - Run verification loop (Longform Guide)
 |   |-- setup-pm.md         # /setup-pm - Configure package manager (NEW)
+|   |-- new-agent.md        # /new-agent, /new-skill, /new-command - Generate agents, skills and commands
+|
+|-- sdk/              # Agent SDK code: local agent API, CLI client, agent/skill/command generator (see sdk/README.md)
 |
 |-- rules/            # Always-follow guidelines (copy to ~/.claude/rules/)
 |   |-- security.md         # Mandatory security checks
@@ -329,7 +332,10 @@ Rules are always-follow guidelines. Keep them modular:
 The plugin includes a comprehensive test suite:
 
 ```bash
-# Run all tests
+# Run all tests (SDK suite first, then the hook and utils tests)
+npm test
+
+# Hook and utils tests only
 node tests/run-all.js
 
 # Run individual test files
