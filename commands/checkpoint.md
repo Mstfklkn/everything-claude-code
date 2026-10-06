@@ -1,6 +1,6 @@
 ---
 description: Create, verify or list workflow checkpoints.
-argument-hint: [create|verify|list] [name]
+argument-hint: "[create|verify|list] [name]"
 ---
 
 # Checkpoint Command
