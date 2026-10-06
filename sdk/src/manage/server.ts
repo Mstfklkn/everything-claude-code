@@ -12,7 +12,11 @@ import { isAuthorized, isLocalHost } from '../server/middleware/security.ts'
 import { matchRoute } from '../server/router.ts'
 import type { ItemStore } from './items.ts'
 import { createManageRoutes } from './routes.ts'
-import { staticRoutes } from './static.ts'
+import { staticRoutes, type Asset } from './static.ts'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { attachShellGateway, type ShellOptions } from './terminal/gateway.ts'
+import { shellRoutes } from './terminal/routes.ts'
 
 export interface RateLimit {
   readonly max: number
@@ -30,19 +34,46 @@ export interface ManageServerOptions {
   readonly maxBodyBytes?: number
   readonly rateLimit?: RateLimit
   readonly anonRateLimit?: RateLimit
+  /** Present only when the shell was switched on at startup and passed its safety checks. */
+  readonly shell?: ShellOptions
 }
 
 const UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url))
 const RATE_KEY = 'loopback'
+const MAX_SHELL_SESSIONS = 2
 const WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
 
-const SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  'cache-control': 'no-store',
-  'x-content-type-options': 'nosniff',
-  'x-frame-options': 'DENY',
-  'referrer-policy': 'no-referrer',
-  'content-security-policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+const BASE_POLICY = ["default-src 'none'", "script-src 'self'", "img-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"]
+
+/**
+ * Scripts only ever come from the panel itself. The terminal library adds <style>
+ * elements and needs a WebSocket, so while the shell is on the policy allows inline
+ * styles and same-host WebSockets (written out because some browsers do not match
+ * ws: against 'self'). That is all that changes.
+ */
+function securityHeaders(shell: boolean): Readonly<Record<string, string>> {
+  const policy = shell
+    ? [...BASE_POLICY, "style-src 'self' 'unsafe-inline'", "connect-src 'self' ws://127.0.0.1:* ws://localhost:*"]
+    : [...BASE_POLICY, "style-src 'self'", "connect-src 'self'"]
+  return {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': policy.join('; '),
+  }
+}
+
+const require = createRequire(import.meta.url)
+
+function vendorAssets(): readonly Asset[] {
+  const xtermLib = path.dirname(require.resolve('@xterm/xterm'))
+  const fitLib = path.dirname(require.resolve('@xterm/addon-fit'))
+  return [
+    { url: '/vendor/xterm.js', file: path.join(xtermLib, 'xterm.js'), type: 'text/javascript; charset=utf-8' },
+    { url: '/vendor/xterm.css', file: path.join(xtermLib, '..', 'css', 'xterm.css'), type: 'text/css; charset=utf-8' },
+    { url: '/vendor/addon-fit.js', file: path.join(fitLib, 'addon-fit.js'), type: 'text/javascript; charset=utf-8' },
+  ]
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -68,7 +99,11 @@ function checkWrite(req: IncomingMessage): void {
 }
 
 function createHandler(options: ManageServerOptions) {
-  const routes = [...staticRoutes(UI_DIR), ...createManageRoutes(options)]
+  const routes = [
+    ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
+    ...createManageRoutes({ ...options, shellEnabled: options.shell !== undefined }),
+    ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
+  ]
   const maxBodyBytes = options.maxBodyBytes ?? 256 * 1024
   const authLimiter = createRateLimiter(options.rateLimit ?? { max: 300, windowMs: 60_000 })
   const anonLimiter = createRateLimiter(options.anonRateLimit ?? { max: 20, windowMs: 60_000 })
@@ -114,12 +149,13 @@ function reportError(res: ServerResponse, error: unknown, requestId: string, log
 export function createManageServer(options: ManageServerOptions): Server {
   const log = options.log ?? defaultLog
   const handle = createHandler(options)
+  const headers = securityHeaders(options.shell !== undefined)
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const requestId = randomUUID()
     const startedAt = Date.now()
     res.setHeader('x-request-id', requestId)
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value)
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
 
     res.on('finish', () => {
       log('info', 'request', {
@@ -132,4 +168,6 @@ export function createManageServer(options: ManageServerOptions): Server {
     })
     handle(req, res).catch((error: unknown) => reportError(res, error, requestId, log))
   })
+  if (options.shell) attachShellGateway(server, options.shell)
+  return server
 }

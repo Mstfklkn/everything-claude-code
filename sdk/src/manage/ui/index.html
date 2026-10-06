@@ -14,6 +14,10 @@
   <main id="app"></main>
   <section id="dock" hidden aria-label="Çalışma çıktısı">
     <div class="dock-head">
+      <span id="dock-tabs" hidden>
+        <button id="dock-tab-out" type="button" class="active">Çıktı</button>
+        <button id="dock-tab-shell" type="button">Kabuk</button>
+      </span>
       <strong id="dock-title">Çıktı</strong>
       <span id="dock-status" class="badge"></span>
       <span id="dock-time" class="muted"></span>
@@ -28,6 +32,8 @@
       <span class="prompt">$</span>
       <input id="dock-input" type="text" maxlength="10200" spellcheck="false" aria-label="Komut" placeholder="komut yazın, örn. help">
     </form>
+    <div id="shell" hidden></div>
+    <button id="dock-reconnect" type="button" hidden>Yeniden bağlan</button>
     <button id="dock-jump" type="button" hidden>En alta git</button>
   </section>
   <script src="/commands.js" defer></script>

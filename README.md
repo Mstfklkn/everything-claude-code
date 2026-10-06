@@ -146,7 +146,8 @@ everything-claude-code/
 |   |-- setup-pm.md         # /setup-pm - Configure package manager (NEW)
 |   |-- new-agent.md        # /new-agent, /new-skill, /new-command - Generate agents, skills and commands
 |
-|-- sdk/              # Agent SDK code: local agent API, CLI client, agent/skill/command generator (see sdk/README.md)
+|-- sdk/              # Agent SDK code: local agent API, CLI client, agent/skill/command generator,
+|                     # management web panel (opt-in sandboxed shell), MCP bridge (see sdk/README.md)
 |
 |-- rules/            # Always-follow guidelines (copy to ~/.claude/rules/)
 |   |-- security.md         # Mandatory security checks
@@ -690,7 +691,7 @@ export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
 | Yerel ajan API'si | `127.0.0.1` üzerinde çalışan HTTP sunucusu: çalıştırma başlatır, olayları akıtır, iptal eder | `npm run sdk:serve` |
 | İstemci | API'ye bağlanır, olayları **canlı** gösterir | `npm run sdk:client -- planner "görev"` |
 | Üretici | Ajan, skill ve komut üretir ([yukarıda](#ajan-skill-ve-komut-üretici)) | `npm run sdk:agent -- new ...` |
-| Yönetim paneli | Ajan, skill ve komutları tarayıcıda listeler, düzenler, yenisini oluşturur ve ajan çalıştırır | `npm run sdk:manage` |
+| Yönetim paneli | Ajan, skill ve komutları tarayıcıda listeler, düzenler, yenisini oluşturur, ajan çalıştırır ve canlı terminalde gösterir; isteğe bağlı sandbox'lı gerçek kabuk (root yok) | `npm run sdk:manage` |
 | MCP köprüsü | Başka bir projedeki Claude Code'un bu ajanları araç olarak çağırmasını sağlar | `npm run sdk:mcp` (Claude Code başlatır) |
 
 ```bash
@@ -722,7 +723,10 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 - Her kayıt üretici doğrulamasından geçer. Write, Edit, Bash veya web aracı vermek ya da bir ajanın araçlarını tamamen kaldırmak (o zaman tüm araçları devralır) sayfada **onay kutusu** işaretlenmeden reddedilir. Yeni öğeler salt okunur oluşur. Silme düğmesi bilerek yoktur; silmek için git kullanın.
 - Dosya siz açtıktan sonra diskte değiştiyse üzerine yazılmaz (çakışma uyarısı çıkar). Dosyadaki diğer satırlar olduğu gibi korunur.
 - Anahtar her başlangıçta yeniden üretilir ve adresin `#` kısmında taşınır; tarayıcılar bu kısmı sunucuya göndermez. Adresi paylaşmayın, işiniz bitince paneli durdurun (Ctrl+C). Değişiklikler diğer Claude Code oturumlarında eklenti güncellenene kadar görünmez.
-- Gerçek bir tarayıcıda yazar tarafından denenmedi; sayfa jsdom ile ve gerçek sunucuya karşı `curl` ile denendi. Görünümü siz kontrol edin.
+- **Gerçek kabuk (isteğe bağlı, macOS).** `npm run sdk:manage -- --allow-shell` ile başlatırsanız adres ikinci bir anahtar da taşır (`#token=...&shell=...`) ve terminalde **Kabuk** sekmesi açılır: gerçek bir `zsh -l` oturumu (`~/.zshrc` çalışır, ev dizininde başlar), xterm.js ile çizilir. `vim`, `less`, `git`, `npm`, renkler, Tab, geçmiş, Ctrl+C ve yeniden boyutlandırma çalışır. **Adresi bilen herkes bu Mac'te sizin adınıza komut çalıştırabilir**; bu yüzden: varsayılan kapalıdır, iki anahtar ve tek kullanımlık bilet ister, `Host` ve `Origin` kontrol edilir, en fazla 2 oturum açılır, 30 dakika işlem olmazsa kapanır, bağlantı kopunca kabuk ve arka plan işleri sonlandırılır, tuş vuruşları loglanmaz.
+- **Kabuktan root'a çıkılamaz.** Kabuk bir macOS sandbox profili içinde çalışır: `sudo`, `su`, `login`, yetkilendirme yardımcıları ve `osascript` çalıştırılamaz; macOS sandbox içinde setuid-root hiçbir programı da çalıştırmaz (bu yüzden `ps`, `top`, `crontab` çalışmaz; `pgrep`, `lsof`, `htop` kullanın). Kabuk açılmadan önce otomatik bir sınama yapılır, herhangi biri başarısız olursa kabuk **açılmaz** (sandbox komut çalıştırmalı, `sudo`yu engellemeli ve `sudo` şifresiz olmamalı). Bu Mac'te doğrulandı: `id -u` 501 kalır, `sudo`, `su`, `login`, `osascript` "operation not permitted" verir. Sandbox dosyalarınızı gizlemez: kabuk kullanıcınızın okuyabildiği her şeyi (`~/.ssh`, `.env` dahil) okuyabilir.
+- Terminal.app'in sekmeleri, profilleri ve macOS kısayolları (Cmd+T, Cmd+K) yoktur; tarayıcı bazı kısayolları kendisi alır.
+- Gerçek bir tarayıcıda yazar tarafından denenmedi; sayfa jsdom ile ve gerçek sunucuya karşı `curl` ile denendi. xterm.js'in gerçek tarayıcıdaki görünümü ve davranışı (renkler, `vim`, kaydırma, tuşlar) denenmedi, bunları siz kontrol edin.
 
 **Başka bir projeden kullanma (MCP köprüsü).** `npm run sdk:serve` açıkken, başka bir projedeki Claude Code bu ajanları `list_agents` ve `run_agent` araçlarıyla çağırabilir. Köprü yeni yetki eklemez; sandbox ve limitler API'de kalır. Bir kez kaydedin (yolu kendi klonunuza göre değiştirin):
 

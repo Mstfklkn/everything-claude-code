@@ -14,6 +14,7 @@ export interface ManageDeps {
   readonly store: ItemStore
   readonly registry: AgentRegistry
   readonly client?: AgentClient
+  readonly shellEnabled?: boolean
 }
 
 const MAX_TASK_LENGTH = 10_000
@@ -91,6 +92,7 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           agents: deps.registry.list().map(({ name, description, group, note }) => ({ name, description, group: group ?? 'repo', note })),
           unavailableAgents: UNAVAILABLE_BUILTINS,
           runsEnabled: deps.client !== undefined,
+          shellEnabled: deps.shellEnabled === true,
         },
       }),
     },

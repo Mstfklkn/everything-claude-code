@@ -3,8 +3,9 @@ import path from 'node:path'
 
 import type { Route } from '../server/router.ts'
 
-interface Asset {
+export interface Asset {
   readonly url: string
+  /** File name inside the UI folder, or an absolute path for vendor files. */
   readonly file: string
   readonly type: string
 }
@@ -18,12 +19,12 @@ const ASSETS: readonly Asset[] = [
 ]
 
 /** Public GET routes that serve the panel's own files, read once at startup. */
-export function staticRoutes(uiDir: string): readonly Route[] {
-  return ASSETS.map((asset) => {
-    const body = fs.readFileSync(path.join(uiDir, asset.file))
+export function staticRoutes(uiDir: string, extra: readonly Asset[] = []): readonly Route[] {
+  return [...ASSETS, ...extra].map((asset) => {
+    const body = fs.readFileSync(path.isAbsolute(asset.file) ? asset.file : path.join(uiDir, asset.file))
     return {
       method: 'GET',
-      pattern: new RegExp(`^${asset.url === '/' ? '/' : asset.url.replace('.', '\\.')}$`),
+      pattern: new RegExp(`^${asset.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
       public: true,
       handler: ({ res }) => {
         res.writeHead(200, { 'content-type': asset.type })

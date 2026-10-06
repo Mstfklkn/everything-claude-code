@@ -11,6 +11,11 @@ export function isLocalHost(hostHeader: string | undefined): boolean {
 
 const digest = (value: string): Buffer => createHash('sha256').update(value).digest()
 
+/** Constant-time comparison of two secrets. */
+export function tokensMatch(a: string, b: string): boolean {
+  return timingSafeEqual(digest(a), digest(b))
+}
+
 /** Constant-time bearer token check. */
 export function isAuthorized(authHeader: string | undefined, token: string): boolean {
   const match = authHeader?.match(/^Bearer (.+)$/)

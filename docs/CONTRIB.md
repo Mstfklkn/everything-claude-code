@@ -57,7 +57,7 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
-| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local web panel to browse and edit agents, skills and commands |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local web panel to browse and edit agents, skills and commands. `-- --allow-shell` adds the opt-in real shell (macOS) |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
@@ -88,7 +88,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page and of the terminal commands), agent registry |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management panel (including a jsdom test of the page and of the terminal commands), agent registry, and the real shell (needs macOS; those tests are skipped elsewhere) |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.

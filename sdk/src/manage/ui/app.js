@@ -5,18 +5,23 @@ const KINDS = [['agent', 'Ajanlar'], ['skill', 'Skiller'], ['command', 'Komutlar
 const TERMINAL = ['succeeded', 'failed', 'cancelled']
 const PLUGIN_NOTE = 'Kaydedildi. Değişiklik diğer Claude Code oturumlarında eklenti güncellenene kadar görünmez.'
 
-const state = { token: '', meta: null, items: [], tab: 'agent', search: '' }
+const state = { token: '', shellKey: '', meta: null, items: [], tab: 'agent', search: '' }
 const MAX_TERM_LINES = 2000
 
-function loadToken() {
-  const fromUrl = new URLSearchParams(location.hash.slice(1)).get('token')
+function remember(name, fromUrl) {
   try {
-    if (fromUrl) sessionStorage.setItem('manage-token', fromUrl)
-    state.token = fromUrl || sessionStorage.getItem('manage-token') || ''
+    if (fromUrl) sessionStorage.setItem(name, fromUrl)
+    return fromUrl || sessionStorage.getItem(name) || ''
   } catch {
-    state.token = fromUrl || ''
+    return fromUrl || ''
   }
-  if (fromUrl) history.replaceState(null, '', location.pathname)
+}
+
+function loadToken() {
+  const params = new URLSearchParams(location.hash.slice(1))
+  state.token = remember('manage-token', params.get('token'))
+  state.shellKey = remember('manage-shell-key', params.get('shell'))
+  if (params.get('token') || params.get('shell')) history.replaceState(null, '', location.pathname)
 }
 
 function el(tag, props = {}, ...children) {
@@ -304,6 +309,7 @@ function updateElapsed() {
 }
 
 function showDock() {
+  if (shell.pane === 'shell') showPane('out')
   $('dock').hidden = false
   $('dock').classList.remove('collapsed')
   $('dock-toggle').textContent = 'Daralt'
@@ -495,11 +501,109 @@ function wireInput() {
   }
 }
 
+// ---- real shell: xterm.js on a WebSocket to a sandboxed zsh (only when the server started with --allow-shell) ----
+
+const shell = { term: null, fit: null, ws: null, observer: null, pane: 'out' }
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    document.head.append(el('script', { src, onload: resolve, onerror: () => reject(new Error(`${src} yüklenemedi`)) }))
+  })
+}
+
+async function loadXterm() {
+  if (globalThis.Terminal && globalThis.FitAddon) return
+  document.head.append(el('link', { rel: 'stylesheet', href: '/vendor/xterm.css' }))
+  await loadScript('/vendor/xterm.js')
+  await loadScript('/vendor/addon-fit.js')
+}
+
+function shellSend(message) {
+  if (shell.ws && shell.ws.readyState === 1) shell.ws.send(JSON.stringify(message))
+}
+
+function fitShell() {
+  if (!shell.fit || $('shell').hidden) return
+  shell.fit.fit()
+  shellSend({ t: 'r', c: shell.term.cols, r: shell.term.rows })
+}
+
+function showPane(pane) {
+  shell.pane = pane
+  const isShell = pane === 'shell'
+  $('term').hidden = isShell
+  $('dock-form').hidden = isShell
+  $('shell').hidden = !isShell
+  $('dock-jump').hidden = true
+  $('dock-cancel').hidden = isShell
+  $('dock-time').hidden = isShell
+  $('dock-tab-out').classList.toggle('active', !isShell)
+  $('dock-tab-shell').classList.toggle('active', isShell)
+  $('dock-reconnect').hidden = !isShell || (shell.ws !== null && shell.ws.readyState <= 1)
+  if (isShell) openShell()
+}
+
+function createTerminal() {
+  shell.term = new globalThis.Terminal({ cursorBlink: true, fontFamily: 'Menlo, Monaco, monospace', fontSize: 13, scrollback: 5000, theme: { background: '#0f141b', foreground: '#e6e9ef' } })
+  shell.fit = new globalThis.FitAddon.FitAddon()
+  shell.term.loadAddon(shell.fit)
+  shell.term.open($('shell'))
+  shell.term.onData((data) => shellSend({ t: 'i', d: data }))
+  shell.observer = new ResizeObserver(fitShell)
+  shell.observer.observe($('shell'))
+}
+
+async function openShell() {
+  if (!state.shellKey) {
+    $('shell').replaceChildren(note('bad', 'Kabuk anahtarı yok. Sunucuyu --allow-shell ile başlatın ve terminalde yazılan adresin tamamını (…&shell=…) açın.'))
+    return
+  }
+  try {
+    await loadXterm()
+    if (!shell.term) {
+      clear($('shell'))
+      createTerminal()
+    }
+    fitShell()
+    if (!shell.ws || shell.ws.readyState > 1) await connectShell()
+    shell.term.focus()
+  } catch (error) {
+    $('shell').replaceChildren(note('bad', `Kabuk açılamadı: ${error.message}`))
+  }
+}
+
+async function connectShell() {
+  $('dock-reconnect').hidden = true
+  const res = await fetch('/api/terminal/ticket', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${state.token}`, 'x-shell-key': state.shellKey, 'content-type': 'application/json' },
+    body: '{}',
+  })
+  const payload = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`)
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+  const ws = new WebSocket(`${scheme}://${location.host}/api/terminal/ws?ticket=${payload.data.ticket}`)
+  shell.ws = ws
+  ws.onopen = () => fitShell()
+  ws.onmessage = (event) => onShellMessage(JSON.parse(event.data))
+  ws.onclose = () => {
+    if (shell.ws === ws) $('dock-reconnect').hidden = shell.pane !== 'shell'
+  }
+}
+
+function onShellMessage(message) {
+  if (message.t === 'o') shell.term.write(message.d)
+  else if (message.t === 'x') shell.term.write(`\r\n\x1b[2m[kabuk kapandı, çıkış kodu ${message.code}]\x1b[0m\r\n`)
+}
+
 function wireDock() {
   wireInput()
+  $('dock-tab-out').onclick = () => showPane('out')
+  $('dock-tab-shell').onclick = () => showPane('shell')
+  $('dock-reconnect').onclick = () => openShell()
   $('dock-cancel').onclick = () => dock.id && api('DELETE', `/api/runs/${dock.id}`).catch((e) => appendLine(`[error] ${e.message}`, 't-error'))
-  $('dock-clear').onclick = () => clear($('term'))
-  $('dock-copy').onclick = () => navigator.clipboard?.writeText($('term').textContent).catch(() => {})
+  $('dock-clear').onclick = () => (shell.pane === 'shell' && shell.term ? shell.term.clear() : clear($('term')))
+  $('dock-copy').onclick = () => navigator.clipboard?.writeText(shell.pane === 'shell' && shell.term ? shell.term.getSelection() : $('term').textContent).catch(() => {})
   $('dock-toggle').onclick = () => {
     const collapsed = $('dock').classList.toggle('collapsed')
     document.body.classList.toggle('dock-collapsed', collapsed)
@@ -532,6 +636,7 @@ async function start() {
     return app().append(note('bad', `${error.message}. Terminalde yazılan adresi yeniden açın.`))
   }
   wireDock()
+  $('dock-tabs').hidden = !state.meta.shellEnabled
   renderTabs()
   await selectTab('agent')
 }

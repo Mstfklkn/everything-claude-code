@@ -8,9 +8,8 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
-| **Management panel** | Local web page to browse and edit agents, skills and commands, and to run agents | `npm run sdk:manage` |
-| **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:manage` | Start the management panel on `127.0.0.1:8788` |
-| `npm run sdk:mcp` |
+| **Management panel** | Local web page to browse and edit agents, skills and commands, run agents with a live terminal, and (opt-in, macOS) open a sandboxed real shell with no route to root | `npm run sdk:manage` |
+| **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
 
@@ -46,6 +45,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `src/client/` | API client library and CLI |
 | `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
 | `src/manage/` | Management panel: item store, edit validation, server, routes, `ui/` (plain HTML, CSS, JS) |
+| `src/manage/terminal/` | Opt-in real shell: sandbox profile and self test, tickets, pseudo-terminal sessions, WebSocket gateway |
 | `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
 | `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
@@ -57,13 +57,14 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `npm run sdk:serve` | Start the local agent API (reads `.env`) |
 | `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
 | `npm run sdk:agent -- <command>` | Generator: `new`, `validate`, `list`, `show` |
+| `npm run sdk:manage` | Management panel on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) |
 | `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
 | `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
 | `npm run sdk:test` | SDK tests (offline, free) |
 | `npm run sdk:typecheck` | `tsc --noEmit` |
 | `npm test` | SDK tests, then the hook and utils tests in `tests/` |
 
-Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_API_URL` (client, default `http://127.0.0.1:8787`), `ANTHROPIC_API_KEY` (optional).
+Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_API_URL` (client and panel, default `http://127.0.0.1:8787`), `MANAGE_PORT` (panel, default 8788), `ANTHROPIC_API_KEY` (optional).
 
 ## npm reference
 
@@ -90,7 +91,9 @@ npm ci          # exact install from the lockfile; use for a fresh clone or to r
 
 `npm ci` deletes `node_modules` first and fails if `package.json` and the lockfile disagree. A fresh `npm ci` takes seconds with a warm npm cache.
 
-npm 11.19 prints a notice that two packages have install scripts that are not covered by `allowScripts`: `esbuild` (postinstall) and `fsevents` (macOS only, optional). The notice is informational. A fresh `npm ci --ignore-scripts` of the committed state type-checked cleanly and passed all 333 SDK tests, so you do not have to approve them. See `npm install-scripts ls` if you want to review or decide.
+npm 11.19 prints a notice that two packages have install scripts that are not covered by `allowScripts`: `esbuild` (postinstall) and `fsevents` (macOS only, optional). The notice is informational for these two: a fresh `npm ci --ignore-scripts` of an earlier state type-checked cleanly and passed all 333 SDK tests then.
+
+`node-pty` (the real shell) also has install scripts that npm 11 does not run. It ships prebuilt binaries for macOS, so nothing needs compiling, but its helper program is left without the executable bit, which makes spawning fail with `posix_spawnp failed`. The panel repairs that file mode itself when the shell starts (checked by removing the bit and running the shell tests), so you do not have to approve anything. See `npm install-scripts ls` if you want to review or decide.
 
 ### Scripts
 
@@ -104,7 +107,7 @@ Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`).
 | `sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Local agent API, `127.0.0.1:8787` |
 | `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
 | `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `validate`, `list`, `show`) |
-| `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management panel, `127.0.0.1:8788` |
+| `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management panel, `127.0.0.1:8788`. Add `-- --allow-shell` to switch on the real shell (macOS) |
 | `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
 | `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
 
@@ -130,11 +133,15 @@ The `sdk:*` scripts start through `tsx --env-file-if-exists=.env`, which reads `
 | `@anthropic-ai/claude-agent-sdk` | 0.3.291 | runtime | Runs agents (`src/lib/run-agent.ts`) and the generator's `--ai` mode. Version `^0.3.291` allows 0.3.x updates only (for a 0.x version npm's caret does not cross the minor number), so a 0.4 release needs a deliberate bump |
 | `@modelcontextprotocol/sdk` | 1.32.1 | runtime | The MCP bridge (`src/mcp/`) |
 | `zod` | 4.6.5 | runtime | Input schemas of the MCP tools |
+| `node-pty` | 1.1.0 | runtime | Pseudo-terminals for the real shell (native, prebuilt for macOS). Loaded only when `--allow-shell` is used |
+| `ws` | 8.22.0 | runtime | WebSocket server between the browser and the shell |
+| `@xterm/xterm`, `@xterm/addon-fit` | 6.0.0, 0.11.0 | runtime | The terminal screen in the browser (served from `node_modules`, only with the shell on) |
 | `tsx` | 4.23.15 | dev | Runs the TypeScript scripts and tests without a build |
 | `typescript` | 7.0.2 | dev | `npm run sdk:typecheck` only; never emits files |
 | `@types/node` | 26.6.4 | dev | Node type definitions |
 | `jsdom` | 30.1.2 | dev | DOM tests of the management panel page (it is not used at runtime) |
 | `@types/jsdom` | 30.0.0 | dev | Types for those tests |
+| `@types/ws` | 8.18.2 | dev | Types for `ws` |
 
 `@modelcontextprotocol/sdk` and `zod` are also dependencies of the Agent SDK. They are listed explicitly because this project imports them directly, so an update of the Agent SDK cannot silently remove them. The hook scripts in `scripts/` use only Node's standard library and need none of this.
 
@@ -292,11 +299,36 @@ Security model (the panel can write files, so it is stricter than the read-only 
 - Separate process and port from the agent API, bound to `127.0.0.1`, non-local `Host` rejected, no CORS.
 - A random key is generated at every start and sent in the URL **fragment** (`#token=...`), which browsers never send to a server. The page keeps it in session storage, removes it from the address bar, and sends it as a bearer token. Stopping the server invalidates it. Do not share the address or paste it into logs.
 - Writes also need a same-origin `Origin` (when sent) and a JSON content type, so another website cannot trigger them.
-- Strict Content Security Policy (`default-src 'none'`, scripts and styles only from the panel itself, no framing). The page builds all text with `textContent`, so file contents and agent results cannot inject markup (checked by tests).
+- Strict Content Security Policy (`default-src 'none'`, scripts and styles only from the panel itself, no framing). Only while the real shell is on, styles may also be inline and WebSockets to this host are allowed, because the terminal library injects `<style>` elements; the script rule does not change. The page builds all text with `textContent`, so file contents and agent results cannot inject markup (checked by tests).
 - The agent API token stays in the panel process; the browser never sees it. Requests without the key are rate limited separately, request bodies are capped at 256 KB.
 - The panel never starts agents itself: runs go through the agent API, with all its limits.
 
-Known limits: any program on your machine that can read the terminal output or your browser's session can use the key, so run the panel only while you need it. It has been checked with a DOM test (jsdom) against the real server and with `curl`; it has not been opened in a real browser by the author, so layout is untested.
+Known limits: any program on your machine that can read the terminal output or your browser's session can use the keys, so run the panel only while you need it. It has been checked with a DOM test (jsdom) against the real server and with `curl`; it has not been opened in a real browser by the author, so layout is untested.
+
+### Real shell (opt-in, macOS)
+
+The Çıktı pane's command line is a small command language. If you want a real terminal, start the panel with a flag:
+
+```bash
+npm run sdk:manage -- --allow-shell
+```
+
+The printed address then carries a second key (`#token=...&shell=...`). Open it, and the dock gets a **Kabuk** tab: a real login shell (`zsh -l`, your `~/.zprofile` and `~/.zshrc` run, starting in your home folder like Terminal.app), drawn by xterm.js. Colors, cursor keys, Tab completion, history, `vim`, `less`, `git`, `npm`, Ctrl+C, resizing and copy/paste work because it is a real pseudo-terminal.
+
+**This lets whoever holds the address run commands as you.** The safeguards, all on by default and none of them optional:
+
+- **Off unless asked for.** There is no setting in `.env`; you choose it at every start, and the panel prints a reminder.
+- **Two keys.** Asking for a shell needs the panel key and the shell key. The browser trades both for a single-use ticket that expires after 10 seconds, and connects with it. A ticket cannot be reused, and the WebSocket upgrade also checks the `Host` and that the page's `Origin` is this panel, so another website cannot connect.
+- **No root.** The shell runs inside a macOS sandbox profile that refuses to start `sudo`, `su`, `login`, the authorization helpers and `osascript` (whose "administrator privileges" dialog is another way to ask for root). macOS also refuses to start any setuid-root program inside a sandbox, which is why `ps`, `top`, `crontab` and `at` do not work either (use `pgrep`, `lsof`, `htop`). A self test runs before the shell is offered and the shell stays **off** if any part fails: the sandbox must run an ordinary command, must block `sudo`, and `sudo` must need a password outside it. Verified on this Mac: `id -u` stays 501, and `sudo`, `su`, `login`, `osascript`, a symlink to `sudo` and `env sudo` all answer "operation not permitted"; a copy of `sudo` is impossible because the file is unreadable.
+- **Limits.** At most 2 sessions, 30 minutes without input or output closes a session, closing the tab, the connection or the panel ends the shell and everything it started (background jobs too), and a slow browser slows the shell down instead of filling memory.
+- **Environment.** The shell gets your environment minus the panel's own variables (`AGENT_API_*`, `MANAGE_*`, `npm_*`, `NODE_OPTIONS`). Anything else you export, such as API keys, is visible to it, as in Terminal.app.
+- **Logging.** Opening and closing of sessions is logged with the duration and exit code. Keystrokes and output are never logged.
+
+What the sandbox does and does not give you: it stops *this shell* from reaching root, and root also needs your password anyway (`sudo` is not passwordless here, and the panel refuses to offer the shell if it were). It does not hide your files: the shell can read and change anything your user can, including `~/.ssh` and `.env`. Programs can still ask macOS to open an app outside the sandbox (`open -a Terminal`); that gives a normal shell of your own user, with the same limit that root needs your password. `sandbox-exec` is deprecated by Apple, still works on this macOS (26.5), and the self test fails closed if it ever stops working. On other systems the shell does not start.
+
+Not the same as Terminal.app: tabs, windows, profiles and macOS shortcuts (Cmd+T, Cmd+K, Services) belong to Terminal.app, and a browser keeps some shortcuts for itself.
+
+Checked: real shells through real WebSockets (commands, the sandbox blocks, resizing with `stty size`, Ctrl+C, exit codes, background jobs ending with the connection, idle timeout, session limit, ticket reuse, wrong origin and host, oversized and malformed messages, no inherited tokens), plus a run against your own login shell. Not checked: how xterm.js draws and behaves in a real browser (the page tests use stand-ins for xterm and WebSocket), so `vim`, colors, scrolling and key handling need your eyes.
 
 ## Using the agents from another project (MCP bridge)
 
@@ -367,4 +399,4 @@ Checked against live runs (not part of the automated suite, because they spend u
 - the MCP bridge: a handshake and `tools/list` over stdio from another directory, and a `claude -p` session in an unrelated directory (loaded with `--mcp-config`) that called `list_agents` and `run_agent` and got the planner's answer;
 - the generator's `--ai` mode for an agent and a skill, and `/everything-claude-code:new-agent` run headlessly with this repo loaded as a plugin.
 
-Not verified live: the panel in a real browser (only jsdom), registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.
+Not verified live: the panel and the shell's terminal screen in a real browser (only jsdom with stand-ins), registering the bridge with `claude mcp add` itself (only `--mcp-config` was used), that a model which tries Bash is blocked (the tool is removed and disallowed, and the guard denies it, but the model never attempted it), the `/new-skill` and `/new-command` slash commands (they share the structure of `/new-agent` and are covered by integrity tests), and any platform other than macOS.

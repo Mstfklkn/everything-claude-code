@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import { createClient, isLoopbackUrl } from '../client/client.ts'
@@ -8,15 +10,58 @@ import { readManageConfig } from './config.ts'
 import { createGitInfo } from './git-info.ts'
 import { createItemStore } from './items.ts'
 import { createManageServer } from './server.ts'
+import type { ShellOptions } from './terminal/gateway.ts'
+import { loadNodePty } from './terminal/pty.ts'
+import { sandboxedCommand, selfTest } from './terminal/sandbox.ts'
+import { createSessionManager, shellEnvironment } from './terminal/sessions.ts'
+import { createTicketStore } from './terminal/tickets.ts'
 
 // Loopback only: the panel edits files in this repository, never expose it.
 const HOST = '127.0.0.1'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 
-function main(): void {
+/** The shell Terminal.app would start: the user's login shell, if /etc/shells lists it. */
+function loginShell(): string {
+  const wanted = process.env.SHELL
+  try {
+    const listed = fs.readFileSync('/etc/shells', 'utf8').split('\n').map((line) => line.trim())
+    if (wanted && path.isAbsolute(wanted) && listed.includes(wanted)) return wanted
+  } catch {
+    // fall back below
+  }
+  return '/bin/zsh'
+}
+
+/** Builds the shell only when asked for with --allow-shell and only if every safety check passes. */
+async function prepareShell(env: NodeJS.ProcessEnv): Promise<ShellOptions | undefined> {
+  if (!process.argv.includes('--allow-shell')) return undefined
+  const outcome = await selfTest()
+  if (!outcome.ok) {
+    defaultLog('error', 'shell not enabled', { reason: outcome.reason })
+    return undefined
+  }
+  let spawn
+  try {
+    spawn = await loadNodePty()
+  } catch (error) {
+    defaultLog('error', 'shell not enabled', { reason: `node-pty could not be loaded: ${error instanceof Error ? error.message : String(error)}` })
+    return undefined
+  }
+  const manager = createSessionManager({
+    spawn,
+    command: sandboxedCommand(loginShell(), ['-l']),
+    cwd: os.homedir(),
+    env: shellEnvironment(env),
+    log: defaultLog,
+  })
+  return { key: randomBytes(24).toString('hex'), tickets: createTicketStore(), manager }
+}
+
+async function main(): Promise<void> {
   const config = readManageConfig(process.env)
   // Agents are never started from this process, so they cannot inherit the token.
   delete process.env.AGENT_API_TOKEN
+  const shell = await prepareShell(process.env)
 
   if (config.agentToken && !isLoopbackUrl(config.agentUrl)) {
     throw new Error(`Refusing to send the agent API token to a non-local server: ${config.agentUrl}`)
@@ -30,6 +75,7 @@ function main(): void {
     registry: createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents') }),
     client,
     token,
+    shell,
   })
 
   server.on('error', (error) => {
@@ -38,10 +84,15 @@ function main(): void {
   })
   server.listen(config.port, HOST, () => {
     defaultLog('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined })
-    process.stderr.write(`\nOpen this address in your browser (the key is valid until you stop the server):\n  http://${HOST}:${config.port}/#token=${token}\n\n`)
+    const address = `http://${HOST}:${config.port}/#token=${token}${shell ? `&shell=${shell.key}` : ''}`
+    process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
+    if (shell) {
+      process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: no sudo, su or other route to root).\nKeep the address private and stop the panel when you are done.\n\n')
+    }
   })
 
   const shutdown = () => {
+    shell?.manager.closeAll()
     server.close(() => process.exit(0))
     server.closeAllConnections()
   }
@@ -49,9 +100,7 @@ function main(): void {
   process.on('SIGTERM', shutdown)
 }
 
-try {
-  main()
-} catch (error) {
+main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
   process.exit(1)
-}
+})

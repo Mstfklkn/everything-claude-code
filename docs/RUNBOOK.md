@@ -13,7 +13,7 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management panel | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`); prints a one-time address with `#token=...` |
+| Management panel | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`); prints a one-time address with `#token=...`. With `-- --allow-shell` the address also has `&shell=...` and the Kabuk tab opens a sandboxed real shell |
 | Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
@@ -98,6 +98,11 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | The panel terminal prints `[bağlantı koptu]` | The live stream to the panel dropped | It falls back to polling and still prints the result; if the status stays `running`, check `npm run sdk:serve` and the run's timeout |
 | A new agent file is not offered in the Run tab or the API (`Unknown agent`) | The file could not be parsed (no frontmatter, no `description`), or its name starts with `builtin-` | `npm run sdk:agent -- validate`; fix the file. No restart is needed |
 | The terminal answers `Bilinmeyen komut` | Only `help`, `agents`, `run`, `cancel`, `list`, `show`, `clear` exist; it is not a shell | Type `help` |
+| The log says `shell not enabled` and gives a reason | A safety check failed: not macOS, `sandbox-exec` unusable, the sandbox did not block `sudo`, `sudo` works without a password, or `node-pty` could not load | Read the reason. The shell never starts when a check fails; fix the cause or do without the shell |
+| The Kabuk tab is missing | The panel was not started with `--allow-shell` (or the safety checks failed) | Restart with `npm run sdk:manage -- --allow-shell` and open the new address |
+| Kabuk says `Kabuk anahtarı yok` | The address was opened without `&shell=...`, or the session was reset | Open the full address from the terminal again |
+| `ps` or `top` say `operation not permitted` in the Kabuk | macOS refuses setuid-root programs in the sandbox (on purpose) | Use `pgrep`, `lsof` or `htop` |
+| Shell fails with `posix_spawnp failed` | `node-pty`'s helper lost its executable bit | The panel repairs it at start; if it persists run `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper` |
 | Panel Run tab is disabled or answers 502 | No `AGENT_API_TOKEN` in `.env`, or the agent API is not running | Add the token and run `npm run sdk:serve` |
 | A command is not listed by Claude Code | Its file has no `description` frontmatter | `npm run sdk:agent -- validate --kind command` |
 | `npm run sdk:test` hangs | A test left a server or timer open | Run one file at a time to find it; there is a 30 s per-test timeout |
@@ -121,7 +126,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 3. Start the server. Clients read `.env` on every start, so they pick the new value up automatically. The MCP bridge also reads it at start: restart the other Claude Code sessions (or `/mcp` reconnect) after rotating.
 4. If it was ever committed, rotating is not enough: the old value stays in git history.
 
-**Stop the panel when you are done.** It can write to agents, skills and commands. Ctrl+C stops it and invalidates its key. If a panel edit went wrong: `git diff`, then `git restore <path>`.
+**Stop the panel when you are done.** It can write to agents, skills and commands, and with `--allow-shell` it can run commands as you. Ctrl+C ends every shell session and its background jobs. To check for leftovers: `pgrep -fl sandbox-exec`; end them with `pkill -f sandbox-exec`. Restarting the panel changes both keys, so a leaked address stops working. Ctrl+C stops it and invalidates its key. If a panel edit went wrong: `git diff`, then `git restore <path>`.
 
 **The API must never be reachable from other machines.** It binds to `127.0.0.1` only and rejects non-local `Host` headers. If you ever change the bind address or put a proxy in front of it, stop and treat it as an incident: agents can read files in this repository.
 
