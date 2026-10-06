@@ -1,0 +1,32 @@
+{
+  "name": "everything-claude-code",
+  "version": "1.0.0",
+  "description": "Claude agents and subagents built with the Claude Agent SDK",
+  "scripts": {
+    "test": "npm run sdk:test && node tests/run-all.js",
+    "sdk:run": "tsx --env-file-if-exists=.env sdk/src/index.ts",
+    "sdk:typecheck": "tsc -p tsconfig.json",
+    "sdk:test": "node --import tsx --test --test-timeout=30000 sdk/tests/*.test.ts",
+    "sdk:serve": "tsx --env-file-if-exists=.env sdk/src/server/main.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WorldFlowAI/everything-claude-code.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WorldFlowAI/everything-claude-code/issues"
+  },
+  "homepage": "https://github.com/WorldFlowAI/everything-claude-code#readme",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.291"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.9"
+  }
+}

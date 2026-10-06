@@ -1,0 +1,151 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
+
+/** Tools that carry no file path. Every other tool is denied (fail closed). */
+const PATHLESS_TOOLS: readonly string[] = ['Agent', 'Task']
+
+const SENSITIVE_NAMES: readonly RegExp[] = [
+  /^\.env/, // .env, .env.local, .env-local, .env~, .envrc
+  /\.env$/, // prod.env
+  /\.(pem|key|p12|pfx|jks|tfvars)$/,
+  /^secrets?\.(json|ya?ml|toml)$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)/,
+  /^\.(npmrc|netrc|pypirc|git-credentials)$/,
+  /^credentials/,
+]
+const EXAMPLE_FILE = /\.(example|sample|template)$/
+const SENSITIVE_DIRS: readonly string[] = ['.git', '.ssh', '.aws', '.gnupg']
+const GLOB_CHARS = /[*?[\]{}]/
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
+
+type Input = Readonly<Record<string, unknown>>
+
+/** Lowercased NFKC form, so look-alikes (Kelvin sign, long s) fold to plain letters. */
+const fold = (value: string): string => value.normalize('NFKC').toLowerCase()
+
+/** Resolves symlinks; for paths that do not exist yet, resolves the nearest existing parent. */
+function realpathLoose(target: string): string {
+  try {
+    return fs.realpathSync(target)
+  } catch {
+    const parent = path.dirname(target)
+    if (parent === target) return target
+    return path.join(realpathLoose(parent), path.basename(target))
+  }
+}
+
+function isInside(realRoot: string, candidate: string): boolean {
+  const relative = path.relative(realRoot, candidate)
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+}
+
+function isSensitiveName(name: string): boolean {
+  const folded = fold(name)
+  return !EXAMPLE_FILE.test(folded) && SENSITIVE_NAMES.some((re) => re.test(folded))
+}
+
+/** Checks the resolved target (after symlinks and normalisation), segment by segment. */
+function checkSensitive(realRoot: string, resolved: string): string | undefined {
+  const segments = path.relative(realRoot, resolved).split(path.sep).filter(Boolean)
+  if (segments.some((s) => SENSITIVE_DIRS.includes(fold(s)))) {
+    return `Access to sensitive directory denied: ${path.basename(resolved)}`
+  }
+  const name = segments.at(-1)
+  return name !== undefined && isSensitiveName(name) ? `Access to sensitive file denied: ${name}` : undefined
+}
+
+/** Returns a deny reason, or undefined when `raw` (relative to `base`) stays inside the root. */
+function checkPath(realRoot: string, base: string, raw: unknown, sensitive = true): string | undefined {
+  if (typeof raw !== 'string' || raw === '') return 'Path must be a non-empty string'
+  if (CONTROL_CHARS.test(raw)) return 'Path contains control characters'
+  if (raw.startsWith('~')) return 'Home-relative paths are not allowed'
+
+  const resolved = realpathLoose(path.resolve(base, raw))
+  if (!isInside(realRoot, resolved)) return `Path is outside the allowed directory: ${raw}`
+  return sensitive ? checkSensitive(realRoot, resolved) : undefined
+}
+
+/** Longest leading part of a glob that contains no wildcard characters. */
+function staticPrefix(pattern: string): string {
+  const segments = pattern.split(/[\\/]/)
+  const firstGlob = segments.findIndex((s) => GLOB_CHARS.test(s))
+  const fixed = firstGlob === -1 ? segments : segments.slice(0, firstGlob)
+  const joined = fixed.join('/')
+  return pattern.startsWith('/') && joined === '' ? '/' : joined
+}
+
+/** A Grep `glob` filter must not name secret files (ripgrep matches them even when ignored). */
+function checkGrepGlob(glob: unknown): string | undefined {
+  if (glob === undefined) return undefined
+  if (typeof glob !== 'string') return 'Grep glob must be a string'
+
+  const names = glob.split(/[\\/,{}]/).map((part) => part.replace(/^!/, ''))
+  const hit = names.find((part) => part !== '' && (isSensitiveName(part.replace(/\*/g, 'x')) || isSensitiveName(part)))
+  return hit ? `Grep glob targets sensitive files: ${hit}` : undefined
+}
+
+function checkRead(realRoot: string, input: Input): string | undefined {
+  return checkPath(realRoot, realRoot, input.file_path)
+}
+
+function checkGrep(realRoot: string, input: Input): string | undefined {
+  const pathReason = input.path === undefined ? undefined : checkPath(realRoot, realRoot, input.path)
+  return pathReason ?? checkGrepGlob(input.glob)
+}
+
+function checkGlob(realRoot: string, input: Input): string | undefined {
+  const { pattern } = input
+  if (typeof pattern !== 'string' || pattern === '') return 'Glob pattern must be a non-empty string'
+  if (CONTROL_CHARS.test(pattern) || pattern.includes('..')) return 'Glob pattern contains ".." or control characters'
+  if (/\{[^}]*[/~][^}]*\}/.test(pattern)) return 'Glob brace alternatives may not contain paths'
+
+  const baseReason = input.path === undefined ? undefined : checkPath(realRoot, realRoot, input.path, false)
+  if (baseReason) return baseReason
+
+  const base = typeof input.path === 'string' ? path.resolve(realRoot, input.path) : realRoot
+  return checkPath(realRoot, base, staticPrefix(pattern) || '.', false)
+}
+
+/**
+ * Decides whether a tool call may run. Returns a deny reason, or undefined
+ * when allowed. Unknown tools and malformed input are denied.
+ */
+export function checkToolAccess(root: string, toolName: string, toolInput: unknown): string | undefined {
+  if (PATHLESS_TOOLS.includes(toolName)) return undefined
+
+  try {
+    const realRoot = fs.realpathSync(root)
+    const input: Input = typeof toolInput === 'object' && toolInput !== null ? (toolInput as Input) : {}
+
+    switch (toolName) {
+      case 'Read': return checkRead(realRoot, input)
+      case 'Grep': return checkGrep(realRoot, input)
+      case 'Glob': return checkGlob(realRoot, input)
+      default: return `Tool not allowed: ${toolName}`
+    }
+  } catch {
+    return 'Path check failed'
+  }
+}
+
+/**
+ * PreToolUse hook that confines tools to `root`. A deny here is resolved
+ * before permission rules, so `allowedTools` cannot override it.
+ */
+export function createPathGuard(root: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== 'PreToolUse') return {}
+
+    const reason = checkToolAccess(root, input.tool_name, input.tool_input)
+    if (!reason) return {}
+
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
+      },
+    }
+  }
+}

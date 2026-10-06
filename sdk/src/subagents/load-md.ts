@@ -1,0 +1,79 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { AgentDefinition } from '@anthropic-ai/claude-agent-sdk'
+
+export interface ParsedAgent {
+  readonly name: string
+  readonly definition: AgentDefinition
+}
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
+
+/** Strips one pair of matching surrounding quotes. Multi-line YAML values are not supported. */
+function unquote(value: string): string {
+  const quoted = /^(['"])(.*)\1$/.exec(value)
+  return quoted ? quoted[2] : value
+}
+
+function parseFrontmatter(block: string): Record<string, string> {
+  return Object.fromEntries(
+    block
+      .split(/\r?\n/)
+      .map((line) => line.match(/^([\w-]+):\s*(.*)$/))
+      .filter((m): m is RegExpMatchArray => m !== null)
+      .map((m) => [m[1], unquote(m[2].trim())]),
+  )
+}
+
+function splitList(value: string | undefined): string[] | undefined {
+  if (!value) return undefined
+  const items = value.split(',').map((item) => item.trim()).filter(Boolean)
+  return items.length > 0 ? items : undefined
+}
+
+/** Converts a Claude Code agent markdown file into an SDK AgentDefinition. */
+export function parseAgentMarkdown(content: string): ParsedAgent {
+  const match = content.match(FRONTMATTER)
+  if (!match) {
+    throw new Error('Agent file is missing YAML frontmatter')
+  }
+
+  const meta = parseFrontmatter(match[1])
+  if (!meta.name) throw new Error('Agent frontmatter is missing "name"')
+  if (!meta.description) {
+    throw new Error(`Agent "${meta.name}" frontmatter is missing "description"`)
+  }
+
+  const definition: AgentDefinition = {
+    description: meta.description,
+    prompt: match[2].trim(),
+    ...(splitList(meta.tools) && { tools: splitList(meta.tools) }),
+    ...(meta.model && { model: meta.model }),
+  }
+
+  return { name: meta.name, definition }
+}
+
+/** Loads every *.md agent in a directory, keyed by agent name. */
+export function loadAgentDefinitions(
+  dir: string,
+): Readonly<Record<string, AgentDefinition>> {
+  if (!fs.existsSync(dir)) {
+    throw new Error(`Agents directory not found: ${dir}`)
+  }
+
+  const entries = fs
+    .readdirSync(dir)
+    .filter((file) => file.endsWith('.md'))
+    .sort()
+    .map((file) => {
+      try {
+        return parseAgentMarkdown(fs.readFileSync(path.join(dir, file), 'utf8'))
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new Error(`Failed to load agent ${file}: ${reason}`)
+      }
+    })
+
+  return Object.fromEntries(entries.map((e) => [e.name, e.definition]))
+}
