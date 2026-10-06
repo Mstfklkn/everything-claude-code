@@ -1,5 +1,6 @@
-import { parseAgentMarkdown } from '../subagents/load-md.ts'
-import { renderAgent } from './render.ts'
+import { parseAgentMarkdown, splitFrontmatter } from '../subagents/load-md.ts'
+import type { CommandSpec, SkillSpec } from './doc-spec.ts'
+import { renderAgent, renderCommand, renderSkill } from './render.ts'
 import { KNOWN_TOOLS, MODELS, RISKY_TOOLS, type AgentSpec } from './spec.ts'
 
 export interface LintReport {
@@ -25,13 +26,28 @@ const TRIGGER = /\b(use|when|proactively)\b/i
 const MIN_DESCRIPTION = 40
 const MAX_PROMPT_CHARS = 6000
 
+const SHELL_USE = /\b(git\s+(diff|log|status|show|blame|commit|checkout|add|push|pull)|npm\s+(run|test|install|ci)|npx\s+\w|yarn\s+\w|pnpm\s+\w|pytest|docker\s+\w|make\s+\w)/i
+
+/** Warns when instructions rely on shell commands the agent has no tool to run. */
+function shellMismatch(text: string, tools: readonly string[]): string[] {
+  const hit = SHELL_USE.exec(text)?.[0]
+  return hit && !tools.includes('Bash')
+    ? [`The text mentions shell commands (for example "${hit}") but Bash is not among the tools; the agent cannot run them`]
+    : []
+}
+
 const hasSecret = (text: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(text))
 const riskyIn = (tools: readonly string[]): string[] => tools.filter((tool) => RISKY_TOOLS.includes(tool))
 
-function descriptionWarnings(description: string): string[] {
+const TRIGGER_ADVICE = {
+  agent: "Description should say when to use the agent (for example 'Use PROACTIVELY when ...')",
+  skill: "Description should say when Claude should use the skill (for example 'Use this skill when ...')",
+} as const
+
+function descriptionWarnings(description: string, kind: keyof typeof TRIGGER_ADVICE = 'agent'): string[] {
   return [
     ...(description.length < MIN_DESCRIPTION ? [`Description is very short (under ${MIN_DESCRIPTION} characters)`] : []),
-    ...(TRIGGER.test(description) ? [] : ["Description should say when to use the agent (for example 'Use PROACTIVELY when ...')"]),
+    ...(TRIGGER.test(description) ? [] : [TRIGGER_ADVICE[kind]]),
   ]
 }
 
@@ -50,6 +66,7 @@ export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
   if (hasSecret(renderAgent(spec))) errors.push('Possible secret found in the agent text; remove it')
 
   warnings.push(...descriptionWarnings(spec.description))
+  warnings.push(...shellMismatch(renderAgent(spec).replace(/^---[\s\S]*?---\n/, ''), spec.tools))
   if (spec.process.length === 0) warnings.push('No process steps defined; the agent has little guidance')
   if (renderAgent(spec).length > MAX_PROMPT_CHARS) warnings.push(`Prompt is long (over ${MAX_PROMPT_CHARS} characters)`)
 
@@ -82,5 +99,110 @@ export function lintAgentFile(fileName: string, content: string): LintReport {
   if (risky.length > 0) warnings.push(`Risky tools: ${risky.join(', ')}`)
 
   warnings.push(...descriptionWarnings(definition.description))
+  warnings.push(...shellMismatch(definition.prompt, tools))
   return { errors, warnings }
+}
+
+// ---- skills and slash commands -------------------------------------------
+
+/** Splits an `allowed-tools` value on commas outside parentheses, e.g. `Read, Bash(git add:*)`. */
+const parseToolList = (value: string): string[] =>
+  value.replace(/^\[|\]$/g, '').split(/,(?![^(]*\))/).map((t) => t.trim()).filter(Boolean)
+
+const baseTool = (tool: string): string => tool.replace(/\(.*$/, '')
+
+function preApprovedToolFindings(tools: readonly string[], options: LintOptions): LintReport {
+  const risky = riskyIn(tools)
+  if (risky.length === 0) return { errors: [], warnings: [] }
+  return options.allowRiskyTools
+    ? { errors: [], warnings: [`Pre-approved tools run without asking for permission: ${risky.join(', ')}`] }
+    : { errors: [`Risky tools need --allow-risky-tools: ${risky.join(', ')}`], warnings: [] }
+}
+
+interface DocLintInput {
+  readonly name: string
+  readonly text: string
+  readonly allowedTools: readonly string[]
+  readonly steps: readonly string[]
+  readonly adviseOnDescription: string | undefined
+}
+
+function lintDocument(input: DocLintInput, options: LintOptions): LintReport {
+  const tools = preApprovedToolFindings(input.allowedTools, options)
+  const errors = [...tools.errors]
+  if (options.existingNames.includes(input.name)) errors.push(`"${input.name}" already exists`)
+  if (hasSecret(input.text)) errors.push('Possible secret found in the text; remove it')
+
+  const warnings = [
+    ...tools.warnings,
+    ...(input.adviseOnDescription === undefined ? [] : descriptionWarnings(input.adviseOnDescription, 'skill')),
+    ...(input.steps.length === 0 ? ['No steps defined; add the steps Claude should follow'] : []),
+  ]
+  return { errors, warnings }
+}
+
+/** Policy checks on a validated skill. */
+export function lintSkillSpec(spec: SkillSpec, options: LintOptions): LintReport {
+  return lintDocument(
+    { name: spec.name, text: renderSkill(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: spec.description },
+    options,
+  )
+}
+
+/** Policy checks on a validated slash command. Commands are invoked by name, so no trigger advice. */
+export function lintCommandSpec(spec: CommandSpec, options: LintOptions): LintReport {
+  return lintDocument(
+    { name: spec.name, text: renderCommand(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: undefined },
+    options,
+  )
+}
+
+/** Frontmatter of a skill or command. It is optional, so its absence is advice rather than an error. */
+function readFrontmatter(content: string, advice: string): { meta: Record<string, string>; warnings: string[] } {
+  try {
+    return { meta: splitFrontmatter(content).meta, warnings: [] }
+  } catch {
+    return { meta: {}, warnings: [advice] }
+  }
+}
+
+function lintFileTools(meta: Record<string, string>): LintReport {
+  const tools = meta['allowed-tools'] ? parseToolList(meta['allowed-tools']) : []
+  const errors = tools.map(baseTool).filter((t) => !KNOWN_TOOLS.includes(t)).map((t) => `Unknown tool: ${t}`)
+  const risky = riskyIn(tools.map(baseTool))
+  return { errors, warnings: risky.length > 0 ? [`Pre-approved risky tools: ${risky.join(', ')}`] : [] }
+}
+
+const SKILL_ADVICE = 'No frontmatter: add name and description so Claude Code can list and trigger this skill'
+const COMMAND_ADVICE = 'No frontmatter: without a description Claude Code does not list this command'
+
+/** Checks an existing skills/<name>/SKILL.md. Missing frontmatter or description is a warning. */
+export function lintSkillFile(folderName: string, content: string): LintReport {
+  const { meta, warnings } = readFrontmatter(content, SKILL_ADVICE)
+  const errors: string[] = []
+
+  if (meta.name !== undefined && meta.name !== folderName) {
+    errors.push(`Skill name "${meta.name}" does not match the folder name "${folderName}"`)
+  }
+  if (hasSecret(content)) errors.push('Possible secret found in the file')
+  if (Object.keys(meta).length > 0 && !meta.description) warnings.push('Missing description: Claude Code will not know when to use this skill')
+
+  const tools = lintFileTools(meta)
+  return {
+    errors: [...errors, ...tools.errors],
+    warnings: [...warnings, ...tools.warnings, ...(meta.description ? descriptionWarnings(meta.description, 'skill') : [])],
+  }
+}
+
+/** Checks an existing commands/<name>.md. Missing frontmatter or description is a warning. */
+export function lintCommandFile(_fileName: string, content: string): LintReport {
+  const { meta, warnings } = readFrontmatter(content, COMMAND_ADVICE)
+  const errors: string[] = []
+
+  if (hasSecret(content)) errors.push('Possible secret found in the file')
+  if (meta.model && !MODELS.includes(meta.model) && !meta.model.startsWith('claude-')) errors.push(`Unknown model: ${meta.model}`)
+  if (Object.keys(meta).length > 0 && !meta.description) warnings.push('Missing description: Claude Code does not list this command')
+
+  const tools = lintFileTools(meta)
+  return { errors: [...errors, ...tools.errors], warnings: [...warnings, ...tools.warnings] }
 }

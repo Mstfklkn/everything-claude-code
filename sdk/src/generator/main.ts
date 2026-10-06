@@ -16,5 +16,10 @@ runGeneratorCli(
     stdout: (text) => void process.stdout.write(text),
     stderr: (text) => void process.stderr.write(text),
   },
-  { agentsDir: path.join(REPO_ROOT, 'agents'), ai },
+  {
+    agentsDir: path.join(REPO_ROOT, 'agents'),
+    skillsDir: path.join(REPO_ROOT, 'skills'),
+    commandsDir: path.join(REPO_ROOT, 'commands'),
+    ai,
+  },
 ).then((code) => process.exit(code))

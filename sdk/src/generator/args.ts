@@ -1,10 +1,17 @@
 export type GeneratorCommand = 'help' | 'new' | 'validate' | 'list' | 'show'
 
+export type Kind = 'agent' | 'skill' | 'command'
+const KIND_NAMES: readonly string[] = ['agent', 'skill', 'command']
+
 export interface GeneratorOptions {
+  readonly kind: Kind
   readonly name?: string
   readonly description?: string
   readonly role?: string
+  readonly purpose?: string
+  readonly argumentHint?: string
   readonly responsibilities: readonly string[]
+  readonly whenToUse: readonly string[]
   readonly process: readonly string[]
   readonly rules: readonly string[]
   readonly output?: string
@@ -17,6 +24,7 @@ export interface GeneratorOptions {
   readonly write: boolean
   readonly force: boolean
   readonly allowRisky: boolean
+  readonly disableModelInvocation: boolean
 }
 
 export interface ParsedGeneratorArgs {
@@ -27,47 +35,59 @@ export interface ParsedGeneratorArgs {
 }
 
 export const USAGE = `Usage:
-  npm run sdk:agent -- new [options]      Design a new agent (preview only unless --write)
-  npm run sdk:agent -- validate [name]    Check one agent, or all agents when no name is given
-  npm run sdk:agent -- list               List agents
-  npm run sdk:agent -- show <name>        Print an agent file
+  npm run sdk:agent -- new [options]      Design something new (preview only unless --write)
+  npm run sdk:agent -- validate [name]    Check one item, or all of them when no name is given
+  npm run sdk:agent -- list               List items
+  npm run sdk:agent -- show <name>        Print a file
+
+Add --kind agent|skill|command to any command (default: agent).
 
 new options:
   --name <kebab-case>        Agent name (also the file name)
   --description <text>       What it does and when to use it ("Use PROACTIVELY when ...")
-  --role <text>              Completes "You are ...", e.g. "a senior API reviewer"
+  --role <text>              Agents: completes "You are ...", e.g. "a senior API reviewer"
+  --purpose <text>           Skills and commands: what it achieves
+  --when <text>              Skills: a situation that should activate it, repeatable
+  --argument-hint <text>     Commands: hint for the argument, e.g. "[issue-number]"
   --responsibility <text>    Repeatable
   --step <text>              Process step, repeatable and ordered
   --rule <text>              Guardrail, repeatable
   --output <text>            Output format description
-  --tools <preset|list>      read-only (default) | edit | full, or e.g. Read,Grep
-  --model <name>             sonnet (default) | opus | haiku | inherit
+  --tools <preset|list>      Agents: read-only (default) | edit | full, or e.g. Read,Grep
+                             Skills and commands: tools pre-approved while it runs (default: none)
+  --model <name>             Agents default to sonnet; commands: sonnet | opus | haiku | inherit
   --color <name>             red blue green yellow purple orange pink cyan
   --from <file.json>         Read the spec from a JSON file
   --ai "<request>"           Let a model draft the text (tools are still yours to choose)
   --dir <path>               Target directory (default: the repo's agents/)
   --write                    Save the file (otherwise only a preview is shown)
   --force                    Replace an existing agent
+  --disable-model-invocation Skills: only run when the user asks by name
   --allow-risky-tools        Allow Write, Edit, Bash and network tools`
 
 const VALUE_FLAGS: Readonly<Record<string, keyof GeneratorOptions>> = {
   '--name': 'name',
   '--description': 'description',
   '--role': 'role',
+  '--purpose': 'purpose',
+  '--argument-hint': 'argumentHint',
   '--output': 'output',
   '--tools': 'tools',
   '--model': 'model',
   '--color': 'color',
   '--from': 'from',
   '--ai': 'ai',
+  '--kind': 'kind',
   '--dir': 'dir',
 }
-const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'process' | 'rules'>> = {
+const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'process' | 'rules'>> = {
+  '--when': 'whenToUse',
   '--responsibility': 'responsibilities',
   '--step': 'process',
   '--rule': 'rules',
 }
-const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky'>> = {
+const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 'disableModelInvocation'>> = {
+  '--disable-model-invocation': 'disableModelInvocation',
   '--write': 'write',
   '--force': 'force',
   '--allow-risky-tools': 'allowRisky',
@@ -86,7 +106,10 @@ function splitEquals(arg: string): [string, string | undefined] {
 
 /** Parses generator CLI arguments. Throws an Error with a usage-friendly message. */
 export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs {
-  const options: Mutable = { responsibilities: [], process: [], rules: [], write: false, force: false, allowRisky: false }
+  const options: Mutable = {
+    kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [],
+    write: false, force: false, allowRisky: false, disableModelInvocation: false,
+  }
   const positionals: string[] = []
   let help = false
 
@@ -107,10 +130,12 @@ export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs
     else positionals.push(argv[i])
   }
 
+  if (!KIND_NAMES.includes(options.kind)) throw new Error(`Unknown kind: ${options.kind} (use agent, skill or command)`)
+
   const [command, ...rest] = positionals
   if (help || command === undefined) return { command: 'help', options, positionals: [] }
   if (!COMMANDS.includes(command)) throw new Error(`Unknown command: ${command}`)
-  if (command === 'show' && rest.length === 0) throw new Error('show needs an agent name')
+  if (command === 'show' && rest.length === 0) throw new Error('show needs a name')
 
   return { command: command as GeneratorCommand, options, positionals: rest }
 }

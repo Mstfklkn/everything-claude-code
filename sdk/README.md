@@ -101,24 +101,31 @@ Final plan text
 
 What this cannot prove is how a real model behaves (for example that it never attempts a blocked tool). That needs a live run, which spends money, so it is a manual check: start the server, run the client, and watch `tool call denied` entries in the server log.
 
-## Agent generator
+## Generator for agents, skills and slash commands
 
-Designs new subagents (`agents/<name>.md`) with validation and safe defaults. Works from Claude Code as `/everything-claude-code:new-agent` (an interview, a preview, then a save after you confirm) or directly from the terminal:
+Designs new Claude Code building blocks with validation and safe defaults. From Claude Code use `/everything-claude-code:new-agent`, `:new-skill` or `:new-command` (an interview, a preview, then a save after you confirm), or work directly from the terminal. Add `--kind agent|skill|command` (default `agent`) to any generator command.
 
 ```bash
+# an agent (agents/<name>.md)
 npm run sdk:agent -- new --name sql-reviewer \
   --description "Reviews SQL migrations. Use PROACTIVELY when a migration file changes." \
-  --role "a senior database migration reviewer" \
-  --step "Read the changed migration" --rule "Never run SQL"      # preview only
-npm run sdk:agent -- new ... --write                                # save it
-npm run sdk:agent -- new --ai "an agent that reviews SQL migrations" # a model drafts the text
-npm run sdk:agent -- validate                                       # check every agent
-npm run sdk:agent -- list | show <name>
+  --role "a senior database migration reviewer" --step "Read the changed migration" --rule "Never run SQL"
+# a skill (skills/<name>/SKILL.md)
+npm run sdk:agent -- new --kind skill --name sql-review --purpose "Guides migration reviews." \
+  --description "Use this skill when reviewing SQL migrations." --when "A migration changes" --step "Read it"
+# a slash command (commands/<name>.md)
+npm run sdk:agent -- new --kind command --name ship-notes --purpose "Draft release notes." \
+  --description "Draft release notes from recent commits." --argument-hint "[version]" --step "List commits"
+
+npm run sdk:agent -- new ... --write                    # save (the default is a preview)
+npm run sdk:agent -- new --kind skill --ai "a skill for safe database migrations"   # a model drafts the text
+npm run sdk:agent -- validate [--kind skill]            # check what already exists
+npm run sdk:agent -- list | show <name> [--kind ...]
 ```
 
-- **Preview by default.** Nothing is written without `--write`; an existing agent is never replaced without `--force`.
-- **Read-only by default.** `Write`, `Edit`, `Bash`, `NotebookEdit` and the web tools need `--allow-risky-tools` and always produce a warning. Presets: `read-only` (Read, Grep, Glob), `edit`, `full`.
-- **Validation.** Kebab-case names, single-line frontmatter values (no injection), known tools and models, secret scan, name collisions, and advice on weak descriptions. Files are written atomically and never through a symlink.
-- **`--ai` mode** asks a model (no tools, small spend cap, your Claude Code login) for the text only. The model cannot choose tools or the model name; its output goes through the same validation before anything is saved.
-- `validate` also checks the agents that already exist; Write/Edit/Bash agents are reported as warnings, not errors.
-- The output is the same format the SDK loader reads, so a generated agent works in Claude Code and in `sdk/` alike. A new agent appears in other Claude Code sessions after the plugin is updated.
+- **Preview by default.** Nothing is written without `--write`; an existing item is never replaced without `--force`. Names are unique per kind.
+- **Least privilege.** Agents get read-only tools by default. For skills and commands, `allowed-tools` pre-approves tools (they then run without a permission prompt), so it is empty by default. Write, Edit, Bash, NotebookEdit and the web tools need `--allow-risky-tools` and always produce a warning.
+- **Validation.** Kebab-case names, single-line frontmatter values (no injection), known tools and models, secret scan, name collisions, and advice on weak descriptions or missing steps. Agents whose text relies on shell commands (for example `git diff`) without having Bash are flagged. Files are written atomically and never through a symlink.
+- **`--ai` mode** asks a model (no tools, small spend cap, your Claude Code login) for the text only. For agents the prompt lists the tools the agent will have so the steps stay feasible. The model cannot choose tools, permissions or the model name; its output goes through the same validation before anything is saved.
+- **`validate` on existing files.** Unknown tools, unknown models, secrets and name mismatches are errors. A skill or command without frontmatter or description is only a warning: it works, but Claude Code cannot list it without a description (most of this repo's commands are in that state). Pre-approved risky tools are warnings too.
+- A generated item appears in other Claude Code sessions after the plugin is updated; the installed copy is a cached snapshot.

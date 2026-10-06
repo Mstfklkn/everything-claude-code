@@ -59,4 +59,4 @@ npm run sdk:agent -- new --ai "<request>"   # let a model draft the text (uses y
 
 - The generator lives in `sdk/` and needs `npm install` in this repository. Run the commands from this repository's root.
 - A new agent appears in other Claude Code sessions only after the plugin is updated; the installed copy is a cached snapshot.
-- Skills and slash commands are not generated yet; this command creates agents only.
+- Skills and slash commands have their own commands: `/everything-claude-code:new-skill` and `/everything-claude-code:new-command`.
