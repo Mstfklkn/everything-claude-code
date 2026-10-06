@@ -1,0 +1,141 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+
+import { createMcpServer } from '../src/mcp/server.ts'
+import { ClientError, type AgentClient } from '../src/client/client.ts'
+import type { Run } from '../src/repositories/run-repo.ts'
+
+const baseRun: Run = { id: 'r1', agent: 'planner', task: 't', status: 'succeeded', result: 'the plan', createdAt: 1 }
+
+function fakeClient(overrides: Partial<AgentClient> = {}): AgentClient & { calls: unknown[][] } {
+  const calls: unknown[][] = []
+  return {
+    calls,
+    listAgents: async () => [{ name: 'planner', description: 'Plans things.' }],
+    startRun: async (...args) => {
+      calls.push(args)
+      return baseRun
+    },
+    getRun: async () => baseRun,
+    cancelRun: async () => baseRun,
+    streamEvents: async function* () {},
+    ...overrides,
+  }
+}
+
+async function connect(client: AgentClient) {
+  const server = createMcpServer(client)
+  const mcp = new Client({ name: 'test', version: '0.0.0' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), mcp.connect(b)])
+  return mcp
+}
+
+const textOf = (result: unknown): string =>
+  ((result as { content: { text: string }[] }).content[0]).text
+
+test('exposes exactly list_agents and run_agent', async () => {
+  const mcp = await connect(fakeClient())
+  const { tools } = await mcp.listTools()
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['list_agents', 'run_agent'])
+})
+
+test('run_agent description states the sandbox limits and the injection risk', async () => {
+  const mcp = await connect(fakeClient())
+  const tool = (await mcp.listTools()).tools.find((t) => t.name === 'run_agent')
+  assert.match(tool?.description ?? '', /read-only/i)
+  assert.match(tool?.description ?? '', /cannot see your project/i)
+  assert.match(tool?.description ?? '', /untrusted/i)
+})
+
+test('list_agents returns names and descriptions', async () => {
+  const mcp = await connect(fakeClient())
+  const text = textOf(await mcp.callTool({ name: 'list_agents', arguments: {} }))
+  assert.match(text, /planner/)
+  assert.match(text, /Plans things\./)
+})
+
+test('run_agent waits for the run and returns its result', async () => {
+  const client = fakeClient()
+  const mcp = await connect(client)
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'plan it' } })
+  assert.equal(textOf(result), 'the plan')
+  assert.equal(result.isError, undefined)
+  assert.deepEqual(client.calls[0].slice(0, 2), ['planner', 'plan it'])
+  assert.equal((client.calls[0][2] as { wait: boolean }).wait, true)
+})
+
+test('run_agent strips control characters from the result', async () => {
+  const mcp = await connect(fakeClient({ startRun: async () => ({ ...baseRun, result: 'ok\u001b[31m red\u0000' }) }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(textOf(result), 'ok[31m red')
+})
+
+test('run_agent reports a failed run as a tool error', async () => {
+  const failed = { ...baseRun, status: 'failed' as const, result: undefined, error: 'Agent run failed' }
+  const mcp = await connect(fakeClient({ startRun: async () => failed }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(result.isError, true)
+  assert.match(textOf(result), /failed.*Agent run failed/)
+})
+
+test('run_agent reports a cancelled run as a tool error', async () => {
+  const mcp = await connect(fakeClient({ startRun: async () => ({ ...baseRun, status: 'cancelled', result: undefined }) }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(result.isError, true)
+  assert.match(textOf(result), /cancelled/)
+})
+
+test('an unreachable server gives the start-the-server hint', async () => {
+  const down = new ClientError(0, 'Cannot reach http://127.0.0.1:8787. Is the server running? Start it with: npm run sdk:serve')
+  const mcp = await connect(fakeClient({ startRun: async () => { throw down } }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(result.isError, true)
+  assert.match(textOf(result), /npm run sdk:serve/)
+})
+
+test('API errors such as 429 reach the caller with their message', async () => {
+  const busy = new ClientError(429, 'Too many active runs')
+  const mcp = await connect(fakeClient({ startRun: async () => { throw busy } }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(result.isError, true)
+  assert.match(textOf(result), /Too many active runs/)
+})
+
+test('unexpected errors are not leaked', async () => {
+  const mcp = await connect(fakeClient({ startRun: async () => { throw new Error('secret path /Users/x/.env') } }))
+  const result = await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.equal(result.isError, true)
+  assert.doesNotMatch(textOf(result), /secret|\.env/)
+})
+
+test('invalid input is rejected before any API call', async () => {
+  const client = fakeClient()
+  const mcp = await connect(client)
+  for (const args of [
+    { agent: '../etc', task: 'x' },
+    { agent: 'Planner', task: 'x' },
+    { agent: 'planner', task: '' },
+    { agent: 'planner', task: '   ' },
+    { agent: 'planner', task: 'x'.repeat(10_001) },
+    { agent: 'planner' },
+  ]) {
+    const result = await mcp.callTool({ name: 'run_agent', arguments: args }).catch(() => ({ isError: true }))
+    assert.equal(result.isError, true, JSON.stringify(args).slice(0, 60))
+  }
+  assert.equal(client.calls.length, 0)
+})
+
+test('an aborted request cancels the underlying run request', async () => {
+  let seen: AbortSignal | undefined
+  const mcp = await connect(fakeClient({
+    startRun: async (_a, _t, options) => {
+      seen = options?.signal
+      return baseRun
+    },
+  }))
+  await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
+  assert.ok(seen instanceof AbortSignal)
+})

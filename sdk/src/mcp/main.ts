@@ -1,0 +1,21 @@
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { createClient, isLoopbackUrl } from '../client/client.ts'
+import { createMcpServer } from './server.ts'
+
+const DEFAULT_URL = 'http://127.0.0.1:8787'
+
+// stdout carries the MCP protocol, so every message here goes to stderr.
+function fail(message: string): never {
+  process.stderr.write(`${message}\n`)
+  process.exit(2)
+}
+
+const token = process.env.AGENT_API_TOKEN
+if (!token) fail('AGENT_API_TOKEN is not set. Add it to .env in the repository (see .env.example).')
+
+const baseUrl = process.env.AGENT_API_URL ?? DEFAULT_URL
+if (!isLoopbackUrl(baseUrl)) fail(`Refusing to send the token to a non-local server: ${baseUrl}`)
+
+createMcpServer(createClient({ baseUrl, token }))
+  .connect(new StdioServerTransport())
+  .catch(() => fail('Could not start the MCP bridge.'))

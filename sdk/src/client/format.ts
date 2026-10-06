@@ -5,7 +5,7 @@ export interface ClientEvent {
 }
 
 /** Removes control characters (including ESC) so model output cannot drive the terminal. */
-const clean = (value: unknown): string =>
+export const clean = (value: unknown): string =>
   String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
 
 /** One human-readable block for a run event, without a trailing newline. */
