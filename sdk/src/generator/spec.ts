@@ -1,3 +1,13 @@
+import {
+  LIMITS,
+  checkedName,
+  list,
+  oneOf,
+  singleLine,
+  type Raw,
+  type Result,
+} from './fields.ts'
+
 export const KNOWN_TOOLS: readonly string[] = [
   'Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash', 'NotebookEdit', 'WebFetch', 'WebSearch',
 ]
@@ -29,44 +39,7 @@ export interface AgentSpec {
   readonly color?: string
 }
 
-export type Result<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly errors: readonly string[] }
-
-const NAME_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
-const CONTROL = /[\u0000-\u001f\u007f]/
-const TEXT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/ // newlines and tabs allowed
-
-const LIMITS = { name: 50, description: 600, role: 200, item: 400, items: 15, outputFormat: 1000 } as const
-
-type Raw = Readonly<Record<string, unknown>>
-
-/** A required or optional string on one line (it ends up in the frontmatter or a sentence). */
-function singleLine(raw: Raw, key: string, max: number, errors: string[]): string {
-  const value = raw[key]
-  if (typeof value !== 'string' || value.trim() === '') {
-    errors.push(`${key} is required and must be a non-empty string`)
-    return ''
-  }
-  const trimmed = value.trim()
-  if (CONTROL.test(trimmed)) errors.push(`${key} must be a single line without control characters`)
-  if (trimmed.length > max) errors.push(`${key} must be at most ${max} characters`)
-  return trimmed
-}
-
-function list(raw: Raw, key: string, errors: string[]): readonly string[] {
-  const value = raw[key]
-  if (value === undefined) return []
-  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
-    errors.push(`${key} must be a list of strings`)
-    return []
-  }
-  const items = value.map((item: string) => item.trim()).filter(Boolean)
-  if (items.length > LIMITS.items) errors.push(`${key} may have at most ${LIMITS.items} items`)
-  if (items.some((item) => item.length > LIMITS.item)) errors.push(`${key} items must be at most ${LIMITS.item} characters`)
-  if (items.some((item) => TEXT_CONTROL.test(item))) errors.push(`${key} items contain control characters`)
-  return items
-}
+export type { Result } from './fields.ts'
 
 function resolveTools(raw: Raw, errors: string[]): readonly string[] {
   const { tools, toolPreset } = raw
@@ -91,16 +64,6 @@ function resolveTools(raw: Raw, errors: string[]): readonly string[] {
   return [...TOOL_PRESETS[preset as ToolPreset]]
 }
 
-function oneOf(raw: Raw, key: string, allowed: readonly string[], fallback: string | undefined, errors: string[]) {
-  const value = raw[key] ?? fallback
-  if (value === undefined) return undefined
-  if (typeof value !== 'string' || !allowed.includes(value)) {
-    errors.push(`${key} must be one of: ${allowed.join(', ')}`)
-    return fallback
-  }
-  return value
-}
-
 function outputFormat(raw: Raw, errors: string[]): string | undefined {
   const value = raw.outputFormat
   if (value === undefined) return undefined
@@ -110,7 +73,7 @@ function outputFormat(raw: Raw, errors: string[]): string | undefined {
   }
   const trimmed = value.trim()
   if (trimmed.length > LIMITS.outputFormat) errors.push(`outputFormat must be at most ${LIMITS.outputFormat} characters`)
-  if (TEXT_CONTROL.test(trimmed)) errors.push('outputFormat contains control characters')
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(trimmed)) errors.push('outputFormat contains control characters')
   return trimmed || undefined
 }
 
@@ -126,13 +89,8 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
   const raw = input as Raw
   const errors: string[] = []
 
-  const name = singleLine(raw, 'name', LIMITS.name, errors)
-  if (name !== '' && !NAME_PATTERN.test(name)) {
-    errors.push(`name must be lowercase kebab-case (letters, digits, single hyphens), got ${JSON.stringify(name)}`)
-  }
-
   const spec = {
-    name,
+    name: checkedName(raw, errors),
     description: singleLine(raw, 'description', LIMITS.description, errors),
     role: singleLine(raw, 'role', LIMITS.role, errors),
     responsibilities: list(raw, 'responsibilities', errors),

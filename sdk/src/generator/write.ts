@@ -20,25 +20,35 @@ function existingKind(target: string): 'none' | 'symlink' | 'file' {
   }
 }
 
-/**
- * Writes `<dir>/<name>.md` and returns its path. Refuses unsafe names, symlinked
- * targets and (without `force`) existing files; replacement is atomic.
- */
-export function writeAgentFile({ dir, name, content, force }: WriteOptions): string {
-  if (!SAFE_NAME.test(name)) throw new Error(`Invalid agent name: ${JSON.stringify(name)}`)
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Agents directory not found: ${dir}`)
+interface FileTarget {
+  readonly dir: string
+  readonly fileName: string
+  readonly name: string
+  readonly content: string
+  readonly force: boolean
+}
 
-  const target = path.join(dir, `${name}.md`)
+function assertDirectory(dir: string): void {
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Directory not found: ${dir}`)
+}
+
+function assertSafeName(name: string): void {
+  if (!SAFE_NAME.test(name)) throw new Error(`Invalid name: ${JSON.stringify(name)}`)
+}
+
+/** Writes one file into an existing directory with the safety rules shared by every kind. */
+function writeFileSafely({ dir, fileName, name, content, force }: FileTarget): string {
+  const target = path.join(dir, fileName)
   const kind = existingKind(target)
   if (kind === 'symlink') throw new Error(`Refusing to write through a symlink: ${target}`)
-  if (kind === 'file' && !force) throw new Error(`An agent named "${name}" already exists: ${target}`)
+  if (kind === 'file' && !force) throw new Error(`"${name}" already exists: ${target}`)
 
   if (kind === 'none') {
     fs.writeFileSync(target, content, { flag: 'wx' })
     return target
   }
 
-  const temp = path.join(dir, `.${name}.md.${process.pid}.tmp`)
+  const temp = path.join(dir, `.${fileName}.${process.pid}.tmp`)
   try {
     fs.writeFileSync(temp, content, { flag: 'wx' })
     fs.renameSync(temp, target)
@@ -46,4 +56,28 @@ export function writeAgentFile({ dir, name, content, force }: WriteOptions): str
     fs.rmSync(temp, { force: true })
   }
   return target
+}
+
+/**
+ * Writes `<dir>/<name>.md` (agents and commands) and returns its path. Refuses
+ * unsafe names, symlinked targets and (without `force`) existing files;
+ * replacement is atomic.
+ */
+export function writeAgentFile({ dir, name, content, force }: WriteOptions): string {
+  assertSafeName(name)
+  assertDirectory(dir)
+  return writeFileSafely({ dir, fileName: `${name}.md`, name, content, force })
+}
+
+/** Writes `<dir>/<name>/SKILL.md`, creating the skill folder. Same safety rules as `writeAgentFile`. */
+export function writeSkillFile({ dir, name, content, force }: WriteOptions): string {
+  assertSafeName(name)
+  assertDirectory(dir)
+
+  const skillDir = path.join(dir, name)
+  const kind = existingKind(skillDir)
+  if (kind === 'symlink') throw new Error(`Refusing to write through a symlink: ${skillDir}`)
+  if (kind === 'none') fs.mkdirSync(skillDir)
+
+  return writeFileSafely({ dir: skillDir, fileName: 'SKILL.md', name, content, force })
 }

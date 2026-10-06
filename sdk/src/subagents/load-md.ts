@@ -32,6 +32,13 @@ function splitList(value: string | undefined): string[] | undefined {
   return items.length > 0 ? items : undefined
 }
 
+/** Splits a markdown file into its frontmatter key/value pairs and body. Throws without frontmatter. */
+export function splitFrontmatter(content: string): { meta: Record<string, string>; body: string } {
+  const match = content.match(FRONTMATTER)
+  if (!match) throw new Error('File is missing YAML frontmatter')
+  return { meta: parseFrontmatter(match[1]), body: match[2].trim() }
+}
+
 /** Converts a Claude Code agent markdown file into an SDK AgentDefinition. */
 export function parseAgentMarkdown(content: string): ParsedAgent {
   const match = content.match(FRONTMATTER)
