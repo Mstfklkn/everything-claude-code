@@ -13,7 +13,7 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management console | `npm run sdk:manage`, `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates |
+| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates |
 | Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
@@ -85,6 +85,7 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | Client or curl: 401 `Unauthorized` | Token differs between server and client | Make both read the same `.env`; restart the server after editing it |
 | 403 `Forbidden host` | Request sent with a non-local `Host` header | Call `127.0.0.1` or `localhost` directly, not through a proxy or alias |
 | 429 `Too many active runs` | Two runs are already active | `GET /runs`, then cancel one with `DELETE /runs/<id>` |
+| `./start-panel.sh` says "Port 8788 kullanımda" | A panel (often an old one, which keeps serving its old page files) or another program holds the port | Stop the process it names (Ctrl+C in its terminal, or `kill <PID>`) and run it again, or pick another port with `--port` |
 | `server error` and exit 1 on start | Port in use | `lsof -nP -iTCP:8787 -sTCP:LISTEN`, stop that process or set `AGENT_API_PORT` |
 | Client: `Refusing to send the token to a non-local server` | `AGENT_API_URL` points off this machine | Use a local URL; the token must not leave the machine |
 | Run fails with `Agent run failed` | Agent or login problem; details are only in the server log | `grep 'agent run failed' ~/agent-api.log`; check you are signed in to Claude Code |

@@ -63,6 +63,8 @@ Conventions followed in `sdk/` (match them when you add code):
 
 Arguments go after `--`, for example `npm run sdk:client -- planner "add caching"`.
 
+`./start-panel.sh` in the repo root is not an npm script: it prepares and starts `npm run sdk:manage` and opens the browser (`--shell`, `--install`, `--no-open`, `--port N`, `--help`). It must stay compatible with bash 3.2 (the macOS default); its tests are `sdk/tests/start-script.test.ts`.
+
 ## Environment
 
 Defined in `.env.example`; `.env` is loaded automatically by the `sdk:*` scripts (`--env-file-if-exists`).
@@ -88,7 +90,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management console (server, settings, services, jobs, and jsdom tests that load the whole page and click through it, including the terminal commands), agent registry, and the real shell (needs macOS; those tests are skipped elsewhere) |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management console (server, settings, services, jobs, and jsdom tests that load the whole page and click through it, including the terminal commands), agent registry, the `start-panel.sh` launcher, and the real shell (needs macOS; those tests are skipped elsewhere) |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.

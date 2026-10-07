@@ -722,6 +722,16 @@ npm run sdk:manage -- --allow-shell      # + sandbox'lı gerçek kabuk (macOS)
 npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından paket güncelleme
 ```
 
+**Tek komutla aç.** Adresi elle kopyalamak istemezseniz kökteki [`start-panel.sh`](start-panel.sh) bu README'deki adımları sizin yerinize yapar: Node sürümünü denetler (22.9 ve üstü), `node_modules` yoksa `npm ci` çalıştırır, `.env` yoksa `.env.example`'dan rastgele bir `AGENT_API_TOKEN` ile oluşturur (izin 600; yalnızca git `.env`'i yok sayıyorsa, var olan `.env`'e asla dokunmaz), paneli başlatır ve anahtarlı adresi tarayıcıda açar. `Ctrl+C` paneli ve başlattığı her şeyi durdurur.
+
+```bash
+./start-panel.sh                       # yalnız konsol (kabuk ve paket güncelleme kapalı)
+./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
+./start-panel.sh --no-open --port 8790 # tarayıcıyı açma, başka bir portta çalış
+```
+
+Bilmeniz gerekenler: 8788 doluysa (çoğu zaman eski bir panel) betik PID'yi yazıp durur, hiçbir süreci kendisi öldürmez; eski panel arayüz dosyalarını başlangıçta bir kez okuduğu için güncellemeleri görmez, önce onu durdurun. Adres, `open` komutuna argüman olarak verildiği için kısa bir an `ps` çıktısında görünür; tek kullanıcılı bir Mac'te sorun değildir, ortak bir makinede `--no-open` ile adresi elle açın. Betik macOS ve Linux içindir (Windows'ta `npm run sdk:manage`).
+
 Terminalde yazılan adres en fazla üç anahtar taşır: `#token=...&admin=...&shell=...`. Adresin tamamını tarayıcıda açın; sayfa anahtarları oturum belleğine alır ve adres çubuğundan siler. Paneli durdurunca hepsi geçersiz olur. `token` kaynakları düzenlemeye ve çalıştırmaya, **`admin`** ayarlara, süreç denetimine, MCP kaydına ve paket güncellemeye, `shell` kabuğa izin verir.
 
 - **Genel Bakış:** kaynak sayıları, ajan API durumu, git ve eklenti durumu, son çalışmalar, hızlı eylemler ve uyarılar (token yok, `.env` git tarafından yok sayılmıyor, eklenti kopyası eski, API çalışmıyor).

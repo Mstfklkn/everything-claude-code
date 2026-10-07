@@ -272,6 +272,8 @@ npm run sdk:manage -- --allow-shell       # also a real, sandboxed shell (macOS,
 npm run sdk:manage -- --allow-install     # also package updates from the Dependencies page
 ```
 
+To skip copying the address, `./start-panel.sh` (repo root; macOS and Linux) does what the README describes and opens the address for you: it checks for Node 22.9 or newer, runs `npm ci` only when `node_modules` is missing, creates `.env` from `.env.example` with a random `AGENT_API_TOKEN` only when there is none (mode 600, and only where git ignores it; an existing `.env` is never changed and no secret is printed), starts the panel and opens the address it prints. `--shell` and `--install` map to `--allow-shell` and `--allow-install` and are off by default; `--no-open` leaves the browser alone; `--port N` sets `MANAGE_PORT`. If the port is taken it names the process (usually an old panel, which keeps serving its old page files until it is restarted) and stops without killing anything. Ctrl+C stops the panel and everything it started. The address (with its keys) is held in a mode 600 temporary file while the panel runs, and is passed to `open` as an argument, so it is briefly visible in `ps` on a shared machine; use `--no-open` there. Tests: `sdk/tests/start-script.test.ts` (fake `npm`, `node` and `open` under the system bash 3.2, plus one run of the real panel).
+
 It prints one address that carries up to three keys in the fragment (`#token=...&admin=...&shell=...`). Open that exact address. The page stores the keys in session storage and removes them from the address bar. Stopping the panel invalidates all of them.
 
 | Key | What it allows |
