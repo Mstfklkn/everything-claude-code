@@ -30,7 +30,10 @@ export interface GeneratorOptions {
   readonly lang?: 'en' | 'tr'
   readonly draftModel?: string
   readonly dir?: string
+  readonly like?: string
   readonly write: boolean
+  readonly json: boolean
+  readonly strict: boolean
   readonly force: boolean
   readonly allowRisky: boolean
   readonly disableModelInvocation: boolean
@@ -47,7 +50,7 @@ export const USAGE = `Usage:
   npm run sdk:agent -- new [options]      Design something new (preview only unless --write)
   npm run sdk:agent -- edit <name> [options]   Change frontmatter fields only (preview unless --write)
   npm run sdk:agent -- improve <name> --ai "<request>"   Let a model rewrite the body (preview unless --write)
-  npm run sdk:agent -- validate [name]    Check one item, or all of them when no name is given
+  npm run sdk:agent -- validate [name|--all]   Check one item, or all of them (--strict also fails on warnings)
   npm run sdk:agent -- list               List items
   npm run sdk:agent -- show <name>        Print a file
 
@@ -74,12 +77,15 @@ new options:
   --model <name>             Agents default to sonnet; commands: sonnet | opus | haiku | inherit
   --color <name>             red blue green yellow purple orange pink cyan
   --from <file.json>         Read the spec from a JSON file
+  --like <name>              Copy an existing item under --name (body kept); other flags override its fields
   --ai "<request>"           Let a model draft the text (tools are still yours to choose)
   --lang en|tr               With --ai: language of the drafted text (default: the request's)
   --draft-model <name>       With --ai: model for the draft (default sonnet; alias or claude-* id)
  --dir <path>               Target directory (default: the repo's agents/)
   --write                    Save the file (otherwise only a preview is shown)
-  --force                    Replace an existing agent
+  --json                     Machine-readable output for every command
+  --strict                   validate: warnings also fail
+  --force                    Replace an existing item (the preview shows a diff)
   --disable-model-invocation Skills: only run when the user asks by name
   --allow-risky-tools        Allow Write, Edit, Bash and network tools`
 
@@ -94,6 +100,7 @@ const VALUE_FLAGS: Readonly<Record<string, keyof GeneratorOptions>> = {
   '--model': 'model',
   '--color': 'color',
   '--from': 'from',
+  '--like': 'like',
   '--ai': 'ai',
   '--max-turns': 'maxTurns',
   '--effort': 'effort',
@@ -111,9 +118,11 @@ const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'pr
   '--skill': 'skills',
   '--unset': 'unset',
 }
-const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 'disableModelInvocation'>> = {
+const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 'disableModelInvocation' | 'json' | 'strict'>> = {
   '--disable-model-invocation': 'disableModelInvocation',
   '--write': 'write',
+  '--json': 'json',
+  '--strict': 'strict',
   '--force': 'force',
   '--allow-risky-tools': 'allowRisky',
 }
@@ -133,7 +142,7 @@ function splitEquals(arg: string): [string, string | undefined] {
 export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs {
   const options: Mutable = {
     kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [], skills: [], unset: [],
-    write: false, force: false, allowRisky: false, disableModelInvocation: false,
+    write: false, json: false, strict: false, force: false, allowRisky: false, disableModelInvocation: false,
   }
   const positionals: string[] = []
   let help = false

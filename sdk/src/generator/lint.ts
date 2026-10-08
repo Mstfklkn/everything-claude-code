@@ -73,13 +73,14 @@ export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
     warnings.push(`This agent can change files, run commands or use the network: ${risky.join(', ')}`)
   }
   if (options.existingNames.includes(spec.name)) errors.push(`An agent named "${spec.name}" already exists`)
-  if (hasSecret(renderAgent(spec))) errors.push('Possible secret found in the agent text; remove it')
+  const text = renderAgent(spec)
+  if (hasSecret(text)) errors.push('Possible secret found in the agent text; remove it')
 
   warnings.push(...descriptionWarnings(spec.description))
   warnings.push(...overlapWarnings(spec.name, spec.description, options))
-  warnings.push(...shellMismatch(renderAgent(spec).replace(/^---[\s\S]*?---\n/, ''), spec.tools))
+  warnings.push(...shellMismatch(text.replace(/^---[\s\S]*?---\n/, ''), spec.tools))
   if (spec.process.length === 0) warnings.push('No process steps defined; the agent has little guidance')
-  if (renderAgent(spec).length > MAX_PROMPT_CHARS) warnings.push(`Prompt is long (over ${MAX_PROMPT_CHARS} characters)`)
+  if (text.length > MAX_PROMPT_CHARS) warnings.push(`Prompt is long (over ${MAX_PROMPT_CHARS} characters)`)
 
   return { errors, warnings }
 }

@@ -6,25 +6,15 @@ import { lineDiff } from './diff.ts'
 import { planEdit } from './edit-plan.ts'
 import { LIMITS, singleLine } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
-import { EXIT_FAILED, EXIT_OK, UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
+import { readItemText } from './existing.ts'
+import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
+import { emit, failed, warningLines, type Outcome } from './outcome.ts'
 import type { Kind } from './kinds.ts'
 import type { LintReport } from './lint.ts'
 import { splitFrontmatter } from '../subagents/load-md.ts'
 
 const MAX_BODY = 20_000
 const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
-const SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/
-
-/** Reads an existing item, or reports it as missing. Names that could leave the directory count as missing. */
-function readItem(kind: Kind, dir: string, name: string, io: GeneratorIo): string | undefined {
-  const file = kind.filePath(dir, name)
-  if (!SAFE_NAME.test(name) || !fs.existsSync(file)) {
-    io.stderr(`Not found: ${name}\n`)
-    return undefined
-  }
-  return fs.readFileSync(file, 'utf8')
-}
-
 /** Errors the edit introduces. Problems the file already had do not block fixing something else. */
 function newErrors(kind: Kind, name: string, before: string, after: string): LintReport {
   const was = kind.lintFile(name, before)
@@ -33,44 +23,36 @@ function newErrors(kind: Kind, name: string, before: string, after: string): Lin
 }
 
 /** Shows the change, or writes it when asked. The file is re-read first so a concurrent change is never overwritten. */
-function finish(kind: Kind, dir: string, name: string, before: string, after: string, write: boolean, io: GeneratorIo): number {
+function finish(kind: Kind, dir: string, name: string, before: string, after: string, write: boolean): Outcome {
+  const file = kind.filePath(dir, name)
   if (before === after) {
-    io.stdout('No changes: the file already looks like this.\n')
-    return EXIT_OK
+    return { ok: true, errors: [], warnings: [], file, written: false, text: 'No changes: the file already looks like this.\n' }
   }
   const report = newErrors(kind, name, before, after)
-  if (report.errors.length > 0) {
-    report.errors.forEach((e) => io.stderr(`error: ${e}\n`))
-    return EXIT_FAILED
-  }
+  if (report.errors.length > 0) return failed(report.errors)
 
-  const file = kind.filePath(dir, name)
-  const warnings = report.warnings.map((w) => `[warning] ${w}\n`).join('')
-  if (!write) {
-    io.stdout(`[preview] ${file}\n\n${lineDiff(before, after)}\n${warnings}Nothing written. Re-run with --write to save.\n`)
-    return EXIT_OK
-  }
+  const diff = lineDiff(before, after)
+  const base = { ok: true, errors: [], warnings: report.warnings, file, content: after, diff } as const
+  const warnings = warningLines(report.warnings)
+  if (!write) return { ...base, written: false, text: `[preview] ${file}\n\n${diff}\n${warnings}Nothing written. Re-run with --write to save.\n` }
 
   if (fs.readFileSync(file, 'utf8') !== before) throw new Error(`${file} changed while it was being edited; run the command again`)
   kind.write({ dir, name, content: after, force: true })
-  io.stdout(`${warnings}[written] ${file}\n`)
-  return EXIT_OK
+  return { ...base, written: true, text: `${warnings}[written] ${file}\n` }
 }
 
 /** `edit <name>`: changes frontmatter fields and leaves the body and every other key as they are. */
 export function editItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: string, io: GeneratorIo): number {
+  const { options } = parsed
   const name = parsed.positionals[0]
-  const before = readItem(kind, dir, name, io)
-  if (before === undefined) return EXIT_FAILED
+  const before = readItemText(kind, dir, name)
+  if (before === undefined) return emit(failed([`Not found: ${name}`]), options.json, io)
 
-  const plan = planEdit(parsed.options, parsed.options.kind, splitFrontmatter(before).meta)
-  if (!plan.ok) {
-    plan.errors.forEach((e) => io.stderr(`error: ${e}\n`))
-    return EXIT_FAILED
-  }
+  const plan = planEdit(options, options.kind, splitFrontmatter(before).meta)
+  if (!plan.ok) return emit(failed(plan.errors), options.json, io)
   if (Object.keys(plan.value.fields).length === 0) throw new UsageError('edit needs at least one change, for example --description, --model, --tools or --unset')
 
-  return finish(kind, dir, name, before, applyEdit(before, plan.value.fields), parsed.options.write, io)
+  return emit(finish(kind, dir, name, before, applyEdit(before, plan.value.fields), options.write), options.json, io)
 }
 
 interface Improvement {
@@ -106,8 +88,8 @@ export async function improveItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: 
   if (options.ai === undefined) throw new UsageError('improve needs --ai "<request>" describing what to change')
   if (!deps.ai) throw new UsageError('AI mode is not configured in this environment')
 
-  const before = readItem(kind, dir, name, io)
-  if (before === undefined) return EXIT_FAILED
+  const before = readItemText(kind, dir, name)
+  if (before === undefined) return emit(failed([`Not found: ${name}`]), options.json, io)
 
   const reply = await askForJson({
     prompt: buildImprovePrompt(options.kind, before, options.ai, options.lang),
@@ -115,5 +97,5 @@ export async function improveItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: 
     model: options.draftModel,
     check: (candidate) => improvementProblems(candidate, kind, name, before),
   })
-  return finish(kind, dir, name, before, applyImprovement(before, reply as unknown as Improvement), options.write, io)
+  return emit(finish(kind, dir, name, before, applyImprovement(before, reply as unknown as Improvement), options.write), options.json, io)
 }

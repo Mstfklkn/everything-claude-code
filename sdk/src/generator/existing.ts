@@ -15,3 +15,11 @@ export function readExisting(kind: Kind, dir: string): readonly Described[] {
     }
   })
 }
+
+const SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/** The text of an existing item, or undefined when it does not exist. Names that could leave the directory count as missing. */
+export function readItemText(kind: Kind, dir: string, name: string): string | undefined {
+  const file = kind.filePath(dir, name)
+  return SAFE_NAME.test(name) && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined
+}
