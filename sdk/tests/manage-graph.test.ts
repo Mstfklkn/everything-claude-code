@@ -193,3 +193,23 @@ test('only agents get candidates; the other kinds have none', () => {
   assert.deepEqual(nodeOf(graph, 'builtin-explore')?.candidates, [])
   assert.deepEqual(nodeOf(graph, 'web-fetch')?.candidates, [])
 })
+
+// ---- review fixes ------------------------------------------------------------------------
+
+test('a file agent with the name of an unavailable built-in replaces it instead of making a second node', () => {
+  const graph = build([agent('web-fetch'), agent('free')])
+  assert.equal(graph.nodes.filter((n) => n.id === 'web-fetch').length, 1)
+  assert.equal(nodeOf(graph, 'web-fetch')?.kind, 'agent')
+})
+
+test('a candidate is listed once even if a file agent shares a built-in name', () => {
+  const graph = build([agent('free'), agent('builtin-explore')])
+  const candidates = nodeOf(graph, 'free')?.candidates ?? []
+  assert.equal(candidates.filter((c) => c === 'builtin-explore').length, 1)
+  assert.equal(graph.nodes.filter((n) => n.id === 'builtin-explore').length, 1)
+})
+
+test('an agent whose file lists delegates that do not resolve is still an orchestrator, so it is not offered as a subagent', () => {
+  const graph = build([agent('free'), agent('d', { delegates: ['ghost'] })])
+  assert.ok(!(nodeOf(graph, 'free')?.candidates ?? []).includes('d'))
+})

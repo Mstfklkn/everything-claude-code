@@ -54,7 +54,7 @@ export interface GraphNode {
   readonly risky: boolean
   /** Skills given to this agent (agents only). */
   readonly skills: readonly string[]
-  /** What this node calls: agents for an orchestrator or command, skills for an agent. */
+  /** What this node calls: agents, for an orchestrator or a command. An agent's skills are in `skills`. */
   readonly delegates: readonly string[]
   /** Agents and commands that call this one. */
   readonly delegatedBy: readonly string[]
@@ -112,7 +112,9 @@ function subagentChoices(agent: string, delegates: readonly string[], callers: r
 export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonly GraphCommand[] = [], options: GraphOptions = {}): AgentGraph {
   const { builtins = [], skills: catalog = [], showSkills = false } = options
   const agentNames = new Set(agents.map((agent) => agent.name))
-  const callable = new Set(builtins.filter((builtin) => builtin.available).map((builtin) => builtin.name))
+  // A file agent with a built-in's name takes its place, so no id is ever drawn twice.
+  const shown = builtins.filter((builtin) => !agentNames.has(builtin.name))
+  const callable = new Set(shown.filter((builtin) => builtin.available).map((builtin) => builtin.name))
   const skillNames = new Set(catalog.map((skill) => skill.name))
 
   const wanted = agents.flatMap((agent) =>
@@ -133,8 +135,9 @@ export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonl
   const missing = [...wanted.filter((edge) => !delegateEdges.includes(edge)), ...given.filter((edge) => !skillEdges.includes(edge))]
 
   const callersOf = (id: string): string[] => edges.filter((edge) => edge.to === id).map((edge) => edge.from)
-  const leafAgents = agents.filter((agent) => !delegateEdges.some((edge) => edge.from === agent.name)).map((agent) => agent.name)
-  const pool = [...leafAgents, ...callable]
+  // Leaf means no delegates in the file at all, the same test lint and the registry apply.
+  const leafAgents = agents.filter((agent) => (agent.delegates ?? []).length === 0).map((agent) => agent.name)
+  const pool = unique([...leafAgents, ...callable])
 
   const agentNodes = agents.map((agent): GraphNode => {
     const delegates = delegateEdges.filter((edge) => edge.from === agent.name).map((edge) => edge.to)
@@ -153,7 +156,7 @@ export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonl
       ...subagentChoices(agent.name, delegates, delegatedBy.filter((id) => agentNames.has(id)), pool),
     }
   })
-  const builtinNodes = builtins.map((builtin): GraphNode => {
+  const builtinNodes = shown.map((builtin): GraphNode => {
     const delegatedBy = builtin.available ? callersOf(builtin.name) : []
     return {
       id: builtin.name,
@@ -209,10 +212,10 @@ export function graphRoutes(store: ItemStore): readonly Route[] {
       handler: ({ req }) => {
         const params = new URL(req.url ?? '/', 'http://localhost').searchParams
         const items = store.list()
-        const tools = new Map(items.filter((item) => item.kind === 'agent').map((item) => [item.name, item]))
+        const summaries = new Map(items.filter((item) => item.kind === 'agent').map((item) => [item.name, item]))
         // No declared tools means all tools (the same rule as risk.ts), so an empty list is "undeclared".
-        const declared = (name: string): readonly string[] | undefined => (tools.get(name)?.tools?.length ? tools.get(name)?.tools : undefined)
-        const agents = store.existing('agent').map((agent): GraphAgent => ({ ...agent, tools: declared(agent.name), skills: tools.get(agent.name)?.skills }))
+        const declared = (name: string): readonly string[] | undefined => (summaries.get(name)?.tools?.length ? summaries.get(name)?.tools : undefined)
+        const agents = store.existing('agent').map((agent): GraphAgent => ({ ...agent, tools: declared(agent.name), skills: summaries.get(agent.name)?.skills }))
         const skills = items.filter((item) => item.kind === 'skill').map(({ name, description }): GraphSkill => ({ name, description }))
         const commands = params.get('commands') === '1' ? readCommands(store, agents.map((agent) => agent.name)) : []
         return { status: 200, data: buildAgentGraph(agents, commands, { builtins: BUILTINS, skills, showSkills: params.get('skills') === '1' }) }

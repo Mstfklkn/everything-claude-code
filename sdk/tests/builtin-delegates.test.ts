@@ -58,3 +58,21 @@ test('a built-in listed twice counts once', () => {
   write('scout', 'delegates: builtin-plan, builtin-plan\n')
   assert.deepEqual(createDiskRegistry({ agentsDir: dir }).get('scout')?.orchestrates, ['builtin-plan'])
 })
+
+// ---- reserved names ---------------------------------------------------------------------
+
+import { validateSpec } from '../src/generator/spec.ts'
+
+const spec = (name: string) => validateSpec({ name, description: 'Does a careful job. Use when asked.', role: 'a careful helper' })
+
+test('agent names that would shadow a built-in are refused', () => {
+  for (const name of ['builtin-explore', 'builtin-anything', 'general-purpose']) {
+    const result = spec(name)
+    assert.ok(!result.ok, name)
+    if (!result.ok) assert.match(result.errors.join(' '), /reserved/i)
+  }
+})
+
+test('ordinary names, including ones that merely contain a built-in word, are fine', () => {
+  for (const name of ['planner', 'explorer', 'plan-checker', 'general']) assert.ok(spec(name).ok, name)
+})

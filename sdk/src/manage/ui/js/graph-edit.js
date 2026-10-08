@@ -8,10 +8,16 @@
 
   const labelOf = (id) => (id.startsWith('builtin-') ? `${id} (yerleşik)` : id)
 
-  /** Rewrites list fields of an agent file, using the file's current etag. */
-  async function saveFields(name, fields) {
-    const item = await P.api('GET', `/api/items/agent/${name}`)
-    return P.api('PUT', `/api/items/agent/${name}`, { etag: item.etag, fields, confirmRisky: false })
+  /**
+   * Adds or removes ONE name in a list field of an agent file. The list is built from the file as it is now (read with
+   * its etag just before the write), so names the graph could not resolve, or that were added elsewhere since the
+   * page loaded, are kept.
+   */
+  async function changeList(agent, field, { add, remove }) {
+    const item = await P.api('GET', `/api/items/agent/${agent}`)
+    const current = Array.isArray(item.fields[field]) ? item.fields[field] : []
+    const next = remove === undefined ? (current.includes(add) ? current : [...current, add]) : current.filter((name) => name !== remove)
+    return P.api('PUT', `/api/items/agent/${agent}`, { etag: item.etag, fields: { [field]: next }, confirmRisky: false })
   }
 
   const chipRow = (names, prefix, onRemove) =>
@@ -32,31 +38,29 @@
   /** Subagent and skill editors for one agent. `onSaved` redraws the graph. */
   function controls(node, graph, { onSaved }) {
     const status = el('div')
-    const apply = async (fields, message) => {
+    const apply = async (field, change, message) => {
       P.clear(status)
       try {
-        await saveFields(node.id, fields)
+        await changeList(node.id, field, change)
         P.toast(message)
         onSaved()
       } catch (error) {
         status.append(ui.banner('error', error.message))
       }
     }
-    const withoutDelegate = (name) => node.delegates.filter((d) => d !== name)
-    const withoutSkill = (name) => node.skills.filter((s) => s !== name)
     const freeSkills = graph.skills.map((skill) => skill.name).filter((name) => !node.skills.includes(name))
 
     return el(
       'div',
       { className: 'graph-edit' },
       el('h3', { textContent: 'Alt ajanlar' }),
-      chipRow(node.delegates, 'remove-delegate', (name) => apply({ delegates: withoutDelegate(name) }, `${name} alt ajanlardan çıkarıldı.`)),
+      chipRow(node.delegates, 'remove-delegate', (name) => apply('delegates', { remove: name }, `${name} alt ajanlardan çıkarıldı.`)),
       node.blockedReason
         ? el('p', { className: 'muted', textContent: node.blockedReason })
-        : picker({ name: 'add-delegate', choices: node.candidates, label: 'Alt ajan seçin', buttonLabel: 'Alt ajan ekle', onAdd: (name) => apply({ delegates: [...node.delegates, name] }, `${name} alt ajan olarak eklendi.`) }),
+        : picker({ name: 'add-delegate', choices: node.candidates, label: 'Alt ajan seçin', buttonLabel: 'Alt ajan ekle', onAdd: (name) => apply('delegates', { add: name }, `${name} alt ajan olarak eklendi.`) }),
       el('h3', { textContent: 'Skill\'ler' }),
-      chipRow(node.skills, 'remove-skill', (name) => apply({ skills: withoutSkill(name) }, `${name} skill'i kaldırıldı.`)),
-      picker({ name: 'add-skill', choices: freeSkills, label: 'Skill seçin', buttonLabel: 'Skill ata', onAdd: (name) => apply({ skills: [...node.skills, name] }, `${name} skill'i atandı.`) }),
+      chipRow(node.skills, 'remove-skill', (name) => apply('skills', { remove: name }, `${name} skill'i kaldırıldı.`)),
+      picker({ name: 'add-skill', choices: freeSkills, label: 'Skill seçin', buttonLabel: 'Skill ata', onAdd: (name) => apply('skills', { add: name }, `${name} skill'i atandı.`) }),
       status,
     )
   }
@@ -81,16 +85,12 @@
         create.disabled = false
         return
       }
-      P.state.items = await P.api('GET', '/api/items')
+      // The agent exists from here on: nothing below may leave the form stuck or report a false success.
+      P.state.items = await P.api('GET', '/api/items').catch(() => P.state.items)
       const owner = parents.find((node) => node.id === parent.value)
-      if (owner) {
-        try {
-          await saveFields(owner.id, { delegates: [...owner.delegates, agentName] })
-        } catch (error) {
-          P.toast(`${agentName} oluşturuldu ama ${owner.id} altına bağlanamadı: ${error.message}`, { kind: 'error' })
-        }
-      }
-      P.toast(`${agentName} oluşturuldu.`)
+      const linkError = owner ? await changeList(owner.id, 'delegates', { add: agentName }).then(() => null, (error) => error) : null
+      if (linkError) P.toast(`${agentName} oluşturuldu ama ${owner.id} altına bağlanamadı: ${linkError.message}`, { kind: 'error' })
+      else P.toast(`${agentName} oluşturuldu.`)
       onCreated(agentName)
     } })
 

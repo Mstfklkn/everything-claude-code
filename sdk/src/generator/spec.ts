@@ -59,6 +59,10 @@ export const BUILTIN_SUBAGENTS: Readonly<Record<string, string>> = Object.freeze
 
 export const isBuiltinSubagent = (name: string): boolean => Object.hasOwn(BUILTIN_SUBAGENTS, name)
 
+/** An agent file may not take a built-in's panel name (builtin-*) or its real subagent type, or it would shadow it. */
+export const isReservedAgentName = (name: string): boolean =>
+  name.startsWith('builtin-') || Object.values(BUILTIN_SUBAGENTS).some((type) => type === name)
+
 /** A model alias or a full `claude-*` model id. */
 export const isValidModel = (model: string): boolean => MODELS.includes(model) || FULL_MODEL_ID.test(model)
 
@@ -171,6 +175,7 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
   const errors: string[] = []
 
   const name = checkedName(raw, errors)
+  if (isReservedAgentName(name)) errors.push(`name "${name}" is reserved for Claude Code's built-in subagents`)
   const spec = {
     name,
     description: singleLine(raw, 'description', LIMITS.description, errors),

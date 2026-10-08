@@ -81,10 +81,10 @@ function splitSafely(content: string): { meta: Readonly<Record<string, string>>;
   }
 }
 
-/** Reads and edits agents, skills and commands under `root`. Paths are never taken from callers, only names that exist. */
 const skillsOf = (text: string): string[] => (tryMeta(text).skills ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 const delegatesOf = (text: string): string[] => (tryMeta(text).delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
 
+/** Reads and edits agents, skills and commands under `root`. Paths are never taken from callers, only names that exist. */
 export function createItemStore({ root, git }: StoreOptions): ItemStore {
   const dirOf = (kind: KindName): string => path.join(root, DIRS[kind])
 

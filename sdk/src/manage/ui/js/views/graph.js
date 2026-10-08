@@ -74,7 +74,7 @@
     }
     const related = (id) => {
       const node = byId.get(id)
-      return new Set([id, ...node.delegates, ...node.delegatedBy])
+      return new Set([id, ...node.delegates, ...node.delegatedBy, ...node.skills.map((skill) => `skill:${skill}`)])
     }
 
     function paint() {
@@ -115,9 +115,11 @@
       }
       const node = state.selected ? byId.get(state.selected) : null
       if (!node) {
-        const count = (role) => graph.nodes.filter((n) => n.role === role).length
+        const own = graph.nodes.filter((n) => n.kind !== 'builtin' && n.kind !== 'unavailable')
+        const count = (role) => own.filter((n) => n.role === role).length
         const rows = ['orchestrator', 'subagent', 'agent', 'command', 'skill'].filter((role) => (role !== 'command' && role !== 'skill') || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
-        detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Bağlantı', String(graph.edges.length)]])))
+        const builtins = graph.nodes.filter((n) => n.kind === 'builtin').length
+        detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Yerleşik', String(builtins)], ['Bağlantı', String(graph.edges.length)]])))
         return
       }
       const tools = node.tools.length === 0 ? [ui.chip('Tüm araçlar (belirtilmemiş)', 'warning')] : node.tools.map((tool) => ui.chip(tool, 'neutral', { mono: true }))
@@ -288,7 +290,7 @@
     const graph = await P.api('GET', `/api/graph/agents${params.length > 0 ? `?${params.join('&')}` : ''}`)
     const header = ui.pageHeader({ title: 'Ajan Grafı', subtitle: 'Yönetim sistemindeki tüm ajanlar: dosya ajanları, orkestratörlerin alt ajanları, Claude Code yerleşikleri ve (isteğe bağlı) komutlar ile skill\'ler. Düzenle ile alt ajan, skill ve yeni ajan ekleyin.', actions: ui.button({ label: 'Yenile', icon: 'refresh', onClick: () => P.go('#/graf') }) })
     const missing = graph.missing.length === 0 ? null : ui.banner('warning', `Bulunamayan alt ajan veya skill: ${graph.missing.map((m) => `${m.from} → ${m.to}`).join(', ')}`)
-    if (graph.nodes.length === 0) return { node: el('div', { className: 'content-inner' }, header, ui.card({}, ui.empty({ icon: 'agent', title: 'Ajan yok', text: 'agents/ klasöründe ajan dosyası bulunamadı.' }))) }
+    if (!graph.nodes.some((node) => node.kind === 'agent')) return { node: el('div', { className: 'content-inner' }, header, ui.card({}, ui.empty({ icon: 'agent', title: 'Ajan yok', text: 'agents/ klasöründe ajan dosyası bulunamadı.' }))) }
     return { node: el('div', { className: 'content-inner' }, header, missing, build(graph, flags)) }
   })
 })()

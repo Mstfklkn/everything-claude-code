@@ -312,3 +312,82 @@ test('removing the last subagent leaves a valid plain agent', async () => {
   await until(() => node(dom, 'board').classList.contains('agent'), 'board is plain again')
   assert.equal(all(dom, '.g-edge').length, 0)
 })
+
+test('removing a subagent keeps delegates the graph could not resolve', async () => {
+  fs.writeFileSync(path.join(root, 'agents/lead.md'), agent('lead', 'delegates: architect, ghost-agent\n'))
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'lead')
+  await until(() => query(dom, '.graph-detail [data-testid="remove-delegate-architect"]') !== null, 'editor')
+  ;(query(dom, '.graph-detail [data-testid="remove-delegate-architect"]') as HTMLElement).click()
+  await until(() => !/delegates:[^\n]*architect/.test(file('lead')), 'architect removed')
+  assert.match(file('lead'), /delegates: ghost-agent\n/, 'the unknown delegate is not silently dropped')
+})
+
+test('an edit is applied to the file as it is now, not as the page saw it', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'board')
+  await until(() => query(dom, '.graph-detail select[name="add-delegate"]') !== null, 'editor')
+  // Someone else (another tab, the CLI) adds a delegate after this page loaded.
+  fs.writeFileSync(path.join(root, 'agents/board.md'), agent('board', 'delegates: architect, reviewer, planner\n'))
+  choose(dom, 'add-delegate', 'builtin-explore')
+  buttonNamed(dom, 'Alt ajan ekle').click()
+  await until(() => /builtin-explore/.test(file('board')), 'saved')
+  assert.match(file('board'), /delegates: architect, reviewer, planner, builtin-explore\n/)
+})
+
+test('giving a skill keeps skills added elsewhere in the meantime', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'planner')
+  await until(() => query(dom, '.graph-detail select[name="add-skill"]') !== null, 'editor')
+  fs.writeFileSync(path.join(root, 'agents/planner.md'), agent('planner', 'skills: security-review\n'))
+  choose(dom, 'add-skill', 'tdd-flow')
+  buttonNamed(dom, 'Skill ata').click()
+  await until(() => /tdd-flow/.test(file('planner')), 'saved')
+  assert.match(file('planner'), /skills: security-review, tdd-flow\n/)
+})
+
+test('hovering an agent keeps its own skills lit', async () => {
+  fs.writeFileSync(path.join(root, 'agents/architect.md'), agent('architect', 'skills: tdd-flow\n'))
+  const dom = await graphPage('#/graf?skiller=1')
+  node(dom, 'architect').dispatchEvent(new dom.window.MouseEvent('mouseenter'))
+  assert.ok(!node(dom, 'skill:tdd-flow').classList.contains('dim'))
+  assert.ok(node(dom, 'planner').classList.contains('dim'))
+})
+
+test('with no agent files the page says so and the built-ins are not counted as agents', async () => {
+  for (const f of fs.readdirSync(path.join(root, 'agents'))) fs.rmSync(path.join(root, 'agents', f))
+  const dom = await openPage(base, `#token=${TOKEN}`)
+  await ready(dom)
+  dom.window.location.hash = '#/graf'
+  await until(() => /Ajan yok/.test(text(dom)), 'empty state')
+  assert.equal(query(dom, '.g-svg'), null)
+})
+
+test('the detail summary counts only agent files, built-ins are listed apart', async () => {
+  const dom = await graphPage()
+  const summary = query(dom, '.graph-detail')?.textContent ?? ''
+  assert.match(summary, /Bağımsız1(?!\d)/)
+  assert.match(summary, /Yerleşik3(?!\d)/)
+})
+
+test('when attaching a new agent fails, only the error is reported', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  ;(query(dom, '.graph-toolbar [data-testid="add-agent"]') as HTMLElement).click()
+  await until(() => query(dom, '.graph-detail input[name="new-name"]') !== null, 'form')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-name"]') as HTMLInputElement, 'sql-checker')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-description"]') as HTMLInputElement, 'Checks SQL for mistakes. Use when queries change.')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-role"]') as HTMLInputElement, 'a careful SQL reviewer')
+  choose(dom, 'new-parent', 'planner')
+  // After the page loaded, architect started calling planner, so planner may no longer become an orchestrator.
+  fs.writeFileSync(path.join(root, 'agents/architect.md'), agent('architect', 'delegates: planner\n'))
+  buttonNamed(dom, 'Oluştur').click()
+  await until(() => query(dom, '#toasts .toast') !== null, 'toast')
+  await until(() => fs.existsSync(path.join(root, 'agents/sql-checker.md')), 'agent created')
+  const toasts = all(dom, '#toasts .toast').map((t) => t.textContent ?? '')
+  assert.equal(toasts.length, 1, toasts.join(' | '))
+  assert.match(toasts[0], /bağlanamadı/)
+})
