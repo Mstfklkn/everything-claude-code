@@ -90,13 +90,13 @@ export function oneOf(
 }
 
 /** A list of tool names, each of which must be known. Missing means none. */
-export function toolList(raw: Raw, key: string, known: readonly string[], errors: string[]): readonly string[] {
+export function toolList(raw: Raw, key: string, isKnown: (tool: string) => boolean, errors: string[]): readonly string[] {
   const value = raw[key]
   if (value === undefined) return []
   if (!Array.isArray(value) || value.some((t) => typeof t !== 'string')) {
     errors.push(`${key} must be a list of tool names`)
     return []
   }
-  for (const tool of value.filter((t: string) => !known.includes(t))) errors.push(`Unknown tool: ${tool}`)
+  for (const tool of value.filter((t: string) => !isKnown(t))) errors.push(`Unknown tool: ${tool}`)
   return [...value]
 }

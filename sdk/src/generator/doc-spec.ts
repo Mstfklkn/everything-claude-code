@@ -10,7 +10,7 @@ import {
   type Raw,
   type Result,
 } from './fields.ts'
-import { KNOWN_TOOLS, MODELS } from './spec.ts'
+import { checkedModel, isKnownTool } from './spec.ts'
 
 export interface SkillSpec {
   readonly name: string
@@ -67,7 +67,7 @@ export function validateSkillSpec(input: unknown): Result<SkillSpec> {
     whenToUse: list(raw, 'whenToUse', errors),
     steps: list(raw, 'steps', errors),
     rules: list(raw, 'rules', errors),
-    allowedTools: toolList(raw, 'allowedTools', KNOWN_TOOLS, errors),
+    allowedTools: toolList(raw, 'allowedTools', isKnownTool, errors),
     disableModelInvocation: booleanFlag(raw, 'disableModelInvocation', errors),
   }
   if (errors.length > 0) return { ok: false, errors }
@@ -87,8 +87,8 @@ export function validateCommandSpec(input: unknown): Result<CommandSpec> {
     argumentHint: optionalLine(raw, 'argumentHint', LIMITS.hint, errors),
     steps: list(raw, 'steps', errors),
     rules: list(raw, 'rules', errors),
-    allowedTools: toolList(raw, 'allowedTools', KNOWN_TOOLS, errors),
-    model: oneOf(raw, 'model', MODELS, undefined, errors),
+    allowedTools: toolList(raw, 'allowedTools', isKnownTool, errors),
+    model: checkedModel(raw, undefined, errors),
   }
   if (errors.length > 0) return { ok: false, errors }
   return { ok: true, value: freezeLists(spec) }

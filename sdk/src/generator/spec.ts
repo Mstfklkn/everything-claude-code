@@ -4,6 +4,8 @@ import {
   list,
   oneOf,
   singleLine,
+  NAME_PATTERN,
+  toolList,
   type Raw,
   type Result,
 } from './fields.ts'
@@ -23,7 +25,38 @@ export const TOOL_PRESETS = {
 
 export type ToolPreset = keyof typeof TOOL_PRESETS
 
-export const MODELS: readonly string[] = ['sonnet', 'opus', 'haiku', 'inherit']
+const MCP_TOOL = /^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]+)?$/
+
+/** A built-in tool, or an MCP tool such as `mcp__server__tool`. A `(pattern)` suffix is ignored. */
+export const isKnownTool = (tool: string): boolean => {
+  const base = tool.replace(/\(.*$/, '')
+  return KNOWN_TOOLS.includes(base) || MCP_TOOL.test(base)
+}
+
+/** Risky tools plus every MCP tool, whose reach this tool cannot judge. A `(pattern)` suffix is ignored. */
+export const isRiskyTool = (tool: string): boolean => {
+  const base = tool.replace(/\(.*$/, '')
+  return RISKY_TOOLS.includes(base) || MCP_TOOL.test(base)
+}
+
+export const MODELS: readonly string[] = ['sonnet', 'opus', 'haiku', 'fable', 'inherit']
+const FULL_MODEL_ID = /^claude-[a-z0-9][a-z0-9.-]*$/
+export const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
+export const MAX_TURNS_LIMIT = 200
+
+/** A model alias or a full `claude-*` model id. */
+export const isValidModel = (model: string): boolean => MODELS.includes(model) || FULL_MODEL_ID.test(model)
+
+/** An optional model field: an alias or a full id; `fallback` when absent. */
+export function checkedModel(raw: Raw, fallback: string | undefined, errors: string[]): string | undefined {
+  const value = raw.model ?? fallback
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !isValidModel(value)) {
+    errors.push(`model must be one of: ${MODELS.join(', ')}, or a full claude-* model id`)
+    return fallback
+  }
+  return value
+}
 export const COLORS: readonly string[] = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan']
 
 export interface AgentSpec {
@@ -37,6 +70,12 @@ export interface AgentSpec {
   readonly tools: readonly string[]
   readonly model: string
   readonly color?: string
+  /** Tools removed from what the agent would otherwise get. */
+  readonly disallowedTools: readonly string[]
+  readonly maxTurns?: number
+  /** Names of skills preloaded into the agent's context. */
+  readonly skills: readonly string[]
+  readonly effort?: string
 }
 
 export type { Result } from './fields.ts'
@@ -53,7 +92,7 @@ function resolveTools(raw: Raw, errors: string[]): readonly string[] {
       return []
     }
     if (tools.length === 0) errors.push('tools must include at least one tool')
-    for (const tool of tools.filter((t: string) => !KNOWN_TOOLS.includes(t))) errors.push(`Unknown tool: ${tool}`)
+    for (const tool of tools.filter((t: string) => !isKnownTool(t))) errors.push(`Unknown tool: ${tool}`)
     return [...tools]
   }
   const preset = toolPreset ?? 'read-only'
@@ -77,6 +116,22 @@ function outputFormat(raw: Raw, errors: string[]): string | undefined {
   return trimmed || undefined
 }
 
+function maxTurns(raw: Raw, errors: string[]): number | undefined {
+  const value = raw.maxTurns
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_TURNS_LIMIT) {
+    errors.push(`maxTurns must be a whole number from 1 to ${MAX_TURNS_LIMIT}`)
+    return undefined
+  }
+  return value
+}
+
+function skillNames(raw: Raw, errors: string[]): readonly string[] {
+  const names = list(raw, 'skills', errors)
+  for (const name of names.filter((n) => !NAME_PATTERN.test(n))) errors.push(`skills entries must be kebab-case skill names, got ${JSON.stringify(name)}`)
+  return names
+}
+
 /**
  * Validates untrusted input (CLI flags, a JSON file, model output) and returns a
  * normalised, frozen spec with safe defaults (read-only tools, sonnet). Reports
@@ -98,8 +153,12 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
     outputFormat: outputFormat(raw, errors),
     rules: list(raw, 'rules', errors),
     tools: resolveTools(raw, errors),
-    model: oneOf(raw, 'model', MODELS, 'sonnet', errors) ?? 'sonnet',
+    model: checkedModel(raw, 'sonnet', errors) ?? 'sonnet',
     color: oneOf(raw, 'color', COLORS, undefined, errors),
+    disallowedTools: toolList(raw, 'disallowedTools', isKnownTool, errors),
+    maxTurns: maxTurns(raw, errors),
+    skills: skillNames(raw, errors),
+    effort: oneOf(raw, 'effort', EFFORTS, undefined, errors),
   }
 
   if (errors.length > 0) return { ok: false, errors }
@@ -111,6 +170,8 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
       process: Object.freeze([...spec.process]),
       rules: Object.freeze([...spec.rules]),
       tools: Object.freeze([...spec.tools]),
+      disallowedTools: Object.freeze([...spec.disallowedTools]),
+      skills: Object.freeze([...spec.skills]),
     }),
   }
 }

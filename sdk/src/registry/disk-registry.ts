@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { RISKY_TOOLS } from '../generator/spec.ts'
+import { isRiskyTool } from '../generator/spec.ts'
 import { parseAgentMarkdown } from '../subagents/load-md.ts'
 import { CURATED_SPECS, READ_ONLY_TOOLS, type AgentRegistry, type AgentSpec } from './agents.ts'
 import { BUILTIN_AGENTS } from './builtin-agents.ts'
@@ -15,7 +15,7 @@ const BUILTIN_PREFIX = 'builtin-'
 
 function noteFor(tools: readonly string[] | undefined): string | undefined {
   if (!tools || tools.length === 0) return 'Hiç araç bildirmiyor, yani tüm araçları devralırdı; burada salt okunur çalışır.'
-  const risky = tools.filter((tool) => RISKY_TOOLS.includes(tool))
+  const risky = tools.filter(isRiskyTool)
   return risky.length > 0 ? `${risky.join(', ')} araçlarını bildiriyor ama burada salt okunur çalışır; bunları kullanamaz.` : undefined
 }
 

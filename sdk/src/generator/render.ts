@@ -20,6 +20,10 @@ function frontmatter(spec: AgentSpec): string {
     `tools: ${spec.tools.join(', ')}`,
     `model: ${spec.model}`,
     ...(spec.color ? [`color: ${spec.color}`] : []),
+    ...(spec.disallowedTools.length > 0 ? [`disallowedTools: ${spec.disallowedTools.join(', ')}`] : []),
+    ...(spec.maxTurns !== undefined ? [`maxTurns: ${spec.maxTurns}`] : []),
+    ...(spec.skills.length > 0 ? [`skills: ${spec.skills.join(', ')}`] : []),
+    ...(spec.effort ? [`effort: ${spec.effort}`] : []),
   ]
   return `---\n${lines.join('\n')}\n---`
 }

@@ -1,7 +1,7 @@
 import { parseAgentMarkdown, splitFrontmatter } from '../subagents/load-md.ts'
 import type { CommandSpec, SkillSpec } from './doc-spec.ts'
 import { renderAgent, renderCommand, renderSkill } from './render.ts'
-import { KNOWN_TOOLS, MODELS, RISKY_TOOLS, type AgentSpec } from './spec.ts'
+import { EFFORTS, isKnownTool, isRiskyTool, isValidModel, MAX_TURNS_LIMIT, type AgentSpec } from './spec.ts'
 
 export interface LintReport {
   readonly errors: readonly string[]
@@ -37,7 +37,7 @@ function shellMismatch(text: string, tools: readonly string[]): string[] {
 }
 
 const hasSecret = (text: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(text))
-const riskyIn = (tools: readonly string[]): string[] => tools.filter((tool) => RISKY_TOOLS.includes(tool))
+const riskyIn = (tools: readonly string[]): string[] => tools.filter(isRiskyTool)
 
 const TRIGGER_ADVICE = {
   agent: "Description should say when to use the agent (for example 'Use PROACTIVELY when ...')",
@@ -73,6 +73,20 @@ export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
   return { errors, warnings }
 }
 
+/** Errors in the optional SDK frontmatter keys of an agent file (all are single-line values). */
+function sdkFieldErrors(content: string): string[] {
+  const { meta } = splitFrontmatter(content)
+  const errors: string[] = []
+  const turns = meta.maxTurns
+  if (turns !== undefined && !(/^\d+$/.test(turns) && Number(turns) >= 1 && Number(turns) <= MAX_TURNS_LIMIT)) {
+    errors.push(`maxTurns must be a whole number from 1 to ${MAX_TURNS_LIMIT}, got ${JSON.stringify(turns)}`)
+  }
+  if (meta.effort !== undefined && !EFFORTS.includes(meta.effort)) errors.push(`Unknown effort: ${meta.effort}`)
+  const denied = (meta.disallowedTools ?? '').split(',').map((t) => t.trim()).filter(Boolean)
+  for (const tool of denied.filter((t) => !isKnownTool(t))) errors.push(`Unknown tool in disallowedTools: ${tool}`)
+  return errors
+}
+
 /** Checks an existing agent file against the same rules (risky tools are only warnings here). */
 export function lintAgentFile(fileName: string, content: string): LintReport {
   const errors: string[] = []
@@ -88,12 +102,13 @@ export function lintAgentFile(fileName: string, content: string): LintReport {
   const { name, definition } = parsed
   if (name !== fileName) errors.push(`Agent name "${name}" does not match the file name "${fileName}"`)
   if (hasSecret(content)) errors.push('Possible secret found in the file')
-  if (definition.model && !MODELS.includes(definition.model) && !definition.model.startsWith('claude-')) {
+  if (definition.model && !isValidModel(definition.model)) {
     errors.push(`Unknown model: ${definition.model}`)
   }
 
   const tools = definition.tools ?? []
-  for (const tool of tools.filter((t) => !KNOWN_TOOLS.includes(t))) errors.push(`Unknown tool: ${tool}`)
+  for (const tool of tools.filter((t) => !isKnownTool(t))) errors.push(`Unknown tool: ${tool}`)
+  errors.push(...sdkFieldErrors(content))
   if (tools.length === 0) warnings.push('No tools declared; the agent inherits every tool')
   const risky = riskyIn(tools)
   if (risky.length > 0) warnings.push(`Risky tools: ${risky.join(', ')}`)
@@ -168,8 +183,8 @@ function readFrontmatter(content: string, advice: string): { meta: Record<string
 
 function lintFileTools(meta: Record<string, string>): LintReport {
   const tools = meta['allowed-tools'] ? parseToolList(meta['allowed-tools']) : []
-  const errors = tools.map(baseTool).filter((t) => !KNOWN_TOOLS.includes(t)).map((t) => `Unknown tool: ${t}`)
-  const risky = riskyIn(tools.map(baseTool))
+  const errors = tools.filter((t) => !isKnownTool(t)).map(baseTool).map((t) => `Unknown tool: ${t}`)
+  const risky = riskyIn(tools)
   return { errors, warnings: risky.length > 0 ? [`Pre-approved risky tools: ${risky.join(', ')}`] : [] }
 }
 
@@ -200,7 +215,7 @@ export function lintCommandFile(_fileName: string, content: string): LintReport 
   const errors: string[] = []
 
   if (hasSecret(content)) errors.push('Possible secret found in the file')
-  if (meta.model && !MODELS.includes(meta.model) && !meta.model.startsWith('claude-')) errors.push(`Unknown model: ${meta.model}`)
+  if (meta.model && !isValidModel(meta.model)) errors.push(`Unknown model: ${meta.model}`)
   if (Object.keys(meta).length > 0 && !meta.description) warnings.push('Missing description: Claude Code does not list this command')
 
   const tools = lintFileTools(meta)

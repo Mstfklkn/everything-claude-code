@@ -32,6 +32,14 @@ function splitList(value: string | undefined): string[] | undefined {
   return items.length > 0 ? items : undefined
 }
 
+function positiveInt(value: string | undefined): number | undefined {
+  return value !== undefined && /^\d+$/.test(value) && Number(value) >= 1 ? Number(value) : undefined
+}
+
+const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+const isEffort = (value: string | undefined): value is (typeof EFFORT_LEVELS)[number] =>
+  (EFFORT_LEVELS as readonly string[]).includes(value ?? '')
+
 /** Splits a markdown file into its frontmatter key/value pairs and body. Throws without frontmatter. */
 export function splitFrontmatter(content: string): { meta: Record<string, string>; body: string } {
   const match = content.match(FRONTMATTER)
@@ -57,6 +65,10 @@ export function parseAgentMarkdown(content: string): ParsedAgent {
     prompt: match[2].trim(),
     ...(splitList(meta.tools) && { tools: splitList(meta.tools) }),
     ...(meta.model && { model: meta.model }),
+    ...(splitList(meta.disallowedTools) && { disallowedTools: splitList(meta.disallowedTools) }),
+    ...(splitList(meta.skills) && { skills: splitList(meta.skills) }),
+    ...(positiveInt(meta.maxTurns) !== undefined && { maxTurns: positiveInt(meta.maxTurns) }),
+    ...(isEffort(meta.effort) && { effort: meta.effort }),
   }
 
   return { name: meta.name, definition }
