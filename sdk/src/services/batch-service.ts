@@ -7,6 +7,7 @@ import type { RunService } from './run-service.ts'
 /** Most runs one batch may start. The queue and concurrency limits still apply to them. */
 export const MAX_BATCH_ITEMS = 8
 const DEFAULT_MAX_BATCHES = 50
+export const DEFAULT_MAX_BATCH_COST_USD = 8
 
 export interface BatchItemInput {
   readonly agent: string
@@ -53,6 +54,8 @@ export interface BatchService {
 export interface BatchServiceDeps {
   readonly runs: RunService
   readonly maxBatches?: number
+  /** Largest worst-case cost of one batch, in USD (the sum of its runs' budget caps). Default 8. */
+  readonly maxCostUsd?: number
   readonly now?: () => number
   readonly newId?: () => string
 }
@@ -92,6 +95,7 @@ export function batchStatus(statuses: readonly RunStatus[]): BatchStatus {
 export function createBatchService(deps: BatchServiceDeps): BatchService {
   const { runs } = deps
   const maxBatches = deps.maxBatches ?? DEFAULT_MAX_BATCHES
+  const maxCostUsd = deps.maxCostUsd ?? DEFAULT_MAX_BATCH_COST_USD
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? randomUUID
   // Bookkeeping only: records are replaced, never edited.
@@ -139,6 +143,10 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
   return {
     start(input) {
       const entries = parseItems(input)
+      const ceiling = entries.reduce((sum, entry) => sum + runs.costCeilingUsd(entry.agent), 0)
+      if (ceiling > maxCostUsd) {
+        throw new ApiError(400, `This batch could cost up to ${ceiling} USD (the sum of its runs' budget caps); the limit is ${maxCostUsd} USD`)
+      }
       const started: string[] = []
       try {
         for (const entry of entries) started.push(runs.start(entry.agent, entry.task).id)

@@ -158,15 +158,15 @@ test('shutdown cancels queued runs too', async () => {
 })
 
 test('readLimits uses safe defaults and rejects values outside the allowed range', () => {
-  assert.deepEqual(readLimits({}), { maxConcurrent: 2, maxQueued: 20 })
-  assert.deepEqual(readLimits({ AGENT_MAX_CONCURRENT: '4', AGENT_MAX_QUEUED: '0' }), { maxConcurrent: 4, maxQueued: 0 })
-  for (const bad of [{ AGENT_MAX_CONCURRENT: '0' }, { AGENT_MAX_CONCURRENT: '9' }, { AGENT_MAX_CONCURRENT: 'x' }, { AGENT_MAX_QUEUED: '101' }, { AGENT_MAX_QUEUED: '-1' }]) {
+  assert.deepEqual(readLimits({}), { maxConcurrent: 2, maxQueued: 20, maxBatchCostUsd: 8 })
+  assert.deepEqual(readLimits({ AGENT_MAX_CONCURRENT: '4', AGENT_MAX_QUEUED: '0', AGENT_MAX_BATCH_USD: '3' }), { maxConcurrent: 4, maxQueued: 0, maxBatchCostUsd: 3 })
+  for (const bad of [{ AGENT_MAX_CONCURRENT: '0' }, { AGENT_MAX_CONCURRENT: '9' }, { AGENT_MAX_CONCURRENT: 'x' }, { AGENT_MAX_QUEUED: '101' }, { AGENT_MAX_QUEUED: '-1' }, { AGENT_MAX_BATCH_USD: '0' }]) {
     assert.throws(() => readLimits(bad), /AGENT_MAX/, JSON.stringify(bad))
   }
 })
 
 test('the panel can edit both limits, with validation', () => {
-  for (const key of ['AGENT_MAX_CONCURRENT', 'AGENT_MAX_QUEUED']) {
+  for (const key of ['AGENT_MAX_CONCURRENT', 'AGENT_MAX_QUEUED', 'AGENT_MAX_BATCH_USD']) {
     const def = SETTINGS.find((s) => s.key === key)
     assert.ok(def, key)
     assert.deepEqual(def.restarts, ['api'])

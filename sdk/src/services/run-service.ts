@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { AgentRunOptions } from '../config/defaults.ts'
+import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { defaultLog, type LogFn } from '../lib/logger.ts'
 import type { AgentMessage } from '../lib/messages.ts'
 import type { AgentRegistry, AgentSpec } from '../registry/agents.ts'
@@ -37,6 +37,8 @@ export interface RunService {
   start(agentName: string, task: string): Run
   get(id: string): Run
   list(): readonly Run[]
+  /** The most one run of this agent can spend, in USD (its budget cap). Throws ApiError 404 for an unknown agent. */
+  costCeilingUsd(agentName: string): number
   /** Cancels an active run. Throws ApiError 409 if it already finished. */
   cancel(id: string): Run
   /** Resolves once the run reaches a terminal state (not when the agent process stops). */
@@ -183,6 +185,8 @@ export function createRunService(deps: RunServiceDeps): RunService {
       pump()
       return run
     },
+
+    costCeilingUsd: (agentName) => resolveSpec(registry, agentName).overrides.maxBudgetUsd ?? DEFAULT_OPTIONS.maxBudgetUsd,
 
     get: (id) => requireRun(repo, id),
 

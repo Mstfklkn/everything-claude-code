@@ -87,6 +87,16 @@ export const SETTINGS: readonly SettingDef[] = [
     validate: limit(0, 100),
   },
   {
+    key: 'AGENT_MAX_BATCH_USD',
+    label: 'Toplu iş maliyet tavanı',
+    description: 'Tek bir toplu işin en kötü durum maliyeti (koşuların bütçe tavanlarının toplamı, USD). Aşan istek baştan reddedilir.',
+    secret: false,
+    generatable: false,
+    placeholder: '8',
+    restarts: ['api'],
+    validate: limit(1, 100),
+  },
+  {
     key: 'AGENT_API_URL',
     label: 'Ajan API adresi',
     description: 'Panelin, istemcinin ve MCP köprüsünün bağlandığı adres. Yalnızca bu bilgisayar olabilir.',

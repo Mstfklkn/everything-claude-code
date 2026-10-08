@@ -24,9 +24,10 @@ function main(): void {
     repo: createInMemoryRunRepository(),
     registry,
     stream: streamAgent,
-    ...limits,
+    maxConcurrent: limits.maxConcurrent,
+    maxQueued: limits.maxQueued,
   })
-  const server = createApiServer({ service, registry, token, batches: createBatchService({ runs: service }) })
+  const server = createApiServer({ service, registry, token, batches: createBatchService({ runs: service, maxCostUsd: limits.maxBatchCostUsd }) })
 
   server.on('error', (error) => {
     defaultLog('error', 'server error', { error: error.message })

@@ -26,9 +26,9 @@ const stream: AgentStream = async function* ({ prompt, signal }) {
   yield prompt.includes('FAIL') ? { kind: 'result', ok: false, text: 'nope' } : { kind: 'result', ok: true, text: `result of ${prompt}` }
 }
 
-function build(options: { maxConcurrent?: number; maxQueued?: number; maxBatches?: number } = {}) {
+function build(options: { maxConcurrent?: number; maxQueued?: number; maxBatches?: number; maxCostUsd?: number } = {}) {
   const runs = createRunService({ repo: createInMemoryRunRepository(), registry: createRegistry(specs), stream, log: () => {}, maxConcurrent: 8, ...options })
-  const batches = createBatchService({ runs, ...(options.maxBatches && { maxBatches: options.maxBatches }) })
+  const batches = createBatchService({ runs, ...(options.maxBatches && { maxBatches: options.maxBatches }), ...(options.maxCostUsd && { maxCostUsd: options.maxCostUsd }) })
   closers.push(() => runs.shutdown())
   return { runs, batches }
 }
@@ -208,4 +208,23 @@ test('GET /batches/:id/events streams every run and ends with the batch status',
   assert.match(text, /"agent":"beta"/)
   assert.match(text, /"batch":true,"status":"succeeded"/)
   assert.equal((await call(base, 'GET', '/batches/nope/events')).status, 404)
+})
+
+test('a batch whose worst-case cost is over the limit is refused before anything starts', async () => {
+  const { batches, runs } = build({ maxCostUsd: 2 })
+  assert.doesNotThrow(() => batches.start(items('a', 'b')), 'two runs at the 1 USD default fit exactly')
+  const before = runs.list().length
+  assert.throws(() => batches.start(items('a', 'b', 'c')), (e: any) => e.statusCode === 400 && /3 USD.*limit is 2 USD/.test(e.message))
+  assert.equal(runs.list().length, before, 'nothing was started')
+})
+
+test('an agent with its own budget cap counts with that cap', () => {
+  const pricey: AgentSpec = { name: 'pricey', description: 'p', buildPrompt: (t) => t, overrides: { maxBudgetUsd: 3 } }
+  const runs = createRunService({ repo: createInMemoryRunRepository(), registry: createRegistry([pricey, ...specs]), stream, log: () => {}, maxConcurrent: 8 })
+  closers.push(() => runs.shutdown())
+  assert.equal(runs.costCeilingUsd('pricey'), 3)
+  assert.equal(runs.costCeilingUsd('alpha'), 1)
+  assert.throws(() => runs.costCeilingUsd('ghost'), (e: any) => e.statusCode === 404)
+  const batches = createBatchService({ runs, maxCostUsd: 5 })
+  assert.throws(() => batches.start([{ agent: 'pricey', task: 'a' }, { agent: 'pricey', task: 'b' }]), (e: any) => e.statusCode === 400)
 })

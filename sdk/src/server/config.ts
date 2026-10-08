@@ -28,9 +28,11 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): S
 export interface RunLimits {
   readonly maxConcurrent: number
   readonly maxQueued: number
+  /** Worst-case cost of one batch, in USD. */
+  readonly maxBatchCostUsd: number
 }
 
-const DEFAULT_LIMITS: RunLimits = { maxConcurrent: 2, maxQueued: 20 }
+const DEFAULT_LIMITS: RunLimits = { maxConcurrent: 2, maxQueued: 20, maxBatchCostUsd: 8 }
 const MAX_CONCURRENT_LIMIT = 8
 const MAX_QUEUED_LIMIT = 100
 
@@ -47,5 +49,6 @@ export function readLimits(env: Readonly<Record<string, string | undefined>>): R
   return {
     maxConcurrent: boundedInt(env, 'AGENT_MAX_CONCURRENT', DEFAULT_LIMITS.maxConcurrent, 1, MAX_CONCURRENT_LIMIT),
     maxQueued: boundedInt(env, 'AGENT_MAX_QUEUED', DEFAULT_LIMITS.maxQueued, 0, MAX_QUEUED_LIMIT),
+    maxBatchCostUsd: boundedInt(env, 'AGENT_MAX_BATCH_USD', DEFAULT_LIMITS.maxBatchCostUsd, 1, 100),
   }
 }
