@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import { ClientError, type AgentClient } from '../src/client/client.ts'
+import { ClientError, type AgentClient, type BatchClient } from '../src/client/client.ts'
 import { createItemStore } from '../src/manage/items.ts'
 import { createManageServer } from '../src/manage/server.ts'
 import { createRegistry } from '../src/registry/agents.ts'
@@ -22,7 +22,8 @@ let base: string
 let clientCalls: string[]
 let failWith: Error | undefined
 
-const fakeClient: AgentClient = {
+const BATCH = { id: 'b-1', createdAt: 1, status: 'running' as const, items: [{ agent: 'planner', task: 't', runId: 'r1', status: 'running' as const }, { agent: 'architect', task: 't', runId: 'r2', status: 'running' as const }] }
+const fakeClient: AgentClient & BatchClient = {
   listAgents: async () => [],
   startRun: async (agent, task) => {
     clientCalls.push(`start ${agent} ${task}`)
@@ -33,6 +34,10 @@ const fakeClient: AgentClient = {
   getRun: async (id) => ({ ...RUN, id, status: 'succeeded', result: 'done' }),
   cancelRun: async (id) => ({ ...RUN, id, status: 'cancelled' }),
   streamEvents: async function* () {},
+  startBatch: async (agents, task) => (clientCalls.push(`batch ${agents.join(',')} ${task}`), BATCH),
+  getBatch: async () => BATCH,
+  cancelBatch: async () => ({ ...BATCH, status: 'cancelled' as const }),
+  streamBatchEvents: async function* () {},
 }
 
 function listen(client?: AgentClient, extra: object = {}): Promise<{ server: Server; base: string }> {
@@ -233,4 +238,36 @@ test('loading the panel files never uses up the budget for unauthenticated probe
     limited.server.closeAllConnections()
     limited.server.close()
   }
+})
+
+test('batches: start, read and cancel through the agent API client, with the same checks as single runs', async () => {
+  clientCalls = []
+  const started = await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'look' })
+  assert.equal(started.status, 202)
+  assert.deepEqual(clientCalls, ['batch planner,architect look'])
+  assert.equal(((await (await get('/api/batches/b-1')).json()) as { data: { id: string } }).data.id, 'b-1')
+  const cancelled = await fetch(base + '/api/batches/b-1', { method: 'DELETE', headers: auth })
+  assert.equal(((await cancelled.json()) as { data: { status: string } }).data.status, 'cancelled')
+
+  clientCalls = []
+  for (const [body, status] of [
+    [{ agents: ['planner'], task: 'x' }, 400],
+    [{ agents: ['planner', 'planner'], task: 'x' }, 400],
+    [{ agents: ['planner', 'ghost'], task: 'x' }, 404],
+    [{ agents: ['planner', 'architect'], task: '  ' }, 400],
+    [{ agents: ['planner', 'architect'], task: 'x'.repeat(10_001) }, 400],
+    [{ agents: 'planner,architect', task: 'x' }, 400],
+  ] as const) {
+    assert.equal((await send('POST', '/api/batches', body)).status, status, JSON.stringify(body).slice(0, 60))
+  }
+  assert.deepEqual(clientCalls, [])
+})
+
+test('batches are unavailable when the panel has no batch-capable API client', async () => {
+  const plain: AgentClient = { ...fakeClient }
+  delete (plain as Partial<BatchClient>).startBatch
+  const other = await listen(plain)
+  const res = await fetch(other.base + '/api/batches', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: ['planner', 'architect'], task: 'x' }) })
+  assert.equal(res.status, 404)
+  other.server.close()
 })

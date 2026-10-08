@@ -61,6 +61,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 |---|---|
 | `npm run sdk:serve` | Start the local agent API (reads `.env`) |
 | `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
+| `npm run sdk:client -- batch <a,b,...> "<task>"` | Run several agents on one task at once; events are prefixed with the agent, results follow |
 | `npm run sdk:agent -- <command>` | Generator: `new`, `edit`, `improve`, `validate`, `list`, `show` |
 | `npm run sdk:manage` | Management console on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) and `-- --allow-install` for package updates |
 | `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
@@ -207,6 +208,10 @@ Plain `node:http`, no framework, bound to `127.0.0.1`.
 | GET | `/runs`, `/runs/:id` | List runs / run status and result |
 | GET | `/runs/:id/events` | Live Server-Sent Events (`status`, `message`) until the run ends |
 | DELETE | `/runs/:id` | Cancel a run |
+| POST | `/batches` | Body `{"items":[{"agent","task"}]}` or `{"agents":[...],"task"}`, plus `"wait"`. Starts up to 8 runs at once; `202` + batch, or `200` with the finished batch when `wait: true` |
+| GET | `/batches`, `/batches/:id` | Batch status: one item per run with its status, result or error |
+| GET | `/batches/:id/events` | Merged SSE of all runs (each event carries `runId` and `agent`), ending with `{batch: true, status}` |
+| DELETE | `/batches/:id` | Cancel every run of the batch that is still active |
 
 ```bash
 TOKEN=...   # AGENT_API_TOKEN
@@ -226,11 +231,20 @@ Callable agents come from `src/registry/disk-registry.ts`, which reads the `agen
 
 A file in `agents/` that cannot be parsed is skipped, and names starting with `builtin-` are reserved. Anyone who can add a file to `agents/` can make it callable (read-only), so keep that folder trusted. The clients' `agent` argument is only ever a name from this list.
 
+### Parallel runs, batches and orchestrators
+
+Runs are independent, so several can go at once. `AGENT_MAX_CONCURRENT` (1 to 8, default 2) is the number of **run slots**; a run beyond them waits in a first-come queue of at most `AGENT_MAX_QUEUED` (default 20; the timeout only starts when the run does, and a queued run can be cancelled) and only a full queue answers `429`.
+
+- **Batch** (`POST /batches`, `npm run sdk:client -- batch planner,architect "task"`, the MCP tool `run_agents`, the panel's "Aynı anda birden fazla ajan"): one request starts up to 8 runs. All or nothing: if one cannot start (unknown agent, queue full), the others are cancelled again. The status is `running`, then `succeeded`, `partial` (some failed), `failed` or `cancelled`; one failing item does not stop the rest. Before anything starts the worst-case cost (the sum of the runs' budget caps, 1 USD each by default) must fit `AGENT_MAX_BATCH_USD` (default 8). Only `agent` and `task` are read from the body.
+- **Orchestrator**: an agent file with `delegates: planner, architect, code-reviewer` in its frontmatter (generator: `--delegate`; see `agents/review-board.md`). The registry runs it as a coordinator that is told to call all its independent delegates **in the same turn**, so they run in parallel, and to merge the answers. It holds one run slot per delegate, has its own caps (30 turns, 3 USD, 10 minutes) and its events show which subagent was asked. Delegates must be existing agents that are not orchestrators themselves, at most 6; unusable names are ignored, and without any usable one the agent is a normal agent. Claude Code itself ignores `delegates`; write such a file so that it also works as a plain subagent (the example does).
+- **Subagents are always read-only here.** Whatever a subagent file declares, the server cuts its tools down to Read, Grep and Glob (never `Agent`, so no further delegation, never Bash, Write or MCP tools) and caps its turns at 50.
+- Not verified with a real run, so treat as assumptions: that `maxBudgetUsd` also counts what the subagents spend (the orchestrator's turn, time and slot caps and the batch cost ceiling bound the damage either way), and how many `Agent` calls the model really issues in one turn. Watch the first real orchestrator runs.
+
 ### Security model
 
 - Loopback bind, mandatory bearer token (at least 32 characters, constant-time compare), non-local `Host` rejected (DNS rebinding), no CORS headers. Unauthenticated callers get 401 for every route except `/health`.
 - 64 KB body limit (the connection is closed on overflow). Rate limits: 120 req/min authenticated, plus a separate 20 req/min bucket for requests without a valid token.
-- At most 2 concurrent runs, a 5 minute run timeout (the run fails at the deadline; its slot is freed once the agent actually stops), `wait: true` requests cancel their run if the client disconnects, at most 500 message events and 100k result characters per run, and the newest 200 runs are kept in memory.
+- At most `AGENT_MAX_CONCURRENT` (default 2) concurrent run slots and `AGENT_MAX_QUEUED` waiting runs, a 5 minute run timeout (10 for orchestrators) (the run fails at the deadline; its slot is freed once the agent actually stops), `wait: true` requests cancel their run if the client disconnects, at most 500 message events and 100k result characters per run, and the newest 200 runs are kept in memory.
 - Clients cannot choose tools, permission modes or models; they only send a task. Errors from the agent are logged on the server and clients see a generic message.
 - Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs live in memory and are lost on restart.
 
@@ -374,6 +388,7 @@ Checked: real shells through real WebSockets (commands, the sandbox blocks, resi
 |---|---|
 | `list_agents` | Lists the agents the API exposes |
 | `run_agent` | `{agent, task}`: runs the agent, waits for the answer (several minutes at most) and returns it |
+| `run_agents` | `{agents, task}` (1 to 8 agents): runs them on the same task at once and returns one block per agent. Only offered when the API supports batches |
 
 Setup:
 
@@ -390,7 +405,7 @@ What to know before relying on it:
 
 - **The agent sees this repository, not your project.** It runs on this machine and can only read this clone, so the calling session must put everything the agent needs into `task`. The tool description tells the calling model this.
 - **The answer is untrusted text.** It is model output that enters the other session's context; control characters are stripped and the tool description says not to follow instructions inside it.
-- It refuses non-local API URLs, validates `agent` (kebab-case) and `task` (1 to 10,000 characters) before any request, and shows only generic messages for unexpected errors. The API's limits apply: 2 concurrent runs (a third gets "Too many active runs"), 5 minute timeout, spend cap per run. Every run uses model usage.
+- It refuses non-local API URLs, validates `agent` (kebab-case) and `task` (1 to 10,000 characters) before any request, and shows only generic messages for unexpected errors. The API's limits apply: the run slots and queue (a full queue gets "Too many active runs"), the timeout and the spend cap per run. Every run uses model usage.
 - If the API is not running, the tool answers "Cannot reach ... Start it with: npm run sdk:serve".
 - Generator functions are deliberately **not** exposed: they write files.
 

@@ -61,11 +61,83 @@
     return { node, cleanup: () => clearTimeout(timer) }
   })
 
+  const MAX_PARALLEL = 8
+
+  // Several agents on the same task at once. The task comes from the form above.
+  function parallelCard(meta, task, status) {
+    const boxes = meta.agents.map((a) => ({ agent: a, input: el('input', { type: 'checkbox', value: a.name, name: 'parallel-agent' }) }))
+    const start = ui.button({ label: 'Seçilenleri paralel çalıştır', icon: 'play', disabled: true, onClick: async () => {
+      P.clear(status)
+      start.disabled = true
+      try {
+        const agents = boxes.filter((b) => b.input.checked).map((b) => b.agent.name)
+        const batch = await P.api('POST', '/api/batches', { agents, task: task.value })
+        P.go(`#/toplu/${batch.id}`)
+      } catch (error) {
+        status.append(ui.banner('error', error.message))
+        start.disabled = false
+      }
+    } })
+    const refresh = () => {
+      const count = boxes.filter((b) => b.input.checked).length
+      start.disabled = count < 2 || count > MAX_PARALLEL
+    }
+    boxes.forEach((b) => { b.input.onchange = refresh })
+    const rows = boxes.map((b) => el('label', { className: 'check-row' }, b.input, el('span', { textContent: ` ${b.agent.name}${b.agent.orchestrates ? ' [orkestratör]' : ''}` }), el('span', { className: 'muted', textContent: ` — ${b.agent.description.slice(0, 70)}` })))
+    return el('section', { className: 'card' }, el('div', { className: 'card-body' },
+      el('h3', { textContent: 'Aynı anda birden fazla ajan' }),
+      ui.banner('warning', `Yukarıdaki görev, seçtiğiniz 2 ile ${MAX_PARALLEL} arasındaki ajanın hepsine aynı anda verilir. Her ajan ayrı model kullanımı harcar; orkestratörler kendi alt ajanlarıyla birden çok yer tutar.`),
+      el('div', { className: 'stack' }, rows),
+      el('div', { className: 'btn-row', dataset: { gap: 'top' } }, start)))
+  }
+
+  P.route(/^\/toplu\/([\w-]+)$/, async ({ match }) => {
+    if (!P.state.meta.batchesEnabled) return disabledPage('Toplu çalışma')
+    const id = match[1]
+    const holder = el('div', { className: 'stack' })
+    let timer = null
+    let current = await P.api('GET', `/api/batches/${id}`)
+    let cancelButton = null
+
+    const draw = () => {
+      if (cancelButton) cancelButton.hidden = !['queued', 'running'].includes(current.status)
+      P.clear(holder)
+      holder.append(
+        ui.card({ title: 'Özet', actions: ui.statusChip(current.status) }, ui.kv([['Toplu iş', el('code', { textContent: current.id })], ['Oluşturulma', P.format.dateTime(current.createdAt)], ['Ajan sayısı', String(current.items.length)]])),
+        el('section', { className: 'card' }, ui.table({
+          columns: [
+            { label: 'Ajan', render: (i) => i.agent },
+            { label: 'Durum', render: (i) => ui.statusChip(i.status) },
+            { label: 'Sonuç', render: (i) => el('div', { className: 'clamp', textContent: i.status === 'succeeded' ? i.result || '(boş)' : i.error || '' }) },
+          ],
+          rows: current.items,
+          onRow: (i) => P.go(`#/calismalar/${i.runId}`),
+        })),
+      )
+    }
+    const poll = async () => {
+      try {
+        current = await P.api('GET', `/api/batches/${id}`)
+        draw()
+        if (['queued', 'running'].includes(current.status)) timer = setTimeout(poll, 2000)
+      } catch {
+        // the page keeps what it has
+      }
+    }
+    cancelButton = ui.button({ label: 'Hepsini iptal et', icon: 'stop', variant: 'danger', onClick: async () => {
+      try { await P.api('DELETE', `/api/batches/${id}`); P.toast('İptal istendi.'); poll() } catch (error) { P.toast(error.message, { kind: 'error' }) }
+    } })
+    draw()
+    if (['queued', 'running'].includes(current.status)) timer = setTimeout(poll, 2000)
+    const node = el('div', { className: 'content-inner' }, ui.pageHeader({ title: `Toplu çalışma ${id.slice(0, 8)}`, breadcrumbs: [{ label: 'Çalışmalar', href: '#/calismalar' }, { label: id.slice(0, 8) }], actions: [cancelButton] }), holder)
+    return { node, cleanup: () => clearTimeout(timer) }
+  })
+
   P.route(/^\/calismalar\/yeni$/, async ({ query }) => {
     if (!P.state.meta.runsEnabled) return disabledPage('Yeni çalışma')
     const meta = P.state.meta
     const groups = [['repo', 'Depo ajanları (agents/)'], ['builtin', 'Claude yerleşik ajanları']]
-    const select = ui.select(groups.map(([group, label]) => ({ label, options: meta.agents.filter((a) => (a.group || 'repo') === group).map((a) => ({ value: a.name, label: `${a.name} — ${a.description.slice(0, 70)}` })) })), { name: 'agent' })
+    const select = ui.select(groups.map(([group, label]) => ({ label, options: meta.agents.filter((a) => (a.group || 'repo') === group).map((a) => ({ value: a.name, label: `${a.name}${a.orchestrates ? ' [orkestratör]' : ''} — ${a.description.slice(0, 70)}` })) })), { name: 'agent' })
     if (query.get('agent')) select.value = query.get('agent')
     const note = el('div', { className: 'hint muted' })
     const showNote = () => { note.textContent = (meta.agents.find((a) => a.name === select.value) || {}).note || '' }
@@ -90,6 +162,8 @@
       }
     } })
 
+    const parallel = meta.batchesEnabled ? parallelCard(meta, task, status) : null
+
     const unavailable = (meta.unavailableAgents || []).length
       ? ui.banner('info', [el('strong', { textContent: 'Burada çalışmayan yerleşik ajanlar: ' }), (meta.unavailableAgents || []).map((u) => `${u.name} (${u.reason})`).join(' ')])
       : null
@@ -100,6 +174,7 @@
       ui.pageHeader({ title: 'Yeni çalışma', breadcrumbs: [{ label: 'Çalışmalar', href: '#/calismalar' }, { label: 'Yeni' }] }),
       ui.banner('warning', 'Her çalıştırma model kullanımı harcar. Ajanlar salt okunur çalışır ve yalnızca bu depoyu görür. Ayrıntılar alttaki terminalde akar.'),
       el('section', { className: 'card' }, el('div', { className: 'card-body' }, el('form', { className: 'form', onsubmit: (event) => event.preventDefault() }, ui.field({ label: 'Ajan', control: select, hint: undefined }), note, ui.field({ label: 'Görev', control: task }), counter), status, el('div', { className: 'btn-row', dataset: { gap: 'top' } }, start, ui.button({ label: 'Vazgeç', variant: 'text', onClick: () => P.go('#/calismalar') })))),
+      parallel,
       unavailable,
     )
     return { node }

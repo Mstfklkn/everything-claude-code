@@ -1,4 +1,4 @@
-import type { AgentClient } from '../client/client.ts'
+import type { AgentClient, BatchClient } from '../client/client.ts'
 import { KNOWN_TOOLS, MODELS, COLORS, RISKY_TOOLS } from '../generator/spec.ts'
 import type { KindName } from '../generator/kinds.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
@@ -45,6 +45,47 @@ function itemRoutes({ store }: ManageDeps): readonly Route[] {
       method: 'POST',
       pattern: new RegExp(`^/api/items/${KIND}$`),
       handler: async ({ params, readBody }) => ({ status: 201, data: await store.create(params.kind as KindName, await readBody()) }),
+    },
+  ]
+}
+
+const MAX_BATCH_AGENTS = 8
+
+const canBatch = (client: AgentClient): client is AgentClient & BatchClient => 'startBatch' in client
+
+function batchClient(client: ManageDeps['client']): AgentClient & BatchClient {
+  const api = requireClient(client)
+  if (!canBatch(api)) throw new ApiError(404, 'Toplu çalıştırma bu bağlantıda yok')
+  return api
+}
+
+function batchRoutes({ registry, client }: ManageDeps): readonly Route[] {
+  return [
+    {
+      method: 'POST',
+      pattern: /^\/api\/batches$/,
+      handler: async ({ readBody }) => {
+        const api = batchClient(client)
+        const body = (await readBody()) as { agents?: unknown; task?: unknown }
+        const agents = Array.isArray(body.agents) ? body.agents : []
+        if (agents.length < 2 || agents.length > MAX_BATCH_AGENTS || agents.some((a) => typeof a !== 'string') || new Set(agents).size !== agents.length) {
+          throw new ApiError(400, `"agents" must list 2 to ${MAX_BATCH_AGENTS} different agents`)
+        }
+        if (agents.some((name) => !registry.get(name as string))) throw new ApiError(404, 'Unknown agent')
+        const task = typeof body.task === 'string' ? body.task.trim() : ''
+        if (task === '' || task.length > MAX_TASK_LENGTH) throw new ApiError(400, `"task" must be 1 to ${MAX_TASK_LENGTH} characters`)
+        return { status: 202, data: await viaClient(() => api.startBatch(agents as string[], task)) }
+      },
+    },
+    {
+      method: 'GET',
+      pattern: /^\/api\/batches\/(?<id>[\w-]+)$/,
+      handler: async ({ params }) => ({ status: 200, data: await viaClient(() => batchClient(client).getBatch(params.id)) }),
+    },
+    {
+      method: 'DELETE',
+      pattern: /^\/api\/batches\/(?<id>[\w-]+)$/,
+      handler: async ({ params }) => ({ status: 200, data: await viaClient(() => batchClient(client).cancelBatch(params.id)) }),
     },
   ]
 }
@@ -96,9 +137,10 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           models: MODELS,
           colors: COLORS,
           schema: EDITABLE,
-          agents: deps.registry.list().map(({ name, description, group, note }) => ({ name, description, group: group ?? 'repo', note })),
+          agents: deps.registry.list().map(({ name, description, group, note, orchestrates }) => ({ name, description, group: group ?? 'repo', note, orchestrates })),
           unavailableAgents: UNAVAILABLE_BUILTINS,
           runsEnabled: deps.client !== undefined,
+          batchesEnabled: deps.client !== undefined && canBatch(deps.client),
           shellEnabled: deps.shellEnabled === true,
           adminEnabled: deps.adminEnabled === true,
           installEnabled: deps.installEnabled === true,
@@ -107,5 +149,6 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
     },
     ...itemRoutes(deps),
     ...runRoutes(deps),
+    ...batchRoutes(deps),
   ]
 }

@@ -312,3 +312,24 @@ test('without the administrator features the console still works for viewing', a
   dom.window.location.hash = '#/ajanlar'
   await until(() => all(dom, 'table.data tbody tr').length === 1, 'list')
 })
+
+test('the new-run page offers parallel runs; the batch page shows each agent and its result as text', async () => {
+  const dom = await page('#/calismalar/yeni')
+  await until(() => all(dom, 'input[name="parallel-agent"]').length >= 2, 'agent boxes')
+  const start = all(dom, 'main button').find((b) => /paralel/.test(b.textContent ?? '')) as HTMLButtonElement
+  assert.equal(start.disabled, true, 'needs at least two agents')
+
+  typeInto(dom, query<HTMLTextAreaElement>(dom, 'textarea[name="task"]') as HTMLTextAreaElement, 'plan it')
+  const boxes = all(dom, 'input[name="parallel-agent"]') as HTMLInputElement[]
+  for (const box of boxes.slice(0, 2)) {
+    box.checked = true
+    box.dispatchEvent(new dom.window.Event('change'))
+  }
+  assert.equal(start.disabled, false)
+  start.click()
+
+  await until(() => dom.window.location.hash === '#/toplu/batch-0001' || /toplu\/batch-0001/.test(dom.window.location.hash), 'batch page')
+  await until(() => /Kısmen|Başarılı|Başarısız/.test(text(dom)) && /broke/.test(text(dom)), 'items')
+  assert.ok(fixture.calls.some((c) => c.startsWith('startBatch ')))
+  assert.equal(dom.window.document.querySelector('main i, main b'), null, 'results and errors are never markup')
+})

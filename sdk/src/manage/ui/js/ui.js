@@ -19,6 +19,7 @@
     succeeded: ['Başarılı', 'success'],
     failed: ['Başarısız', 'error'],
     cancelled: ['İptal edildi', 'warning'],
+    partial: ['Kısmen başarılı', 'warning'], // a batch where some runs failed
   }
   ui.runStatus = (status) => RUN_STATUS[status] || [status, 'neutral']
   ui.statusChip = (status) => ui.chip(...ui.runStatus(status))

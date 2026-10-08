@@ -4,7 +4,8 @@ import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import type { AgentClient } from '../../src/client/client.ts'
+import type { AgentClient, BatchClient } from '../../src/client/client.ts'
+import type { Batch } from '../../src/services/batch-service.ts'
 import type { ClientEvent } from '../../src/client/format.ts'
 import type { AdminDeps } from '../../src/manage/admin/routes.ts'
 import type { Job, JobRunner } from '../../src/manage/deps/jobs.ts'
@@ -46,6 +47,17 @@ export interface FixtureOptions {
   readonly admin?: boolean
 }
 
+const batch = (overrides: Partial<Batch>): Batch => ({
+  id: 'batch-0001',
+  createdAt: Date.now() - 1000,
+  status: 'succeeded',
+  items: [
+    { agent: 'planner', task: 'plan it', runId: 'run-0001-aaaa', status: 'succeeded', result: 'the <b>plan</b>' },
+    { agent: 'architect', task: 'plan it', runId: 'run-0002-bbbb', status: 'failed', error: 'broke <i>here</i>' },
+  ],
+  ...overrides,
+})
+
 const run = (overrides: Partial<Run> = {}): Run => ({ id: 'run-0001-aaaa', agent: 'planner', task: 'plan it', status: 'succeeded', result: 'the <b>plan</b>', createdAt: Date.now() - 60_000, startedAt: Date.now() - 50_000, finishedAt: Date.now() - 40_000, ...overrides })
 
 const EVENTS: readonly ClientEvent[] = [
@@ -74,13 +86,17 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   const apiState = { status: { url: 'http://127.0.0.1:8787', healthy: true, process: { state: 'running', pid: 4242, startedAt: Date.now() - 5000 }, managed: true, external: false } as ApiServiceStatus }
   const mcpState = { status: { available: true, registered: true, connected: true, pathMismatch: false, detail: '--prefix /repo run --silent sdk:mcp' } as McpStatus }
 
-  const client: AgentClient = {
+  const client: AgentClient & BatchClient = {
     listAgents: async () => [],
     startRun: async (agent, task) => (calls.push(`startRun ${agent}`), run({ id: 'run-0002-bbbb', agent, task, status: 'running', result: undefined })),
     listRuns: async () => [run()],
     getRun: async (id) => run({ id }),
     cancelRun: async (id) => (calls.push(`cancel ${id}`), run({ id, status: 'cancelled' })),
     streamEvents: async function* () { for (const event of EVENTS) yield event },
+    startBatch: async (agents, task) => (calls.push(`startBatch ${agents.join(',')}`), batch({ items: agents.map((agent, i) => ({ agent, task, runId: `run-batch-${i}`, status: 'running' as const })), status: 'running' })),
+    getBatch: async () => batch({}),
+    cancelBatch: async () => (calls.push('cancelBatch'), batch({ status: 'cancelled' })),
+    streamBatchEvents: async function* () {},
   }
 
   const apiService: ApiService = {
