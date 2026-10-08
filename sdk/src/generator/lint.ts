@@ -2,7 +2,7 @@ import { parseAgentMarkdown, splitFrontmatter } from '../subagents/load-md.ts'
 import type { CommandSpec, SkillSpec } from './doc-spec.ts'
 import { renderAgent, renderCommand, renderSkill } from './render.ts'
 import { descriptionOverlap, type Described } from './similarity.ts'
-import { EFFORTS, isKnownTool, isRiskyTool, isValidModel, type AgentSpec } from './spec.ts'
+import { EFFORTS, isBuiltinSubagent, isKnownTool, isRiskyTool, isValidModel, type AgentSpec } from './spec.ts'
 
 export interface LintReport {
   readonly errors: readonly string[]
@@ -86,6 +86,7 @@ function descriptionWarnings(description: string, kind: keyof typeof TRIGGER_ADV
 export function delegateProblems(self: string, delegates: readonly string[], existing: readonly Described[]): string[] {
   return delegates.flatMap((name) => {
     if (name === self) return ['An agent cannot delegate to itself']
+    if (isBuiltinSubagent(name)) return [] // Claude Code's own subagents have no file and never delegate
     const found = existing.find((item) => item.name === name)
     if (!found) return [`Unknown delegate: ${name} (there is no agent with that name)`]
     return (found.delegates ?? []).length > 0 ? [`Delegate "${name}" is itself an orchestrator; delegation goes one level deep`] : []

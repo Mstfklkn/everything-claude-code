@@ -1,7 +1,9 @@
 import type { AgentSpec } from './agents.ts'
+import { BUILTIN_SUBAGENTS } from '../generator/spec.ts'
 import { READ_ONLY_TOOLS } from './agents.ts'
 
-function builtin(name: string, subagentType: string, description: string, note: string): AgentSpec {
+function builtin(name: string, description: string, note: string): AgentSpec {
+  const subagentType = BUILTIN_SUBAGENTS[name]
   return {
     name,
     description,
@@ -16,9 +18,9 @@ const SANDBOX = 'Burada salt okunur çalışır: bu depoyu arayıp okuyabilir, b
 
 /** Claude Code's own subagents that are useful inside the read-only sandbox. */
 export const BUILTIN_AGENTS: readonly AgentSpec[] = [
-  builtin('builtin-explore', 'Explore', 'Claude Code yerleşik Explore ajanı: depoda hızlı, salt okunur arama.', SANDBOX),
-  builtin('builtin-general-purpose', 'general-purpose', 'Claude Code yerleşik genel amaçlı ajanı: araştırma ve çok adımlı sorular için.', `${SANDBOX} Kabuk, düzenleme ve web araçları yoktur.`),
-  builtin('builtin-plan', 'Plan', 'Claude Code yerleşik Plan ajanı: uygulama planı hazırlar.', SANDBOX),
+  builtin('builtin-explore', 'Claude Code yerleşik Explore ajanı: depoda hızlı, salt okunur arama.', SANDBOX),
+  builtin('builtin-general-purpose', 'Claude Code yerleşik genel amaçlı ajanı: araştırma ve çok adımlı sorular için.', `${SANDBOX} Kabuk, düzenleme ve web araçları yoktur.`),
+  builtin('builtin-plan', 'Claude Code yerleşik Plan ajanı: uygulama planı hazırlar.', SANDBOX),
 ]
 
 export interface UnavailableAgent {

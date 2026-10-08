@@ -47,6 +47,18 @@ export const MAX_TURNS_LIMIT = 200
 /** Most agents one orchestrator may call. */
 export const MAX_DELEGATES = 6
 
+/**
+ * Claude Code's own subagents an orchestrator may call without an agents/ file, by panel name and real subagent type.
+ * They are always leaves: they cannot call subagents themselves.
+ */
+export const BUILTIN_SUBAGENTS: Readonly<Record<string, string>> = Object.freeze({
+  'builtin-explore': 'Explore',
+  'builtin-general-purpose': 'general-purpose',
+  'builtin-plan': 'Plan',
+})
+
+export const isBuiltinSubagent = (name: string): boolean => Object.hasOwn(BUILTIN_SUBAGENTS, name)
+
 /** A model alias or a full `claude-*` model id. */
 export const isValidModel = (model: string): boolean => MODELS.includes(model) || FULL_MODEL_ID.test(model)
 
