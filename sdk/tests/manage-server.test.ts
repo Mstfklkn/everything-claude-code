@@ -87,6 +87,16 @@ test('the UI files are public and carry a strict content security policy', async
   assert.match((await get('/', {})).headers.get('content-type') ?? '', /text\/html/)
 })
 
+test('the agent graph route returns the agent files as nodes and needs the token', async () => {
+  assert.equal((await get('/api/graph/agents', {})).status, 401)
+  const { data } = (await (await get('/api/graph/agents')).json()) as { data: { nodes: { id: string; role: string; risky: boolean }[]; edges: unknown[]; missing: unknown[] } }
+  const planner = data.nodes.find((n) => n.id === 'planner')
+  assert.equal(planner?.role, 'agent')
+  assert.equal(planner?.risky, false)
+  assert.deepEqual(data.edges, [])
+  assert.deepEqual(data.missing, [])
+})
+
 test('every API route needs the token', async () => {
   for (const p of ['/api/meta', '/api/items', '/api/items/agent/planner', '/api/runs/run-1']) {
     assert.equal((await get(p, {})).status, 401, p)

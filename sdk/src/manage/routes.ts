@@ -6,6 +6,7 @@ import { UNAVAILABLE_BUILTINS } from '../registry/builtin-agents.ts'
 import { ApiError } from '../server/errors.ts'
 import type { Route } from '../server/router.ts'
 import { requireClient, viaClient } from './client-errors.ts'
+import { graphRoutes } from './graph.ts'
 import { EDITABLE } from './item-schema.ts'
 import type { ItemStore } from './items.ts'
 import { runStreamRoute } from './run-stream.ts'
@@ -155,6 +156,7 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
       }),
     },
     ...itemRoutes(deps),
+    ...graphRoutes(deps.store),
     ...runRoutes(deps),
     ...batchRoutes(deps),
   ]

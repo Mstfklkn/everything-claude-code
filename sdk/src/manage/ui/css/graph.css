@@ -1,0 +1,44 @@
+/* Agent graph */
+.graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .graph-layout { grid-template-columns: minmax(0, 1fr); } }
+.graph-main { display: grid; gap: 12px; min-width: 0; }
+.graph-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.graph-toolbar .input { width: 200px; min-height: 32px; }
+.graph-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.graph-filters .btn.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.graph-canvas { height: clamp(420px, 68vh, 760px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.g-svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; }
+.g-svg:active { cursor: grabbing; }
+.g-bg { fill: transparent; }
+.g-section { fill: var(--text-2); font: 600 14px var(--font); }
+
+.g-edge { fill: none; stroke: var(--border-strong); stroke-width: 1.6; transition: opacity 0.12s; }
+.g-edge.active { stroke: var(--accent); stroke-width: 2.4; }
+.g-edge.dim { opacity: 0.15; }
+.g-arrow { fill: var(--border-strong); }
+.g-arrow-active { fill: var(--accent); }
+
+.g-node { cursor: pointer; outline: none; transition: opacity 0.12s; }
+.g-node rect { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; }
+.g-node.orchestrator rect { fill: var(--info-bg); stroke: var(--info); }
+.g-node.subagent rect { fill: var(--success-bg); stroke: var(--success); }
+.g-node:hover rect, .g-node:focus-visible rect { stroke-width: 2.6; }
+.g-node:focus-visible rect { stroke: var(--accent); }
+.g-node.selected rect { stroke: var(--accent); stroke-width: 3; }
+.g-node.dim { opacity: 0.25; }
+.g-node.filtered { opacity: 0.2; }
+.g-node text { text-anchor: middle; pointer-events: none; }
+.g-name { fill: var(--text); font: 600 14px var(--font); }
+.g-sub { fill: var(--text-2); font: 12px var(--font); }
+.g-risk { fill: var(--warning); }
+
+.graph-legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-2); font-size: 13px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-item i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--border-strong); background: var(--surface-2); }
+.legend-item.orchestrator i { background: var(--info-bg); border-color: var(--info); }
+.legend-item.subagent i { background: var(--success-bg); border-color: var(--success); }
+.legend-item.risk i { border-radius: 50%; background: var(--warning); border-color: var(--warning); width: 10px; height: 10px; }
+
+.graph-detail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+.graph-links { margin-top: 12px; }
+.graph-link-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
