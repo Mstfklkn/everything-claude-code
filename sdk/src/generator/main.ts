@@ -7,8 +7,8 @@ import { runGeneratorCli } from './cli.ts'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 
 /** Text-only model call: no tools, no subagents, a small spend cap. Uses your Claude Code login. */
-const ai: AiRunner = (prompt) =>
-  runAgent({ prompt }, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: 0.5, model: 'sonnet' })
+const ai: AiRunner = (prompt, options) =>
+  runAgent({ prompt }, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: 0.5, model: options?.model ?? 'sonnet' })
 
 runGeneratorCli(
   process.argv.slice(2),

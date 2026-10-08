@@ -1,6 +1,7 @@
 import { parseAgentMarkdown, splitFrontmatter } from '../subagents/load-md.ts'
 import type { CommandSpec, SkillSpec } from './doc-spec.ts'
 import { renderAgent, renderCommand, renderSkill } from './render.ts'
+import { descriptionOverlap, type Described } from './similarity.ts'
 import { EFFORTS, isKnownTool, isRiskyTool, isValidModel, MAX_TURNS_LIMIT, type AgentSpec } from './spec.ts'
 
 export interface LintReport {
@@ -12,6 +13,15 @@ export interface LintOptions {
   /** Permit tools that write files, run commands or use the network. */
   readonly allowRiskyTools: boolean
   readonly existingNames: readonly string[]
+  /** Existing items with descriptions; enables the overlap warning. */
+  readonly existing?: readonly Described[]
+}
+
+function overlapWarnings(name: string, description: string, options: LintOptions): string[] {
+  const overlap = descriptionOverlap(description, options.existing ?? [], name)
+  return overlap
+    ? [`Description overlaps with existing "${overlap.name}" (${Math.round(overlap.score * 100)}% of its key words); consider extending that one instead`]
+    : []
 }
 
 const SECRET_PATTERNS: readonly RegExp[] = [
@@ -66,6 +76,7 @@ export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
   if (hasSecret(renderAgent(spec))) errors.push('Possible secret found in the agent text; remove it')
 
   warnings.push(...descriptionWarnings(spec.description))
+  warnings.push(...overlapWarnings(spec.name, spec.description, options))
   warnings.push(...shellMismatch(renderAgent(spec).replace(/^---[\s\S]*?---\n/, ''), spec.tools))
   if (spec.process.length === 0) warnings.push('No process steps defined; the agent has little guidance')
   if (renderAgent(spec).length > MAX_PROMPT_CHARS) warnings.push(`Prompt is long (over ${MAX_PROMPT_CHARS} characters)`)
@@ -136,6 +147,7 @@ function preApprovedToolFindings(tools: readonly string[], options: LintOptions)
 
 interface DocLintInput {
   readonly name: string
+  readonly description: string
   readonly text: string
   readonly allowedTools: readonly string[]
   readonly steps: readonly string[]
@@ -150,6 +162,7 @@ function lintDocument(input: DocLintInput, options: LintOptions): LintReport {
 
   const warnings = [
     ...tools.warnings,
+    ...overlapWarnings(input.name, input.description, options),
     ...(input.adviseOnDescription === undefined ? [] : descriptionWarnings(input.adviseOnDescription, 'skill')),
     ...(input.steps.length === 0 ? ['No steps defined; add the steps Claude should follow'] : []),
   ]
@@ -159,7 +172,7 @@ function lintDocument(input: DocLintInput, options: LintOptions): LintReport {
 /** Policy checks on a validated skill. */
 export function lintSkillSpec(spec: SkillSpec, options: LintOptions): LintReport {
   return lintDocument(
-    { name: spec.name, text: renderSkill(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: spec.description },
+    { name: spec.name, description: spec.description, text: renderSkill(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: spec.description },
     options,
   )
 }
@@ -167,7 +180,7 @@ export function lintSkillSpec(spec: SkillSpec, options: LintOptions): LintReport
 /** Policy checks on a validated slash command. Commands are invoked by name, so no trigger advice. */
 export function lintCommandSpec(spec: CommandSpec, options: LintOptions): LintReport {
   return lintDocument(
-    { name: spec.name, text: renderCommand(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: undefined },
+    { name: spec.name, description: spec.description, text: renderCommand(spec), allowedTools: spec.allowedTools, steps: spec.steps, adviseOnDescription: undefined },
     options,
   )
 }

@@ -1,3 +1,5 @@
+import { isValidModel, MODELS } from './spec.ts'
+
 export type GeneratorCommand = 'help' | 'new' | 'validate' | 'list' | 'show'
 
 export type Kind = 'agent' | 'skill' | 'command'
@@ -20,6 +22,8 @@ export interface GeneratorOptions {
   readonly color?: string
   readonly from?: string
   readonly ai?: string
+  readonly lang?: 'en' | 'tr'
+  readonly draftModel?: string
   readonly dir?: string
   readonly write: boolean
   readonly force: boolean
@@ -59,7 +63,9 @@ new options:
   --color <name>             red blue green yellow purple orange pink cyan
   --from <file.json>         Read the spec from a JSON file
   --ai "<request>"           Let a model draft the text (tools are still yours to choose)
-  --dir <path>               Target directory (default: the repo's agents/)
+  --lang en|tr               With --ai: language of the drafted text (default: the request's)
+  --draft-model <name>       With --ai: model for the draft (default sonnet; alias or claude-* id)
+ --dir <path>               Target directory (default: the repo's agents/)
   --write                    Save the file (otherwise only a preview is shown)
   --force                    Replace an existing agent
   --disable-model-invocation Skills: only run when the user asks by name
@@ -77,6 +83,8 @@ const VALUE_FLAGS: Readonly<Record<string, keyof GeneratorOptions>> = {
   '--color': 'color',
   '--from': 'from',
   '--ai': 'ai',
+  '--lang': 'lang',
+  '--draft-model': 'draftModel',
   '--kind': 'kind',
   '--dir': 'dir',
 }
@@ -130,6 +138,10 @@ export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs
     else positionals.push(argv[i])
   }
 
+  if (options.lang !== undefined && options.lang !== 'en' && options.lang !== 'tr') throw new Error(`Unknown --lang: ${options.lang} (use en or tr)`)
+  if (options.draftModel !== undefined && !isValidModel(options.draftModel)) {
+    throw new Error(`Unknown --draft-model: ${options.draftModel} (use ${MODELS.join(', ')} or a claude-* id)`)
+  }
   if (!KIND_NAMES.includes(options.kind)) throw new Error(`Unknown kind: ${options.kind} (use agent, skill or command)`)
 
   const [command, ...rest] = positionals

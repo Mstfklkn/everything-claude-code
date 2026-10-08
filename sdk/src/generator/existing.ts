@@ -1,0 +1,17 @@
+import fs from 'node:fs'
+
+import { splitFrontmatter } from '../subagents/load-md.ts'
+import type { Kind } from './kinds.ts'
+import type { Described } from './similarity.ts'
+
+/** Name and description of every item already in `dir`. Unreadable files are listed without a description. */
+export function readExisting(kind: Kind, dir: string): readonly Described[] {
+  return kind.names(dir).map((name) => {
+    try {
+      const { meta } = splitFrontmatter(fs.readFileSync(kind.filePath(dir, name), 'utf8'))
+      return { name, description: meta.description ?? '' }
+    } catch {
+      return { name, description: '' }
+    }
+  })
+}

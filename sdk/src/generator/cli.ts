@@ -2,7 +2,9 @@ import fs from 'node:fs'
 
 import { draftWithAi, type AiRunner } from './ai.ts'
 import { parseGeneratorArgs, USAGE, type GeneratorOptions, type ParsedGeneratorArgs } from './args.ts'
+import { readExisting } from './existing.ts'
 import { KINDS, type Kind } from './kinds.ts'
+import type { Described } from './similarity.ts'
 import { TOOL_PRESETS, type ToolPreset } from './spec.ts'
 
 export interface GeneratorIo {
@@ -55,17 +57,56 @@ function flagInput(o: GeneratorOptions): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fields).filter(present))
 }
 
-async function buildInput(options: GeneratorOptions, deps: GeneratorDeps): Promise<Record<string, unknown>> {
+/** The model's draft with the caller's flags on top. An explicit tool list replaces the draft's preset. */
+function mergeDraft(draft: Record<string, unknown>, options: GeneratorOptions): Record<string, unknown> {
+  const flags = flagInput(options)
+  const { toolPreset: _preset, ...withoutPreset } = draft
+  return { ...('tools' in flags ? withoutPreset : draft), ...flags }
+}
+
+/** Problems the model could fix by rewording. Risky tools are the caller's decision, so they are not among them. */
+function draftCheck(options: GeneratorOptions, kind: Kind, existingNames: readonly string[]) {
+  return (draft: Record<string, unknown>): readonly string[] => {
+    const validated = kind.validate(mergeDraft(draft, options))
+    if (!validated.ok) return validated.errors
+    const report = kind.lint(validated.value as never, { allowRiskyTools: true, existingNames })
+    return report.errors
+  }
+}
+
+async function buildInput(
+  options: GeneratorOptions,
+  deps: GeneratorDeps,
+  kind: Kind,
+  existing: readonly Described[],
+): Promise<Record<string, unknown>> {
   if (options.from) return JSON.parse(fs.readFileSync(options.from, 'utf8')) as Record<string, unknown>
   if (options.ai === undefined) return flagInput(options)
   if (!deps.ai) throw new UsageError('AI mode is not configured in this environment')
 
   const preset = (options.tools && options.tools in TOOL_PRESETS ? options.tools : 'read-only') as ToolPreset
-  const draft = await draftWithAi({ description: options.ai, kind: options.kind, toolPreset: preset, run: deps.ai })
-  return { ...draft, ...flagInput(options) }
+  const existingNames = options.force ? [] : existing.map((item) => item.name)
+  const draft = await draftWithAi({
+    description: options.ai,
+    kind: options.kind,
+    toolPreset: preset,
+    run: deps.ai,
+    existing,
+    language: options.lang,
+    model: options.draftModel,
+    check: draftCheck(options, kind, existingNames),
+  })
+  return mergeDraft(draft, options)
 }
 
-function newItem(parsed: ParsedGeneratorArgs, kind: Kind, input: Record<string, unknown>, dir: string, io: GeneratorIo): number {
+function newItem(
+  parsed: ParsedGeneratorArgs,
+  kind: Kind,
+  input: Record<string, unknown>,
+  dir: string,
+  existing: readonly Described[],
+  io: GeneratorIo,
+): number {
   const { options } = parsed
   const validated = kind.validate(input)
   if (!validated.ok) {
@@ -74,7 +115,7 @@ function newItem(parsed: ParsedGeneratorArgs, kind: Kind, input: Record<string, 
   }
 
   const spec = validated.value as never
-  const report = kind.lint(spec, { allowRiskyTools: options.allowRisky, existingNames: options.force ? [] : kind.names(dir) })
+  const report = kind.lint(spec, { allowRiskyTools: options.allowRisky, existingNames: options.force ? [] : existing.map((item) => item.name), existing })
   if (report.errors.length > 0) {
     report.errors.forEach((e) => io.stderr(`error: ${e}\n`))
     return EXIT_FAILED
@@ -140,8 +181,10 @@ async function dispatch(parsed: ParsedGeneratorArgs, deps: GeneratorDeps, io: Ge
       return showItem(parsed.positionals[0], kind, dir, io)
     case 'validate':
       return validateItems(parsed, kind, dir, io)
-    default:
-      return newItem(parsed, kind, await buildInput(parsed.options, deps), dir, io)
+    default: {
+      const existing = readExisting(kind, dir)
+      return newItem(parsed, kind, await buildInput(parsed.options, deps, kind, existing), dir, existing, io)
+    }
   }
 }
 
