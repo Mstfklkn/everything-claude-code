@@ -21,6 +21,7 @@ const AGENT_ONLY: readonly (readonly [keyof GeneratorOptions, string])[] = [
 ]
 const NOT_EDITABLE: readonly (readonly [keyof GeneratorOptions, string])[] = [
   ['role', '--role'], ['purpose', '--purpose'], ['output', '--output'],
+  ['process', '--step'], ['rules', '--rule'], ['responsibilities', '--responsibility'], ['whenToUse', '--when'],
 ]
 
 const has = (value: unknown): boolean => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== false)
@@ -77,6 +78,18 @@ function unsetFields(options: GeneratorOptions, kind: KindName, fields: Fields, 
   return removed
 }
 
+const listOf = (value: FieldValue | undefined): string[] => (Array.isArray(value) ? [...value] : [])
+
+/** Risky tools the agent could use after the change that its deny-list blocked before. */
+function unblockedRiskyTools(next: Fields, meta: Readonly<Record<string, string>>): string[] {
+  if (!('disallowedTools' in next)) return []
+  const blocked = csv(meta.disallowedTools ?? '').filter(isRiskyTool)
+  const stillBlocked = listOf(next.disallowedTools)
+  const granted = 'tools' in next ? listOf(next.tools) : csv(meta.tools ?? '')
+  // With no tools line the agent inherits everything, so any freed tool is usable.
+  return blocked.filter((tool) => !stillBlocked.includes(tool) && (granted.length === 0 || granted.includes(tool)))
+}
+
 export interface EditPlan {
   /** Frontmatter changes; an empty string removes the line. */
   readonly fields: Readonly<Record<string, FieldValue>>
@@ -105,7 +118,10 @@ export function planEdit(options: GeneratorOptions, kind: KindName, currentMeta:
     fields[TOOLS_KEY[kind]] = tools
   }
 
-  const removed = unsetFields(options, kind, fields, errors)
+  const merged: Fields = { ...fields, ...unsetFields(options, kind, fields, errors) }
+  const freed = kind === 'agent' ? unblockedRiskyTools(merged, currentMeta) : []
+  if (freed.length > 0 && !options.allowRisky) errors.push(`Risky tools need --allow-risky-tools: ${freed.join(', ')} would no longer be blocked by disallowedTools`)
+
   if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, value: { fields: { ...fields, ...removed } } }
+  return { ok: true, value: { fields: merged } }
 }

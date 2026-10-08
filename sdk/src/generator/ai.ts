@@ -80,8 +80,15 @@ ${REPLY_RULE}
 
 Do not include tools or a model; permissions are chosen elsewhere.`
 
-/** Fields only the caller may decide; anything the model proposes for them is discarded. */
-const CALLER_ONLY = ['tools', 'toolPreset', 'allowedTools', 'model', 'disableModelInvocation'] as const
+/**
+ * The only fields a model may fill in, per kind (the ones its prompt asks for).
+ * Everything else, such as tools, model, skills or turn limits, is the caller's decision.
+ */
+const MODEL_FIELDS: Readonly<Record<DraftKind, readonly string[]>> = {
+  agent: ['name', 'description', 'role', 'responsibilities', 'process', 'outputFormat', 'rules'],
+  skill: ['name', 'description', 'purpose', 'whenToUse', 'steps', 'rules'],
+  command: ['name', 'description', 'purpose', 'argumentHint', 'steps', 'rules'],
+}
 
 function promptHead(kind: DraftKind, tools: readonly string[]): string {
   if (kind === 'skill') return SKILL_PROMPT
@@ -91,7 +98,7 @@ function promptHead(kind: DraftKind, tools: readonly string[]): string {
 const LANGUAGE_NAMES: Readonly<Record<DraftLanguage, string>> = { en: 'English', tr: 'Turkish' }
 
 /** A closing tag inside data must not be able to end the block it sits in. */
-const neutralise = (text: string, tag: string): string => text.replace(new RegExp(`</${tag}>`, 'gi'), `<\\/${tag}>`)
+const neutralise = (text: string, tag: string): string => text.replace(new RegExp(`<\\s*/\\s*${tag}\\s*>`, 'gi'), `<\\/${tag}>`)
 
 function existingBlock(existing: readonly Described[]): string {
   if (existing.length === 0) return ''
@@ -165,8 +172,8 @@ export function parseArchitectOutput(text: string): Record<string, unknown> {
   throw new Error('Model output did not contain a valid JSON object')
 }
 
-const withoutCallerFields = (parsed: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(parsed).filter(([key]) => !(CALLER_ONLY as readonly string[]).includes(key)))
+const modelFieldsOnly = (parsed: Record<string, unknown>, kind: DraftKind): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(parsed).filter(([key]) => MODEL_FIELDS[kind].includes(key)))
 
 export interface AskOptions {
   readonly prompt: string
@@ -220,7 +227,7 @@ export async function draftWithAi(options: DraftOptions): Promise<Record<string,
     run: options.run,
     model: options.model,
     prepare: (parsed) => {
-      const draft = withoutCallerFields(parsed)
+      const draft = modelFieldsOnly(parsed, kind)
       return kind === 'agent' ? { ...draft, toolPreset: preset } : draft
     },
     check: options.check,

@@ -121,7 +121,12 @@ export async function runGeneratorCli(argv: readonly string[], io: GeneratorIo, 
   try {
     return await dispatch(parsed, deps, io)
   } catch (error) {
-    io.stderr(`${(error as Error).message}\n`)
-    return error instanceof UsageError ? EXIT_USAGE : EXIT_FAILED
+    const code = error instanceof UsageError ? EXIT_USAGE : EXIT_FAILED
+    if (parsed.options.json) {
+      emit(failed([(error as Error).message]), true, io)
+    } else {
+      io.stderr(`${(error as Error).message}\n`)
+    }
+    return code
   }
 }

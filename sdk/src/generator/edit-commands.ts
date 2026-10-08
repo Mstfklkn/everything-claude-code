@@ -6,12 +6,11 @@ import { lineDiff } from './diff.ts'
 import { planEdit } from './edit-plan.ts'
 import { LIMITS, singleLine } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
-import { readItemText } from './existing.ts'
+import { readItemText, tryMeta } from './existing.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import { emit, failed, warningLines, type Outcome } from './outcome.ts'
 import type { Kind } from './kinds.ts'
-import type { LintReport } from './lint.ts'
-import { splitFrontmatter } from '../subagents/load-md.ts'
+import { newSecrets, type LintReport } from './lint.ts'
 
 const MAX_BODY = 20_000
 const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
@@ -19,10 +18,11 @@ const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
 function newErrors(kind: Kind, name: string, before: string, after: string): LintReport {
   const was = kind.lintFile(name, before)
   const now = kind.lintFile(name, after)
-  return { errors: now.errors.filter((e) => !was.errors.includes(e)), warnings: now.warnings }
+  const secret = newSecrets(before, after) ? ['Possible secret found in the new text; remove it'] : []
+  return { errors: [...now.errors.filter((e) => !was.errors.includes(e)), ...secret], warnings: now.warnings }
 }
 
-/** Shows the change, or writes it when asked. The file is re-read first so a concurrent change is never overwritten. */
+/** Shows the change, or writes it when asked. The file is re-read just before the atomic rename; a change in that last instant is not detected. */
 function finish(kind: Kind, dir: string, name: string, before: string, after: string, write: boolean): Outcome {
   const file = kind.filePath(dir, name)
   if (before === after) {
@@ -48,8 +48,9 @@ export function editItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: string, i
   const before = readItemText(kind, dir, name)
   if (before === undefined) return emit(failed([`Not found: ${name}`]), options.json, io)
 
-  const plan = planEdit(options, options.kind, splitFrontmatter(before).meta)
-  if (!plan.ok) return emit(failed(plan.errors), options.json, io)
+  const plan = planEdit(options, options.kind, tryMeta(before))
+  const nameError = options.name === undefined ? [] : ['--name cannot be changed with edit']
+  if (!plan.ok || nameError.length > 0) return emit(failed([...(plan.ok ? [] : plan.errors), ...nameError]), options.json, io)
   if (Object.keys(plan.value.fields).length === 0) throw new UsageError('edit needs at least one change, for example --description, --model, --tools or --unset')
 
   return emit(finish(kind, dir, name, before, applyEdit(before, plan.value.fields), options.write), options.json, io)

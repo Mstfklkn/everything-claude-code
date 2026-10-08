@@ -2,7 +2,7 @@ import { parseAgentMarkdown, splitFrontmatter } from '../subagents/load-md.ts'
 import type { CommandSpec, SkillSpec } from './doc-spec.ts'
 import { renderAgent, renderCommand, renderSkill } from './render.ts'
 import { descriptionOverlap, type Described } from './similarity.ts'
-import { EFFORTS, isKnownTool, isRiskyTool, isValidModel, MAX_TURNS_LIMIT, type AgentSpec } from './spec.ts'
+import { EFFORTS, isKnownTool, isRiskyTool, isValidModel, type AgentSpec } from './spec.ts'
 
 export interface LintReport {
   readonly errors: readonly string[]
@@ -44,6 +44,16 @@ function shellMismatch(text: string, tools: readonly string[]): string[] {
   return hit && !tools.includes('Bash')
     ? [`The text mentions shell commands (for example "${hit}") but Bash is not among the tools; the agent cannot run them`]
     : []
+}
+
+/** Every secret-looking string in a text. */
+const secretsIn = (text: string): string[] =>
+  SECRET_PATTERNS.flatMap((pattern) => [...text.matchAll(new RegExp(pattern.source, 'g'))].map((m) => m[0]))
+
+/** True when `after` holds a secret-looking string that `before` did not. */
+export const newSecrets = (before: string, after: string): boolean => {
+  const known = new Set(secretsIn(before))
+  return secretsIn(after).some((secret) => !known.has(secret))
 }
 
 const hasSecret = (text: string): boolean => SECRET_PATTERNS.some((pattern) => pattern.test(text))
@@ -90,10 +100,10 @@ function sdkFieldErrors(content: string): string[] {
   const { meta } = splitFrontmatter(content)
   const errors: string[] = []
   const turns = meta.maxTurns
-  if (turns !== undefined && !(/^\d+$/.test(turns) && Number(turns) >= 1 && Number(turns) <= MAX_TURNS_LIMIT)) {
-    errors.push(`maxTurns must be a whole number from 1 to ${MAX_TURNS_LIMIT}, got ${JSON.stringify(turns)}`)
+  if (turns !== undefined && !(/^\d+$/.test(turns) && Number(turns) >= 1)) {
+    errors.push(`maxTurns must be a positive whole number, got ${JSON.stringify(turns)}`)
   }
-  if (meta.effort !== undefined && !EFFORTS.includes(meta.effort)) errors.push(`Unknown effort: ${meta.effort}`)
+  if (meta.effort !== undefined && !EFFORTS.includes(meta.effort) && !/^\d+$/.test(meta.effort)) errors.push(`Unknown effort: ${meta.effort}`)
   const denied = (meta.disallowedTools ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   for (const tool of denied.filter((t) => !isKnownTool(t))) errors.push(`Unknown tool in disallowedTools: ${tool}`)
   return errors

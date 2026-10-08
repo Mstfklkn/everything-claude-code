@@ -23,3 +23,12 @@ export function readItemText(kind: Kind, dir: string, name: string): string | un
   const file = kind.filePath(dir, name)
   return SAFE_NAME.test(name) && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined
 }
+
+/** Frontmatter key/value pairs, or none for a file without frontmatter (valid for commands). */
+export function tryMeta(text: string): Record<string, string> {
+  try {
+    return splitFrontmatter(text).meta
+  } catch {
+    return {}
+  }
+}

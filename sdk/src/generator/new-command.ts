@@ -1,18 +1,17 @@
 import fs from 'node:fs'
 
-import { splitFrontmatter } from '../subagents/load-md.ts'
 import { draftWithAi } from './ai.ts'
 import type { GeneratorOptions, ParsedGeneratorArgs } from './args.ts'
 import { lineDiff } from './diff.ts'
 import { planEdit } from './edit-plan.ts'
 import { checkedName } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
-import { readExisting, readItemText } from './existing.ts'
+import { readExisting, readItemText, tryMeta } from './existing.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import type { Kind } from './kinds.ts'
 import { emit, failed, warningLines, type Outcome } from './outcome.ts'
 import { descriptionOverlap, type Described } from './similarity.ts'
-import { TOOL_PRESETS, type ToolPreset } from './spec.ts'
+import { isRiskyTool, TOOL_PRESETS, type ToolPreset } from './spec.ts'
 
 function toolInput(tools: string | undefined, kind: GeneratorOptions['kind']): Record<string, unknown> {
   if (tools === undefined) return {}
@@ -122,15 +121,23 @@ function createItem(options: GeneratorOptions, kind: Kind, input: Record<string,
   return save(kind, dir, options, { name: validated.value.name, content: kind.render(spec), warnings: report.warnings })
 }
 
+/** Risky tools a file grants, or "every tool" for an agent that declares none. */
+function riskyPowers(kind: GeneratorOptions['kind'], meta: Readonly<Record<string, string>>): string[] {
+  const tools = (kind === 'agent' ? meta.tools : meta['allowed-tools'])?.split(',').map((t) => t.trim()).filter(Boolean) ?? []
+  if (kind === 'agent' && tools.length === 0) return ['every tool (none declared; set --tools)']
+  return tools.filter(isRiskyTool)
+}
+
 /** `new --like <name> --name <copy>`: copies an existing item, keeping its body; other flags override its fields. */
 function forkItem(options: GeneratorOptions, kind: Kind, dir: string, existing: readonly Described[]): Outcome {
   if (options.name === undefined) throw new UsageError('--like needs --name for the copy')
+  if (options.ai !== undefined || options.from !== undefined) throw new UsageError('--like cannot be combined with --ai or --from')
   const source = readItemText(kind, dir, options.like ?? '')
   if (source === undefined) return failed([`Not found: ${options.like}`])
 
   const errors: string[] = []
   const name = checkedName({ name: options.name }, errors)
-  const { meta } = splitFrontmatter(source)
+  const meta = tryMeta(source)
   const plan = planEdit(options, options.kind, meta)
   if (!plan.ok) errors.push(...plan.errors)
   if (errors.length > 0 || !plan.ok) return failed(errors)
@@ -141,8 +148,10 @@ function forkItem(options: GeneratorOptions, kind: Kind, dir: string, existing: 
   if (taken.includes(name)) return failed([`"${name}" already exists`])
 
   const report = kind.lintFile(name, content)
+  const risky = riskyPowers(options.kind, tryMeta(content))
+  if (risky.length > 0 && !options.allowRisky) return failed([`Risky tools need --allow-risky-tools: ${risky.join(', ')}`])
   if (report.errors.length > 0) return failed(report.errors)
-  const description = splitFrontmatter(content).meta.description ?? ''
+  const description = tryMeta(content).description ?? ''
   const overlap = descriptionOverlap(description, existing, name)
   const warnings = [...report.warnings, ...(overlap ? [`Description overlaps with existing "${overlap.name}" (${Math.round(overlap.score * 100)}% of its key words); consider giving the copy its own --description`] : [])]
   return save(kind, dir, options, { name, content, warnings })
