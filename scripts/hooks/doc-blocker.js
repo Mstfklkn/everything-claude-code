@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { readHookInput, getClaudeDir } = require('../lib/utils');
 
-const ALLOWED_NAMES = /^(README|CLAUDE|AGENTS|CONTRIBUTING|CHANGELOG|LICENSE|SKILL)\.md$/i;
+const ALLOWED_NAMES = /^(README|CLAUDE|AGENTS|CONTRIBUTING|CHANGELOG|LICENSE|SECURITY|SKILL)\.md$/i;
 const ALLOWED_DIRS = ['.claude', 'docs', 'skills', 'commands', 'agents', 'rules', 'contexts', 'session-notes'];
 
 function isInside(parent, child) {
