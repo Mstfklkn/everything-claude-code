@@ -22,3 +22,27 @@ export function riskOf(kind: KindName, content: string): readonly string[] {
   if (kind === 'agent' && tools.length === 0) return [ALL_TOOLS]
   return tools.filter(isRiskyTool)
 }
+
+const listOf = (value: string | undefined): string[] => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
+
+/**
+ * Risky tools that an agent's deny-list blocked before an edit and no longer blocks after it
+ * (and that the agent can actually use). Removing a block grants the tool just as adding it does.
+ */
+export function unblockedRisks(content: string, next: string): string[] {
+  const metaOf = (text: string): Readonly<Record<string, string>> => {
+    try {
+      return splitFrontmatter(text).meta
+    } catch {
+      return {}
+    }
+  }
+  const before = metaOf(content)
+  const after = metaOf(next)
+  const stillBlocked = listOf(after.disallowedTools)
+  const tools = listOf(after.tools)
+  return listOf(before.disallowedTools)
+    .filter(isRiskyTool)
+    .filter((tool) => !stillBlocked.includes(tool) && (tools.length === 0 || tools.includes(tool)))
+    .map((tool) => `${tool} (artık engellenmiyor)`)
+}

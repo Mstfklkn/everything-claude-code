@@ -12,7 +12,10 @@ import { isAuthorized, isLocalHost } from '../server/middleware/security.ts'
 import { matchRoute } from '../server/router.ts'
 import type { ItemStore } from './items.ts'
 import { createAdminRoutes, type AdminDeps } from './admin/routes.ts'
+import { createGuard } from './admin/guard.ts'
 import { createManageRoutes } from './routes.ts'
+import { studioRoutes } from './studio.ts'
+import type { AiRunner } from '../generator/ai.ts'
 import { staticRoutes, type Asset } from './static.ts'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -39,6 +42,8 @@ export interface ManageServerOptions {
   readonly shell?: ShellOptions
   /** Settings, process control, MCP registration and dependency management. Absent in tests that do not need it. */
   readonly admin?: AdminDeps
+  /** The model runner for the panel's AI features. Present only with --allow-ai (and the administrator key). */
+  readonly ai?: AiRunner
 }
 
 const UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url))
@@ -104,8 +109,9 @@ function checkWrite(req: IncomingMessage): void {
 function createHandler(options: ManageServerOptions) {
   const routes = [
     ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
-    ...createManageRoutes({ ...options, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
+    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
+    ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),
     ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
   ]
   const maxBodyBytes = options.maxBodyBytes ?? 256 * 1024

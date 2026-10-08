@@ -9,7 +9,10 @@ import { splitFrontmatter } from '../subagents/load-md.ts'
 import { applyEdit } from './frontmatter-edit.ts'
 import type { GitInfo, GitState } from './git-info.ts'
 import { MAX_BODY_CHARS, parseEdit, readFields } from './item-schema.ts'
-import { riskOf } from './risk.ts'
+import { riskOf, unblockedRisks } from './risk.ts'
+import { readExisting, tryMeta } from '../generator/existing.ts'
+import { delegateProblems } from '../generator/lint.ts'
+import type { Described } from '../generator/similarity.ts'
 
 export type { GitInfo } from './git-info.ts'
 
@@ -44,6 +47,12 @@ export interface ItemStore {
   /** Creates a new item from a generator spec. Agents are always read-only; skills and commands pre-approve nothing. */
   create(kind: KindName, spec: unknown): Promise<ItemDetail>
   diff(kind: KindName, name: string): Promise<string>
+  /** Name, description and delegates of every item of a kind. */
+  existing(kind: KindName): readonly Described[]
+  /** The text of an existing item. Throws ApiError 404. */
+  read(kind: KindName, name: string): string
+  /** Creates an item from ready-made text (for example a copy). Risky powers need `confirmRisky`. */
+  createFromText(kind: KindName, name: string, content: string, options: { readonly confirmRisky: boolean }): Promise<ItemDetail>
 }
 
 export interface StoreOptions {
@@ -52,6 +61,11 @@ export interface StoreOptions {
 }
 
 const etagOf = (content: string): string => createHash('sha256').update(content).digest('hex').slice(0, 16)
+
+/** What the panel allows in a new item: agents are read-only and skills and commands pre-approve nothing, whatever the caller sends. */
+export function panelSpec(kind: KindName, spec: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return kind === 'agent' ? { ...omit(spec, ['tools']), toolPreset: 'read-only' } : omit(spec, ['allowedTools', 'disableModelInvocation'])
+}
 
 function omit(spec: Readonly<Record<string, unknown>>, keys: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(Object.entries(spec).filter(([key]) => !keys.includes(key)))
@@ -66,6 +80,8 @@ function splitSafely(content: string): { meta: Readonly<Record<string, string>>;
 }
 
 /** Reads and edits agents, skills and commands under `root`. Paths are never taken from callers, only names that exist. */
+const delegatesOf = (text: string): string[] => (tryMeta(text).delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
+
 export function createItemStore({ root, git }: StoreOptions): ItemStore {
   const dirOf = (kind: KindName): string => path.join(root, DIRS[kind])
 
@@ -135,8 +151,14 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
       const added = KINDS[kind].lintFile(name, next).errors.filter((e) => !known.includes(e))
       if (added.length > 0) throw new ApiError(422, `Not saved: ${added.join('; ')}`)
 
+      if (kind === 'agent') {
+        const known = delegateProblems(name, delegatesOf(current), readExisting(KINDS.agent, dirOf('agent')))
+        const added = delegateProblems(name, delegatesOf(next), readExisting(KINDS.agent, dirOf('agent'))).filter((p) => !known.includes(p))
+        if (added.length > 0) throw new ApiError(422, `Not saved: ${added.join('; ')}`)
+      }
+
       const before = riskOf(kind, current)
-      const granted = riskOf(kind, next).filter((risk) => !before.includes(risk))
+      const granted = [...riskOf(kind, next).filter((risk) => !before.includes(risk)), ...(kind === 'agent' ? unblockedRisks(current, next) : [])]
       if (granted.length > 0 && !edit.confirmRisky) {
         throw new ApiError(422, `Needs confirmation: this edit grants ${granted.join(', ')}`)
       }
@@ -148,7 +170,7 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
     async create(kind, spec) {
       if (!KIND_NAMES.includes(kind)) throw new ApiError(404, 'Not found')
       if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) throw new ApiError(400, 'Body must be a JSON object')
-      const input = kind === 'agent' ? { ...omit(spec as Record<string, unknown>, ['tools']), toolPreset: 'read-only' } : omit(spec as Record<string, unknown>, ['allowedTools', 'disableModelInvocation'])
+      const input = panelSpec(kind, spec as Record<string, unknown>)
 
       const result = KINDS[kind].validate(input)
       if (!result.ok) throw new ApiError(422, result.errors.join('; '))
@@ -160,6 +182,25 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
       if (report.errors.length > 0) throw new ApiError(422, report.errors.join('; '))
 
       checkedWrite(kind, name, KINDS[kind].render(result.value as never), false)
+      return detail(kind, name)
+    },
+
+    existing: (kind) => (KIND_NAMES.includes(kind) ? readExisting(KINDS[kind], dirOf(kind)) : []),
+
+    read: (kind, name) => fs.readFileSync(locate(kind, name).file, 'utf8'),
+
+    async createFromText(kind, name, content, { confirmRisky }) {
+      if (!KIND_NAMES.includes(kind)) throw new ApiError(404, 'Not found')
+      const existing = KINDS[kind].names(dirOf(kind))
+      if (existing.includes(name)) throw new ApiError(409, `"${name}" already exists`)
+      if (content.length > MAX_FILE_CHARS) throw new ApiError(422, 'The file would be too large')
+
+      const errors = KINDS[kind].lintFile(name, content).errors
+      if (errors.length > 0) throw new ApiError(422, `Not saved: ${errors.join('; ')}`)
+      const risky = riskOf(kind, content)
+      if (risky.length > 0 && !confirmRisky) throw new ApiError(422, `Needs confirmation: this copy grants ${risky.join(', ')}`)
+
+      checkedWrite(kind, name, content, false)
       return detail(kind, name)
     },
 

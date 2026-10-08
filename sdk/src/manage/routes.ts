@@ -17,6 +17,7 @@ export interface ManageDeps {
   readonly shellEnabled?: boolean
   readonly adminEnabled?: boolean
   readonly installEnabled?: boolean
+  readonly aiEnabled?: boolean
 }
 
 const MAX_TASK_LENGTH = 10_000
@@ -145,6 +146,7 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           shellEnabled: deps.shellEnabled === true,
           adminEnabled: deps.adminEnabled === true,
           installEnabled: deps.installEnabled === true,
+          aiEnabled: deps.aiEnabled === true,
         },
       }),
     },

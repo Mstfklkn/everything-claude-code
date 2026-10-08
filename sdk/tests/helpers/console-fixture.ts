@@ -45,6 +45,8 @@ export interface FixtureOptions {
   readonly installEnabled?: boolean
   readonly shell?: boolean
   readonly admin?: boolean
+  /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
+  readonly ai?: (prompt: string, options?: { model?: string }) => Promise<string>
 }
 
 const batch = (overrides: Partial<Batch>): Batch => ({
@@ -152,6 +154,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     log: () => {},
     shell: shellOptions,
     admin: adminDeps,
+    ai: options.ai,
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
 

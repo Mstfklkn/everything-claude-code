@@ -1,4 +1,4 @@
-import { COLORS, MODELS } from '../generator/spec.ts'
+import { COLORS, EFFORTS, MODELS } from '../generator/spec.ts'
 import type { KindName } from '../generator/kinds.ts'
 import { ApiError } from '../server/errors.ts'
 import type { FieldValue } from './frontmatter-edit.ts'
@@ -24,6 +24,11 @@ export const EDITABLE: Readonly<Record<KindName, readonly FieldDef[]>> = {
     { key: 'tools', label: 'Tools', type: 'list' },
     MODEL,
     { key: 'color', label: 'Color', type: 'choice', choices: COLORS },
+    { key: 'maxTurns', label: 'Max turns', type: 'text', max: 4 },
+    { key: 'effort', label: 'Effort', type: 'choice', choices: EFFORTS },
+    { key: 'skills', label: 'Skills', type: 'list' },
+    { key: 'disallowedTools', label: 'Blocked tools', type: 'list' },
+    { key: 'delegates', label: 'Delegates', type: 'list' },
   ],
   skill: [
     DESCRIPTION,
