@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import { parseGeneratorArgs, USAGE, type GeneratorOptions, type ParsedGeneratorArgs } from './args.ts'
 import { editItem, improveItem } from './edit-commands.ts'
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
-import { readExisting } from './existing.ts'
+import { readExisting, tryMeta } from './existing.ts'
+import { delegateProblems } from './lint.ts'
 import { KINDS, type Kind } from './kinds.ts'
 import { newItem } from './new-command.ts'
 import { emit, failed } from './outcome.ts'
@@ -41,15 +42,19 @@ interface ItemCheck {
   readonly warnings: readonly string[]
 }
 
+const delegatesOf = (text: string): string[] => (tryMeta(text).delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
+
 /** Lints one stored item. With --strict its warnings count as errors. */
 function checkItem(kind: Kind, dir: string, name: string, strict: boolean): ItemCheck {
   const file = kind.filePath(dir, name)
   const report = fs.existsSync(file)
     ? kind.lintFile(name, fs.readFileSync(file, 'utf8'))
     : { errors: [`Not found: ${name}`], warnings: [] as string[] }
+  const delegates = kind.label === 'agent' && fs.existsSync(file) ? delegatesOf(fs.readFileSync(file, 'utf8')) : []
+  const checked = { errors: [...report.errors, ...delegateProblems(name, delegates, readExisting(kind, dir))], warnings: report.warnings }
   return strict
-    ? { name, errors: [...report.errors, ...report.warnings.map((w) => `(--strict) ${w}`)], warnings: [] }
-    : { name, ...report }
+    ? { name, errors: [...checked.errors, ...checked.warnings.map((w) => `(--strict) ${w}`)], warnings: [] }
+    : { name, ...checked }
 }
 
 function validateItems(parsed: ParsedGeneratorArgs, kind: Kind, dir: string, io: GeneratorIo): number {

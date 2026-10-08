@@ -6,11 +6,11 @@ import { lineDiff } from './diff.ts'
 import { planEdit } from './edit-plan.ts'
 import { LIMITS, singleLine } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
-import { readItemText, tryMeta } from './existing.ts'
+import { readExisting, readItemText, tryMeta } from './existing.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import { emit, failed, warningLines, type Outcome } from './outcome.ts'
 import type { Kind } from './kinds.ts'
-import { newSecrets, type LintReport } from './lint.ts'
+import { delegateProblems, newSecrets, type LintReport } from './lint.ts'
 
 const MAX_BODY = 20_000
 const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
@@ -51,6 +51,11 @@ export function editItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: string, i
   const plan = planEdit(options, options.kind, tryMeta(before))
   const nameError = options.name === undefined ? [] : ['--name cannot be changed with edit']
   if (!plan.ok || nameError.length > 0) return emit(failed([...(plan.ok ? [] : plan.errors), ...nameError]), options.json, io)
+  const delegates = plan.value.fields.delegates
+  if (Array.isArray(delegates)) {
+    const problems = delegateProblems(name, delegates, readExisting(kind, dir))
+    if (problems.length > 0) return emit(failed(problems), options.json, io)
+  }
   if (Object.keys(plan.value.fields).length === 0) throw new UsageError('edit needs at least one change, for example --description, --model, --tools or --unset')
 
   return emit(finish(kind, dir, name, before, applyEdit(before, plan.value.fields), options.write), options.json, io)

@@ -24,6 +24,7 @@ function frontmatter(spec: AgentSpec): string {
     ...(spec.maxTurns !== undefined ? [`maxTurns: ${spec.maxTurns}`] : []),
     ...(spec.skills.length > 0 ? [`skills: ${spec.skills.join(', ')}`] : []),
     ...(spec.effort ? [`effort: ${spec.effort}`] : []),
+    ...(spec.delegates.length > 0 ? [`delegates: ${spec.delegates.join(', ')}`] : []),
   ]
   return `---\n${lines.join('\n')}\n---`
 }

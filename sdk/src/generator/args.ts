@@ -26,6 +26,7 @@ export interface GeneratorOptions {
   readonly effort?: string
   readonly disallowTools?: string
   readonly skills: readonly string[]
+  readonly delegates: readonly string[]
   readonly unset: readonly string[]
   readonly lang?: 'en' | 'tr'
   readonly draftModel?: string
@@ -73,6 +74,7 @@ new options:
   --effort <level>           Agents: low medium high xhigh max
   --disallow-tools <list>    Agents: tools to remove, e.g. WebFetch
   --skill <name>             Agents: skill to preload, repeatable
+  --delegate <agent>         Agents: an agent this one may call in parallel when run as an orchestrator, repeatable
   --unset <field>            edit: remove a field (model, color, maxTurns, ...), repeatable
   --model <name>             Agents default to sonnet; commands: sonnet | opus | haiku | inherit
   --color <name>             red blue green yellow purple orange pink cyan
@@ -110,12 +112,13 @@ const VALUE_FLAGS: Readonly<Record<string, keyof GeneratorOptions>> = {
   '--kind': 'kind',
   '--dir': 'dir',
 }
-const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'process' | 'rules' | 'skills' | 'unset'>> = {
+const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'process' | 'rules' | 'skills' | 'unset' | 'delegates'>> = {
   '--when': 'whenToUse',
   '--responsibility': 'responsibilities',
   '--step': 'process',
   '--rule': 'rules',
   '--skill': 'skills',
+  '--delegate': 'delegates',
   '--unset': 'unset',
 }
 const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 'disableModelInvocation' | 'json' | 'strict'>> = {
@@ -141,7 +144,7 @@ function splitEquals(arg: string): [string, string | undefined] {
 /** Parses generator CLI arguments. Throws an Error with a usage-friendly message. */
 export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs {
   const options: Mutable = {
-    kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [], skills: [], unset: [],
+    kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [], skills: [], delegates: [], unset: [],
     write: false, json: false, strict: false, force: false, allowRisky: false, disableModelInvocation: false,
   }
   const positionals: string[] = []

@@ -9,7 +9,8 @@ export function readExisting(kind: Kind, dir: string): readonly Described[] {
   return kind.names(dir).map((name) => {
     try {
       const { meta } = splitFrontmatter(fs.readFileSync(kind.filePath(dir, name), 'utf8'))
-      return { name, description: meta.description ?? '' }
+      const delegates = (meta.delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
+      return { name, description: meta.description ?? '', ...(delegates.length > 0 && { delegates }) }
     } catch {
       return { name, description: '' }
     }

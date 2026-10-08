@@ -12,6 +12,10 @@ export interface AgentSpec {
   readonly note?: string
   /** How many run slots one run of this agent takes (default 1). An orchestrator takes one per helper. */
   readonly weight?: number
+  /** For an orchestrator: the agents it calls in parallel. */
+  readonly orchestrates?: readonly string[]
+  /** Overrides the server's run timeout for this agent. */
+  readonly timeoutMs?: number
 }
 
 export interface AgentRegistry {

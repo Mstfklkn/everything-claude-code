@@ -16,7 +16,7 @@ export function formatEvent(event: ClientEvent): string {
     const error = typeof data.error === 'string' ? ` - ${clean(data.error)}` : ''
     return `[status] ${clean(data.status)}${error}`
   }
-  if (data.kind === 'tool') return `[tool] ${clean(data.name)}`
+  if (data.kind === 'tool') return `[tool] ${clean(data.name)}${typeof data.detail === 'string' ? ` -> ${clean(data.detail)}` : ''}`
   if (data.kind === 'text') return `[text]\n${clean(data.text)}`
   return `[${type}] ${clean(JSON.stringify(data))}`
 }

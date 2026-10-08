@@ -5,6 +5,8 @@ import type { AgentDefinition } from '@anthropic-ai/claude-agent-sdk'
 export interface ParsedAgent {
   readonly name: string
   readonly definition: AgentDefinition
+  /** Agents this one may call as an orchestrator. Not part of the SDK definition; the registry reads it. */
+  readonly delegates: readonly string[]
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
@@ -71,7 +73,7 @@ export function parseAgentMarkdown(content: string): ParsedAgent {
     ...(isEffort(meta.effort) && { effort: meta.effort }),
   }
 
-  return { name: meta.name, definition }
+  return { name: meta.name, definition, delegates: splitList(meta.delegates) ?? [] }
 }
 
 /** Loads every *.md agent in a directory, keyed by agent name. */

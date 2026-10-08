@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { query, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { query, type AgentDefinition, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 
 import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { createPathGuard } from '../hooks/path-guard.ts'
@@ -38,13 +38,34 @@ function agentEnv(): Record<string, string> {
   )
 }
 
+const SUBAGENT_TOOLS = ['Read', 'Grep', 'Glob']
+const SUBAGENT_MAX_TURNS = 50
+
+/**
+ * A subagent runs with at most the read-only tools, whatever its file declares:
+ * never Agent (no further delegation), Bash, Write or an MCP tool. Keys that
+ * widen permissions are dropped.
+ */
+export function clampSubagent(definition: AgentDefinition): AgentDefinition {
+  const declared = (definition.tools ?? []).filter((tool) => SUBAGENT_TOOLS.includes(tool))
+  return {
+    description: definition.description,
+    prompt: definition.prompt,
+    tools: declared.length > 0 ? declared : [...SUBAGENT_TOOLS],
+    ...(definition.model && { model: definition.model }),
+    ...(definition.skills && { skills: definition.skills }),
+    ...(definition.effort !== undefined && { effort: definition.effort }),
+    ...(definition.maxTurns !== undefined && { maxTurns: Math.min(definition.maxTurns, SUBAGENT_MAX_TURNS) }),
+  }
+}
+
 function selectSubagents(names: readonly string[]) {
   const available = loadAgentDefinitions(AGENTS_DIR)
   return Object.fromEntries(
     names.map((name) => {
       const definition = available[name]
       if (!definition) throw new Error(`Unknown subagent: ${name}`)
-      return [name, definition]
+      return [name, clampSubagent(definition)]
     }),
   )
 }

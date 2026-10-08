@@ -1,5 +1,5 @@
 import type { FieldValue } from './frontmatter-edit.ts'
-import { COLORS, EFFORTS, MAX_TURNS_LIMIT, TOOL_PRESETS, checkedModel, isKnownTool, isRiskyTool, type ToolPreset } from './spec.ts'
+import { COLORS, EFFORTS, MAX_DELEGATES, MAX_TURNS_LIMIT, TOOL_PRESETS, checkedModel, isKnownTool, isRiskyTool, type ToolPreset } from './spec.ts'
 import { LIMITS, NAME_PATTERN, singleLine, oneOf, optionalLine, type Result } from './fields.ts'
 import type { GeneratorOptions } from './args.ts'
 import type { KindName } from './kinds.ts'
@@ -11,7 +11,7 @@ const TOOLS_KEY: Readonly<Record<KindName, string>> = { agent: 'tools', skill: '
 
 /** Fields that may be removed with --unset. Description and an agent's tools must stay. */
 const UNSETTABLE: Readonly<Record<KindName, readonly string[]>> = {
-  agent: ['model', 'color', 'disallowedTools', 'maxTurns', 'skills', 'effort'],
+  agent: ['model', 'color', 'disallowedTools', 'maxTurns', 'skills', 'effort', 'delegates'],
   skill: ['allowed-tools', 'disable-model-invocation'],
   command: ['argument-hint', 'allowed-tools', 'model'],
 }
@@ -39,6 +39,7 @@ function wrongKind(options: GeneratorOptions, kind: KindName, errors: string[]):
   if (kind !== 'agent') {
     for (const [key, flag] of AGENT_ONLY) if (has(options[key])) errors.push(`${flag} applies to agents only`)
     if (options.skills.length > 0) errors.push('--skill applies to agents only')
+    if (options.delegates.length > 0) errors.push('--delegate applies to agents only')
   }
   if (kind === 'agent' && options.disableModelInvocation) errors.push('--disable-model-invocation applies to skills only')
   if (kind !== 'command' && options.argumentHint !== undefined) errors.push('--argument-hint applies to commands only')
@@ -63,6 +64,12 @@ function agentFields(options: GeneratorOptions, errors: string[]): Fields {
   if (options.skills.length > 0) {
     for (const name of options.skills.filter((s) => !NAME_PATTERN.test(s))) errors.push(`skills entries must be kebab-case skill names, got ${JSON.stringify(name)}`)
     fields.skills = options.skills
+  }
+  if (options.delegates.length > 0) {
+    for (const name of options.delegates.filter((s) => !NAME_PATTERN.test(s))) errors.push(`delegates entries must be kebab-case agent names, got ${JSON.stringify(name)}`)
+    if (new Set(options.delegates).size !== options.delegates.length) errors.push('delegates has duplicate entries')
+    if (options.delegates.length > MAX_DELEGATES) errors.push(`delegates may have at most ${MAX_DELEGATES} entries`)
+    fields.delegates = options.delegates
   }
   return fields
 }

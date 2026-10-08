@@ -1,6 +1,8 @@
 export interface Described {
   readonly name: string
   readonly description: string
+  /** Agents this one delegates to (only agents have any). */
+  readonly delegates?: readonly string[]
 }
 
 export interface Overlap {

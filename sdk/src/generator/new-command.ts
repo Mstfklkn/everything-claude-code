@@ -7,6 +7,7 @@ import { planEdit } from './edit-plan.ts'
 import { checkedName } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
 import { readExisting, readItemText, tryMeta } from './existing.ts'
+import { delegateProblems } from './lint.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import type { Kind } from './kinds.ts'
 import { emit, failed, warningLines, type Outcome } from './outcome.ts'
@@ -33,6 +34,7 @@ function flagInput(o: GeneratorOptions): Record<string, unknown> {
           effort: o.effort,
           disallowedTools: o.disallowTools?.split(',').map((t) => t.trim()).filter(Boolean),
           skills: o.skills,
+          delegates: o.delegates,
         }
       : o.kind === 'skill'
         ? { ...common, purpose: o.purpose, whenToUse: o.whenToUse, steps: o.process, disableModelInvocation: o.disableModelInvocation || undefined }
@@ -148,6 +150,9 @@ function forkItem(options: GeneratorOptions, kind: Kind, dir: string, existing: 
   if (taken.includes(name)) return failed([`"${name}" already exists`])
 
   const report = kind.lintFile(name, content)
+  const delegates = (tryMeta(content).delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
+  const delegateErrors = options.kind === 'agent' ? delegateProblems(name, delegates, existing) : []
+  if (delegateErrors.length > 0) return failed(delegateErrors)
   const risky = riskyPowers(options.kind, tryMeta(content))
   if (risky.length > 0 && !options.allowRisky) return failed([`Risky tools need --allow-risky-tools: ${risky.join(', ')}`])
   if (report.errors.length > 0) return failed(report.errors)

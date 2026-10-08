@@ -71,6 +71,19 @@ function descriptionWarnings(description: string, kind: keyof typeof TRIGGER_ADV
   ]
 }
 
+/**
+ * Problems with an agent's delegates: each must be an existing agent that is not itself an orchestrator
+ * (delegation goes one level deep). `existing` is every agent in the directory.
+ */
+export function delegateProblems(self: string, delegates: readonly string[], existing: readonly Described[]): string[] {
+  return delegates.flatMap((name) => {
+    if (name === self) return ['An agent cannot delegate to itself']
+    const found = existing.find((item) => item.name === name)
+    if (!found) return [`Unknown delegate: ${name} (there is no agent with that name)`]
+    return (found.delegates ?? []).length > 0 ? [`Delegate "${name}" is itself an orchestrator; delegation goes one level deep`] : []
+  })
+}
+
 /** Policy checks on a validated spec. Errors block writing; warnings are advice. */
 export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
   const errors: string[] = []
@@ -83,6 +96,7 @@ export function lintSpec(spec: AgentSpec, options: LintOptions): LintReport {
     warnings.push(`This agent can change files, run commands or use the network: ${risky.join(', ')}`)
   }
   if (options.existingNames.includes(spec.name)) errors.push(`An agent named "${spec.name}" already exists`)
+  if (options.existing) errors.push(...delegateProblems(spec.name, spec.delegates, options.existing))
   const text = renderAgent(spec)
   if (hasSecret(text)) errors.push('Possible secret found in the agent text; remove it')
 

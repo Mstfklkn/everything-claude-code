@@ -82,12 +82,13 @@ async function consume(
 }
 
 export function createRunExecutor(deps: RunExecutorDeps): RunExecutor {
-  const { repo, bus, timeoutMs, now, log } = deps
+  const { repo, bus, now, log } = deps
   // Bookkeeping only: this map is intentionally mutable. Run records are immutable.
   const controllers = new Map<string, AbortController>()
   const transition = createTransition(deps)
 
   const execute: RunExecutor['execute'] = async (run, spec) => {
+    const timeoutMs = spec.timeoutMs ?? deps.timeoutMs
     const controller = new AbortController()
     controllers.set(run.id, controller)
     // The run ends at the deadline even if the stream ignores abort; the slot is

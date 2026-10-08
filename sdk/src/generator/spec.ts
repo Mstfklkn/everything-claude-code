@@ -44,6 +44,8 @@ export const MODELS: readonly string[] = ['sonnet', 'opus', 'haiku', 'fable', 'i
 const FULL_MODEL_ID = /^claude-[A-Za-z0-9][A-Za-z0-9._-]*(\[[a-z0-9]+\])?$/
 export const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 export const MAX_TURNS_LIMIT = 200
+/** Most agents one orchestrator may call. */
+export const MAX_DELEGATES = 6
 
 /** A model alias or a full `claude-*` model id. */
 export const isValidModel = (model: string): boolean => MODELS.includes(model) || FULL_MODEL_ID.test(model)
@@ -77,6 +79,8 @@ export interface AgentSpec {
   /** Names of skills preloaded into the agent's context. */
   readonly skills: readonly string[]
   readonly effort?: string
+  /** Agents this one may call in parallel when it runs as an orchestrator in the agent API. */
+  readonly delegates: readonly string[]
 }
 
 export type { Result } from './fields.ts'
@@ -133,6 +137,15 @@ function skillNames(raw: Raw, errors: string[]): readonly string[] {
   return names
 }
 
+function delegateNames(raw: Raw, ownName: string, errors: string[]): readonly string[] {
+  const names = list(raw, 'delegates', errors)
+  for (const name of names.filter((n) => !NAME_PATTERN.test(n))) errors.push(`delegates entries must be kebab-case agent names, got ${JSON.stringify(name)}`)
+  if (new Set(names).size !== names.length) errors.push('delegates has duplicate entries')
+  if (names.includes(ownName)) errors.push('An agent cannot delegate to itself')
+  if (names.length > MAX_DELEGATES) errors.push(`delegates may have at most ${MAX_DELEGATES} entries`)
+  return names
+}
+
 /**
  * Validates untrusted input (CLI flags, a JSON file, model output) and returns a
  * normalised, frozen spec with safe defaults (read-only tools, sonnet). Reports
@@ -160,7 +173,9 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
     maxTurns: maxTurns(raw, errors),
     skills: skillNames(raw, errors),
     effort: oneOf(raw, 'effort', EFFORTS, undefined, errors),
+    delegates: [] as readonly string[],
   }
+  spec.delegates = delegateNames(raw, spec.name, errors)
 
   if (errors.length > 0) return { ok: false, errors }
   return {
@@ -173,6 +188,7 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
       tools: Object.freeze([...spec.tools]),
       disallowedTools: Object.freeze([...spec.disallowedTools]),
       skills: Object.freeze([...spec.skills]),
+      delegates: Object.freeze([...spec.delegates]),
     }),
   }
 }
