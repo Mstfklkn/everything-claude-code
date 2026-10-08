@@ -53,6 +53,9 @@ npm run sdk:agent -- list               # list agents
 npm run sdk:agent -- show <name>        # print an agent
 npm run sdk:agent -- validate           # check every agent
 npm run sdk:agent -- new --ai "<request>"   # let a model draft the text (uses your Claude Code login)
+npm run sdk:agent -- edit <name> --model opus      # change frontmatter fields only (preview; add --write to save)
+npm run sdk:agent -- improve <name> --ai "<request>"   # a model rewrites the body (diff preview)
+npm run sdk:agent -- new --like <name> --name <copy>   # copy an existing agent
 ```
 
 ## Notes

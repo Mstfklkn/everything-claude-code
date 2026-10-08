@@ -61,7 +61,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 |---|---|
 | `npm run sdk:serve` | Start the local agent API (reads `.env`) |
 | `npm run sdk:client -- <agent> "<task>"` | Run a task through the API and watch it live |
-| `npm run sdk:agent -- <command>` | Generator: `new`, `validate`, `list`, `show` |
+| `npm run sdk:agent -- <command>` | Generator: `new`, `edit`, `improve`, `validate`, `list`, `show` |
 | `npm run sdk:manage` | Management console on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) and `-- --allow-install` for package updates |
 | `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
 | `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
@@ -111,7 +111,7 @@ Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`).
 | `sdk:typecheck` | `tsc -p tsconfig.json` | Type-checks `sdk/` (`noEmit`, nothing is written) |
 | `sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Local agent API, `127.0.0.1:8787` |
 | `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
-| `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `validate`, `list`, `show`) |
+| `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `edit`, `improve`, `validate`, `list`, `show`) |
 | `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management console, `127.0.0.1:8788`. Flags after `--`: `--allow-shell` (real shell, macOS), `--allow-install` (package updates) |
 | `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
 | `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
@@ -414,6 +414,12 @@ npm run sdk:agent -- new ... --write                    # save (the default is a
 npm run sdk:agent -- new --kind skill --ai "a skill for safe database migrations"   # a model drafts the text
 npm run sdk:agent -- validate [--kind skill]            # check what already exists
 npm run sdk:agent -- list | show <name> [--kind ...]
+
+# change an existing item
+npm run sdk:agent -- edit sql-reviewer --model opus --max-turns 12 --write     # frontmatter only; body untouched
+npm run sdk:agent -- edit sql-reviewer --unset color --write
+npm run sdk:agent -- improve sql-reviewer --ai "be stricter about locks"      # a model rewrites the body; diff preview
+npm run sdk:agent -- new --like sql-reviewer --name pg-reviewer --description "..."   # copy under a new name
 ```
 
 - **Preview by default.** Nothing is written without `--write`; an existing item is never replaced without `--force`. Names are unique per kind.
@@ -421,6 +427,10 @@ npm run sdk:agent -- list | show <name> [--kind ...]
 - **Validation.** Kebab-case names, single-line frontmatter values (no injection), known tools and models, secret scan, name collisions, and advice on weak descriptions or missing steps. Agents whose text relies on shell commands (for example `git diff`) without having Bash are flagged. Files are written atomically and never through a symlink.
 - **`--ai` mode** asks a model (no tools, small spend cap) for the text only. For agents the prompt lists the tools the agent will have so the steps stay feasible. The model cannot choose tools, permissions or the model name; its output goes through the same validation before anything is saved.
 - **`validate` on existing files.** Unknown tools, unknown models, secrets and name mismatches are errors. A skill or command without frontmatter or description is only a warning: it works, but Claude Code does not list it without a description. At the time of writing 11 of this repo's 18 commands are in that state, so `npm run sdk:agent -- validate --kind command` is a quick way to find them.
+- **More agent fields.** Besides name, description, tools, model and color, agents can set `disallowedTools`, `maxTurns`, `skills` and `effort` (`--disallow-tools`, `--max-turns`, `--skill`, `--effort`, or the same keys in a `--from` JSON file). They are written only when given, so default output is unchanged, and `src/subagents/load-md.ts` passes them to the SDK. `model` accepts `fable` and any full `claude-*` id; MCP tools (`mcp__server__tool`) are accepted but count as risky.
+- **`--ai` repair and context.** If the model's reply is not JSON or fails validation (for example the name is taken), it gets exactly one repair pass with the problems listed. It also sees the names and descriptions of existing items, so it avoids duplicates; a description that overlaps an existing one by half or more of its key words produces a warning. `--lang tr|en` sets the language of the text and `--draft-model` the model (default `sonnet`). Risky tools are never part of a repair: only the caller grants them.
+- **`edit` and `improve`.** Both show a diff and write only with `--write`, atomically, and refuse when the file changed in between. `edit` changes frontmatter fields only; granting a risky tool the file does not already have needs `--allow-risky-tools`, and an agent's `tools` cannot be removed (that would give it every tool). `improve` lets a model replace the body and, optionally, the description; tools, model and other keys stay. Errors the file already had do not block an edit; new ones do. `new --force` also previews a diff against the file it replaces.
+- **Scripting.** `--json` prints one JSON object (errors included, on stdout) for `list`, `show`, `validate`, `new`, `edit` and `improve`. `validate --strict` makes warnings fail too.
 - A generated item appears in other Claude Code sessions only after the plugin is updated; the installed copy is a cached snapshot.
 
 ## Testing

@@ -650,6 +650,10 @@ npm run sdk:agent -- new ... --write                           # kaydet
 npm run sdk:agent -- new --kind skill --ai "güvenli veritabanı migration'ları için bir skill"
 npm run sdk:agent -- validate --kind command                   # var olanları denetle
 npm run sdk:agent -- list | show <ad>                          # --kind agent|skill|command
+npm run sdk:agent -- edit <ad> --model opus --max-turns 12 --write   # yalnızca ön yazı; gövdeye dokunmaz (önce diff gösterir)
+npm run sdk:agent -- improve <ad> --ai "kilitler konusunda daha sıkı ol"   # model gövdeyi yeniden yazar; diff önizlemesi
+npm run sdk:agent -- new --like <ad> --name <yeni-ad> --description "..."  # var olanın kopyası
+npm run sdk:agent -- validate --strict --json                      # uyarılar da hata sayılır; makine okunur çıktı
 ```
 
 - **Dil:** Şablon İngilizce üretilir (`You are <role>.`, `## Process` ...). Mevcut ajanlarınızla tutarlı olması için `--role`, `--step`, `--rule` ve `--description` değerlerini İngilizce yazın; `description` içinde ne zaman kullanılacağını (`Use PROACTIVELY when ...`) belirtin, Claude ajanı buna bakarak seçer.
@@ -657,6 +661,7 @@ npm run sdk:agent -- list | show <ad>                          # --kind agent|sk
 - **En az yetki:** Ajanlar varsayılan olarak salt okunurdur (`Read`, `Grep`, `Glob`). `Write`, `Edit`, `Bash`, `NotebookEdit` ve web araçları `--allow-risky-tools` ister ve her zaman uyarı üretir. Skill ve komutlardaki `allowed-tools`, aracı **izin sormadan** çalıştırır, bu yüzden varsayılan olarak boştur.
 - **Doğrulama:** kebab-case ad, tek satırlı ön yazı değerleri (enjeksiyon engeli), bilinen araç ve model, sır taraması, ad çakışması, zayıf açıklama ve eksik adım uyarıları. Metni kabuk komutlarına (`git diff` gibi) dayanan ama `Bash` aracı olmayan ajan uyarılır.
 - **`--ai` modu:** Taslak metni bir model yazar (araçsız, küçük harcama sınırıyla). Model araç, izin veya model adı **seçemez**; çıktı aynı doğrulamadan geçmeden hiçbir şey kaydedilmez. Claude Code girişinizle çalışır ve kullanım limitinizden harcar.
+- **Yeni alanlar ve `--ai`:** Ajanlar `disallowedTools`, `maxTurns`, `skills`, `effort` alanlarını da alabilir (`--disallow-tools`, `--max-turns`, `--skill`, `--effort`); verilmezse çıktı değişmez. `--ai`, geçersiz yanıtı bir kez düzeltmeye çalışır, var olan öğeleri görür (aynı işi yapan açıklama uyarı üretir), `--lang tr|en` ve `--draft-model` kabul eder. `edit` ve `improve` her zaman önce diff gösterir, `--write` olmadan yazmaz; yeni riskli araç vermek `--allow-risky-tools` ister.
 - **`validate` bulguları:** Bilinmeyen araç veya model, sır ve ad uyuşmazlığı hatadır. Ön yazısı veya `description` alanı olmayan skill ya da komut yalnızca uyarıdır: çalışır ama Claude Code açıklaması olmayan komutu listelemez. Bu repoda 18 komutun 11'inde ön yazı yok; `npm run sdk:agent -- validate --kind command` bunları gösterir.
 
 > **Dikkat:** `/new-*` komutları `npm run sdk:agent` çalıştırır, yani bu reponun klonunda `npm install` yapılmış olmalıdır. Eklentiyi başka bir projeye kursanız bile üretici o projede çalışmaz. Üretilen öğe de diğer oturumlarda ancak eklenti güncellenince görünür (kurulu kopya bir önbellek anlık görüntüsüdür).
