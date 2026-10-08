@@ -13,8 +13,8 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates |
-| Limits | 2 concurrent runs, 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
+| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates, `--allow-ai` AI drafts (spends model usage) and `--allow-config-edit` editing of hooks and the MCP catalog |
+| Limits | 2 concurrent runs (`AGENT_MAX_CONCURRENT`, 1 to 8), 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
 
@@ -104,6 +104,9 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | "Güncellemeleri denetle" reports problems | No network, or npm could not answer | The page lists why; try again online. Nothing was changed |
 | There are no update buttons on the Dependencies page | Updates are off by default | Restart with `npm run sdk:manage -- --allow-install` |
 | After a package update something broke | The update changed `package.json` and `package-lock.json` | `git checkout -- package.json package-lock.json && npm ci` (this also discards your own uncommitted changes to those two files) |
+| The Ajan Grafı says an agent "alt ajan ekleyemez (tek seviye)" | The agent is called by an orchestrator, and delegation goes one level deep | Remove it from that orchestrator's subagents first, or give the subagents to the orchestrator instead |
+| The Ajan Grafı warns "Bulunamayan alt ajan veya skill" | A `delegates:` or `skills:` entry names a file that does not exist (yet) | Create the agent or skill, or remove the entry on the agent's edit page. Editing in the graph keeps such entries |
+| The graph cannot create an agent named `builtin-...` or `general-purpose` | Those names are reserved for Claude Code's built-in subagents | Pick another name |
 | Panel save fails with a conflict message | The file changed on disk after you opened it | Click "Yeniden yükle" and redo the edit |
 | Panel save says "Needs confirmation" | The edit grants a risky tool or clears an agent's tools | Tick the confirmation in the page if that is what you want |
 | The panel terminal prints `[bağlantı koptu]` | The live stream to the panel dropped | It falls back to polling and still prints the result; if the status stays `running`, check `npm run sdk:serve` and the run's timeout |

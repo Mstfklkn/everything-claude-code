@@ -57,13 +57,13 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
-| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Flags after `--`: `--allow-shell` (opt-in real shell, macOS) and `--allow-install` (package updates from the Dependencies page) |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Opt-in flags after `--`, all off by default: `--allow-shell` (real shell, macOS), `--allow-install` (package updates from the Dependencies page), `--allow-ai` (AI drafts; spends model usage) and `--allow-config-edit` (edit hooks and the MCP catalog) |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
 Arguments go after `--`, for example `npm run sdk:client -- planner "add caching"`.
 
-`./start-panel.sh` in the repo root is not an npm script: it prepares and starts `npm run sdk:manage` and opens the browser (`--shell`, `--install`, `--no-open`, `--port N`, `--help`). It must stay compatible with bash 3.2 (the macOS default); its tests are `sdk/tests/start-script.test.ts`.
+`./start-panel.sh` in the repo root is not an npm script: it prepares and starts `npm run sdk:manage` and opens the browser (`--shell`, `--install`, `--ai`, `--config`, `--all` for shell + install + config without the paid AI, `--no-open`, `--port N`, `--help`). It must stay compatible with bash 3.2 (the macOS default); its tests are `sdk/tests/start-script.test.ts`.
 
 ## Environment
 
@@ -75,6 +75,9 @@ Defined in `.env.example`; `.env` is loaded automatically by the `sdk:*` scripts
 | `AGENT_API_PORT` | No | Integer 1 to 65535; default `8787` | Port the API listens on (always `127.0.0.1`) |
 | `AGENT_API_URL` | No | Local `http(s)` URL; default `http://127.0.0.1:8787` | Where the client and the MCP bridge connect. Non-local addresses are refused so the token cannot leave the machine |
 | `MANAGE_PORT` | No | Integer 1 to 65535; default `8788` | Port of the management panel (always `127.0.0.1`) |
+| `AGENT_MAX_CONCURRENT` | No | Integer 1 to 8; default `2` | How many runs go at once. Each run uses model usage |
+| `AGENT_MAX_QUEUED` | No | Integer 0 to 100; default `20` | How many runs may wait in line |
+| `AGENT_MAX_BATCH_USD` | No | Number of US dollars; default `8` | Worst-case cost of one batch (the sum of its runs' budget caps; a run is capped at 1 USD, an orchestrator at 3) |
 | `ANTHROPIC_API_KEY` | No | API key | Alternative to your Claude Code login; leave empty to use the login |
 
 Variables read by the hook scripts (not in `.env.example`; set them in your shell):
@@ -90,7 +93,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 
 | Suite | Location | What it covers |
 |---|---|---|
-| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management console (server, settings, services, jobs, and jsdom tests that load the whole page and click through it, including the terminal commands), agent registry, the `start-panel.sh` launcher, and the real shell (needs macOS; those tests are skipped elsewhere) |
+| SDK | `sdk/tests/*.test.ts` (`node:test`) | Runner and sandbox options, path-guard hook, API server, services, client and CLI, generator, MCP bridge, management console (server, settings, services, jobs, the agent graph, and jsdom tests that load the whole page and click through it, including the terminal commands), agent registry, the `start-panel.sh` launcher, and the real shell (needs macOS; those tests are skipped elsewhere) |
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.
