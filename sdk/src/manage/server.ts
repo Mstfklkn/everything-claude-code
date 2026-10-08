@@ -47,6 +47,8 @@ export interface ManageServerOptions {
   readonly admin?: AdminDeps
   /** The model runner for the panel's AI features. Present only with --allow-ai (and the administrator key). */
   readonly ai?: AiRunner
+  /** The most one AI request can spend (a draft plus one repair), shown before the person confirms. */
+  readonly aiMaxCostUsd?: number
   /** The project's own files (settings, rules, hooks, MCP catalog). Absent in tests that do not need them. */
   readonly project?: ProjectPaths
   /** git status and diff for the project's files. */
@@ -118,7 +120,7 @@ function checkWrite(req: IncomingMessage): void {
 function createHandler(options: ManageServerOptions) {
   const routes = [
     ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
-    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
+    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, aiMaxCostUsd: options.aiMaxCostUsd ?? 1, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
     ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
     ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),

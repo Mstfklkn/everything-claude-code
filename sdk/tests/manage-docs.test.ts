@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { TOKEN, startConsole, type Fixture } from './helpers/console-fixture.ts'
+import { ADMIN, TOKEN, startConsole, type Fixture } from './helpers/console-fixture.ts'
 
 let fixture: Fixture
 beforeEach(async () => {
@@ -12,10 +12,12 @@ beforeEach(async () => {
 afterEach(() => fixture.close())
 
 async function call(method: string, url: string, body?: unknown, token: string | null = TOKEN) {
+  // Saving needs the administrator key and a confirmation; reading does not.
+  const write = method === 'PUT'
   const res = await fetch(fixture.base + url, {
     method,
-    headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json', ...(write && { 'x-admin-key': ADMIN }) },
+    body: body === undefined ? undefined : JSON.stringify(write && typeof body === 'object' && body !== null ? { confirm: true, ...body } : body),
   })
   const json = (await res.json()) as { data?: any; error?: string }
   return { status: res.status, data: json.data, error: json.error }

@@ -43,7 +43,8 @@ function check(group: string, name: string, value: unknown): { value: unknown } 
   }
   const range = PROJECT_SETTING_LIMITS[`${group}.${name}`]
   if (!range) return { problem: `Unknown setting: ${group}.${name}` }
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
+  const whole = name === 'maxTurns' && typeof value === 'number' && !Number.isInteger(value)
+  if (whole || typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1]) {
     return { problem: `${group}.${name} must be a number from ${range[0]} to ${range[1]}` }
   }
   return { value }

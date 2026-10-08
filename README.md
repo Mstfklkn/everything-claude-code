@@ -730,8 +730,10 @@ npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından pake
 **Tek komutla aç.** Adresi elle kopyalamak istemezseniz kökteki [`start-panel.sh`](start-panel.sh) bu README'deki adımları sizin yerinize yapar: Node sürümünü denetler (22.9 ve üstü), `node_modules` yoksa `npm ci` çalıştırır, `.env` yoksa `.env.example`'dan rastgele bir `AGENT_API_TOKEN` ile oluşturur (izin 600; yalnızca git `.env`'i yok sayıyorsa, var olan `.env`'e asla dokunmaz), paneli başlatır ve anahtarlı adresi tarayıcıda açar. `Ctrl+C` paneli ve başlattığı her şeyi durdurur.
 
 ```bash
-./start-panel.sh                       # yalnız konsol (kabuk ve paket güncelleme kapalı)
+./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı; hiç ücretli çağrı yapmaz)
 ./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
+./start-panel.sh --ai                  # + yapay zekâ ile taslak ve yeniden yazma (ÜCRETLİ: her istek model kullanımı harcar)
+./start-panel.sh --config              # + kanca (hooks) ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz; betik seçilir, anahtar yer tutucudur)
 ./start-panel.sh --no-open --port 8790 # tarayıcıyı açma, başka bir portta çalış
 ```
 

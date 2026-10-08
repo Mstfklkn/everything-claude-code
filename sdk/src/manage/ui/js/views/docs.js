@@ -31,9 +31,11 @@
       const diffBox = el('div')
       const save = ui.button({ label: 'Kaydet', variant: 'primary', icon: 'check', onClick: async () => {
         P.clear(status)
+        if (!P.state.adminKey) { status.append(ui.banner('error', P.settingsHub.NEEDS_ADMIN)); return }
+        if (!(await P.dialog({ title: 'Dosyayı kaydet', body: `${group}/${name}.md dosyasının tamamı değiştirilecek. Bu metin eklentiyi kuran oturumlarda talimat olarak okunur.`, confirmLabel: 'Kaydet' }))) return
         save.disabled = true
         try {
-          await P.api('PUT', `/api/docs/${group}/${name}`, { etag: doc.etag, content: editor.value })
+          await P.api('PUT', `/api/docs/${group}/${name}`, { etag: doc.etag, content: editor.value, confirm: true }, { admin: true })
           P.toast(`Kaydedildi. ${PLUGIN_NOTE}`)
           P.go(`#/ayarlar/${segment}?dosya=${name}`)
         } catch (error) {

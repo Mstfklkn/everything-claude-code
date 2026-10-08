@@ -7,6 +7,7 @@ import { ApiError } from '../server/errors.ts'
 import type { Route } from '../server/router.ts'
 import type { Guard } from './admin/guard.ts'
 import { panelSpec, type ItemStore } from './items.ts'
+import { etagOf } from './project/file-io.ts'
 import { splitFrontmatter } from '../subagents/load-md.ts'
 
 export interface StudioDeps {
@@ -127,7 +128,7 @@ export function studioRoutes({ store, ai, guard }: StudioDeps): readonly Route[]
         const { request, language, model } = aiRequest(body)
 
         const before = store.read(kind, params.name)
-        const etag = (await store.get(kind, params.name)).etag
+        const etag = etagOf(before)
         const after = await exclusively(() =>
           improveContent({ kind: KINDS[kind], kindName: kind as DraftKind, name: params.name, before, request, run, model, language }),
         ).catch((error: unknown) => {

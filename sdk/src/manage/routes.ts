@@ -18,6 +18,7 @@ export interface ManageDeps {
   readonly adminEnabled?: boolean
   readonly installEnabled?: boolean
   readonly aiEnabled?: boolean
+  readonly aiMaxCostUsd?: number
   readonly configEditEnabled?: boolean
 }
 
@@ -148,6 +149,7 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           adminEnabled: deps.adminEnabled === true,
           installEnabled: deps.installEnabled === true,
           aiEnabled: deps.aiEnabled === true,
+          aiMaxCostUsd: deps.aiMaxCostUsd ?? 1,
           configEditEnabled: deps.configEditEnabled === true,
         },
       }),

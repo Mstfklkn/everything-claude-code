@@ -108,7 +108,7 @@
     const language = ui.select([{ value: '', label: 'Dil: isteğin dili' }, { value: 'tr', label: 'Türkçe' }, { value: 'en', label: 'English' }], { name: 'ai-language' })
     const model = ui.select(MODELS.map((m) => ({ value: m, label: `Model: ${m}` })), { name: 'ai-model' })
     const confirm = el('input', { type: 'checkbox', name: 'ai-confirm' })
-    const ack = el('label', { className: 'switch' }, confirm, 'Bu isteğin model kullanımı harcayacağını biliyorum (en çok 0,5 USD).')
+    const ack = el('label', { className: 'switch' }, confirm, `Bu isteğin model kullanımı harcayacağını biliyorum (en çok ${P.state.meta.aiMaxCostUsd} USD: taslak ve gerekirse bir düzeltme).`)
     return { language, model, confirm, ack, body: () => ({ confirm: confirm.checked, ...(language.value && { language: language.value }), model: model.value }) }
   }
 

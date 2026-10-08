@@ -57,7 +57,12 @@ export function configRoutes({ paths, guard, tickets, editable }: ConfigRouteDep
     if (!isObject(body) || typeof body.etag !== 'string') throw new ApiError(400, '"etag" is required')
     const text = readManaged(target.file)
     if (etagOf(text) !== body.etag) throw new ApiError(409, 'The file changed since you opened it. Reload it and apply your edit again.')
-    const built = target.build(text, body[target.field])
+    let built: Built
+    try {
+      built = target.build(text, body[target.field])
+    } catch {
+      throw new ApiError(422, `${target.name === 'hooks' ? 'hooks.json' : 'mcp-servers.json'} is not valid JSON; fix it by hand first`)
+    }
     if (!built.ok) throw new ApiError(400, built.errors.join('; '))
     return { text, content: built.content }
   }

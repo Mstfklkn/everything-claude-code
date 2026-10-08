@@ -67,7 +67,7 @@ export function availableScripts(paths: ProjectPaths): string[] {
     : []
 }
 
-const EDIT_KEYS = ['event', 'matcher', 'description', 'script']
+const EDIT_KEYS = ['event', 'matcher', 'description', 'script', 'from']
 
 /**
  * Builds the new hooks.json from the list the page sends. A command can only be a script that
@@ -79,8 +79,11 @@ export function buildHooks(text: string, request: unknown, scripts: readonly str
   if (!Array.isArray(request)) return { ok: false, errors: ['"hooks" must be a list'] }
   if (request.length > MAX_HOOKS) return { ok: false, errors: [`A hook list may have at most ${MAX_HOOKS} entries`] }
 
+  const knownEvents = [...new Set([...HOOK_EVENTS, ...old.map((o) => o.event)])]
+  const rows = hookRows(text)
   const errors: string[] = []
   const kept = new Set<number>()
+  const usedFrom = new Set<number>()
   const grouped = new Map<string, unknown[]>()
   const add = (event: string, entry: unknown): void => void grouped.set(event, [...(grouped.get(event) ?? []), entry])
 
@@ -92,7 +95,7 @@ export function buildHooks(text: string, request: unknown, scripts: readonly str
       const index = item.keep
       const target = typeof index === 'number' ? old[index] : undefined
       if (!target) return void errors.push(`${label}: keep points to no such hook`)
-      if (hookRows(text)[index as number].script !== null) return void errors.push(`${label}: only a hand-written (locked) hook can be kept as it is`)
+      if (rows[index as number].script !== null) return void errors.push(`${label}: only a hand-written (locked) hook can be kept as it is`)
       if (kept.has(index as number)) return void errors.push(`${label}: keep is used twice`)
       kept.add(index as number)
       return add(target.event, target.entry)
@@ -100,12 +103,19 @@ export function buildHooks(text: string, request: unknown, scripts: readonly str
 
     for (const key of Object.keys(item).filter((k) => !EDIT_KEYS.includes(k))) errors.push(`${label}: Unknown field: ${key} (a command cannot be written here, only a script chosen)`)
     const { event, matcher, script } = item
-    if (typeof event !== 'string' || !HOOK_EVENTS.includes(event)) errors.push(`${label}: event must be one of ${HOOK_EVENTS.join(', ')}`)
+    if (typeof event !== 'string' || !knownEvents.includes(event)) errors.push(`${label}: event must be one of ${knownEvents.join(', ')}`)
     if (typeof matcher !== 'string' || !MATCHER.test(matcher)) errors.push(`${label}: matcher may only use letters, digits and _ | * . : - (up to 100 characters)`)
     if (typeof script !== 'string' || !scripts.includes(script)) errors.push(`${label}: script must be one of the files in scripts/hooks (${scripts.join(', ')})`)
     const description = optionalLine(item.description, `${label}: description`, 200, errors)
+    // An edited hook keeps every key the page does not show (a timeout, for example).
+    const origin = typeof item.from === 'number' ? old[item.from] : undefined
+    if (item.from !== undefined && (!origin || rows[item.from as number].script === null || usedFrom.has(item.from as number))) {
+      errors.push(`${label}: from must point at a script hook of the current file, once`)
+    } else if (typeof item.from === 'number') usedFrom.add(item.from)
     if (errors.length === 0 || errors.every((e) => !e.startsWith(label))) {
-      add(event as string, { matcher, hooks: [{ type: 'command', command: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/hooks/${script}.js"` }], ...(description && { description }) })
+      const { matcher: _m, hooks: oldHooks, description: _d, ...entryExtras } = (origin?.entry ?? {}) as Record<string, unknown>
+      const innerExtras = Array.isArray(oldHooks) && isObject(oldHooks[0]) ? Object.fromEntries(Object.entries(oldHooks[0]).filter(([k]) => k !== 'type' && k !== 'command')) : {}
+      add(event as string, { ...entryExtras, matcher, hooks: [{ type: 'command', command: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/hooks/${script}.js"`, ...innerExtras }], ...(description && { description }) })
     }
   })
 

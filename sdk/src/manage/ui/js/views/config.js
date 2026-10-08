@@ -88,7 +88,7 @@
     draw()
 
     const add = ui.button({ label: 'Kanca ekle', icon: 'add', disabled: !snapshot.editable || snapshot.scripts.length === 0, onClick: () => { rows = [...rows, { event: 'PreToolUse', matcher: '*', description: '', script: snapshot.scripts[0], locked: false }]; draw() } })
-    const collect = () => rows.map((r) => (r.locked ? { keep: r.index } : { event: r.event, matcher: r.matcher, description: r.description, script: r.script }))
+    const collect = () => rows.map((r) => (r.locked ? { keep: r.index } : { ...(r.index !== undefined && { from: r.index }), event: r.event, matcher: r.matcher, description: r.description, script: r.script }))
 
     return {
       node: el('div', { className: 'content-inner' },

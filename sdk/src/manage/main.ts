@@ -6,7 +6,7 @@ import path from 'node:path'
 import { createClient, isLoopbackUrl } from '../client/client.ts'
 import { readProjectSettings } from '../config/project-settings.ts'
 import type { AiRunner } from '../generator/ai.ts'
-import { runAgent } from '../lib/run-agent.ts'
+import { runAgentWithTimeout } from '../lib/run-agent.ts'
 import { defaultLog } from '../lib/logger.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { buildAdmin } from './admin/build.ts'
@@ -62,10 +62,13 @@ async function prepareShell(env: NodeJS.ProcessEnv): Promise<ShellOptions | unde
   return { key: randomBytes(24).toString('hex'), tickets: createTicketStore(), manager }
 }
 
+/** One AI request may make two model calls (a draft and one repair), each with the full budget. */
+const AI_TIMEOUT_MS = 120_000
+
 /** A text-only model call (no tools, small spend cap, your Claude Code login), built only with --allow-ai. */
 const aiRunner = (generator: { draftModel: string; draftBudgetUsd: number }): AiRunner | undefined =>
   process.argv.includes('--allow-ai')
-    ? (prompt, options) => runAgent({ prompt }, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: generator.draftBudgetUsd, model: options?.model ?? generator.draftModel })
+    ? (prompt, options) => runAgentWithTimeout(prompt, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: generator.draftBudgetUsd, model: options?.model ?? generator.draftModel }, AI_TIMEOUT_MS)
     : undefined
 
 async function main(): Promise<void> {
@@ -96,6 +99,7 @@ async function main(): Promise<void> {
     shell,
     admin,
     ai,
+    aiMaxCostUsd: settings.generator.draftBudgetUsd * 2,
     project: paths,
     git: createGitInfo(REPO_ROOT),
     configEdit,
@@ -109,7 +113,7 @@ async function main(): Promise<void> {
     defaultLog('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined })
     const address = `http://${HOST}:${config.port}/#token=${token}&admin=${admin.key}${shell ? `&shell=${shell.key}` : ''}`
     process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
-    if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd} USD each).\n\n`)
+    if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd * 2} USD each: a draft and one repair).\n\n`)
     if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
     if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {

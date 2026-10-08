@@ -25,6 +25,10 @@ async function page(hash: string, fixture: Fixture): Promise<JSDOM> {
   return dom
 }
 const field = (dom: JSDOM, name: string) => query<HTMLInputElement>(dom, `[name="${name}"]`) as HTMLInputElement
+async function accept(dom: JSDOM): Promise<void> {
+  await until(() => query(dom, '.modal') !== null, 'dialog')
+  query<HTMLButtonElement>(dom, '.modal-foot .btn.primary')?.click()
+}
 async function confirm(dom: JSDOM): Promise<void> {
   await until(() => query(dom, '.modal') !== null, 'dialog')
   typeInto(dom, query<HTMLInputElement>(dom, '.modal input') as HTMLInputElement, 'ONAYLA')
@@ -78,6 +82,7 @@ test('rules: pick a file, edit it, save; a secret is refused', async () => {
 
   typeInto(dom, area, '# Security\nkey sk-abcdefghijklmnopqrstuvwxyz123456\n')
   click(dom, 'Kaydet', 'main button')
+  await accept(dom)
   await until(() => query(dom, '.banner.error') !== null, 'refused')
   assert.match(fs.readFileSync(path.join(readOnly.root, 'rules/security.md'), 'utf8'), /Never commit secrets/)
 
@@ -85,6 +90,7 @@ test('rules: pick a file, edit it, save; a secret is refused', async () => {
   const save = all(dom, 'main button').find((b) => b.textContent === 'Kaydet') as HTMLButtonElement
   save.disabled = false
   save.click()
+  await accept(dom)
   await until(() => /Rotate secrets/.test(fs.readFileSync(path.join(readOnly.root, 'rules/security.md'), 'utf8')), 'saved')
 })
 

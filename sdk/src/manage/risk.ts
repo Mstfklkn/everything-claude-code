@@ -40,7 +40,8 @@ export function unblockedRisks(content: string, next: string): string[] {
   const before = metaOf(content)
   const after = metaOf(next)
   const stillBlocked = listOf(after.disallowedTools)
-  const tools = listOf(after.tools)
+  const base = (tool: string): string => tool.split('(')[0]
+  const tools = listOf(after.tools).map(base)
   return listOf(before.disallowedTools)
     .filter(isRiskyTool)
     .filter((tool) => !stillBlocked.includes(tool) && (tools.length === 0 || tools.includes(tool)))

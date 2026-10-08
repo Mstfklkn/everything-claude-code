@@ -34,7 +34,7 @@ const HOOKS = JSON.stringify({
   $schema: 'https://json.schemastore.org/claude-code-settings.json',
   hooks: {
     PreToolUse: [
-      { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/pre-bash.js"' }], description: 'Block dev servers outside tmux' },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/pre-bash.js"', timeout: 120 }], description: 'Block dev servers outside tmux' },
       { matcher: 'Write', hooks: [{ type: 'command', command: 'sh -c "echo custom"' }], description: 'A hand-written command' },
     ],
     Stop: [{ matcher: '*', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/stop-check.js"' }], description: 'Check at the end' }],
@@ -46,6 +46,8 @@ const MCP = JSON.stringify({
     github: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'YOUR_GITHUB_PAT_HERE' }, description: 'GitHub operations' },
     leaky: { command: 'npx', args: ['-y', 'leaky-server'], env: { API_KEY: 'sk-live-abcdefghijklmnop' }, description: 'Has a real key by mistake' },
     vercel: { type: 'http', url: 'https://mcp.vercel.com', description: 'Vercel', note: 'unknown key to keep' },
+    streaming: { type: 'sse', url: 'https://mcp.example.com/sse', description: 'An sse server' },
+    compact: { command: 'npx', args: ['-y', 'pkg'], description: 'Short' },
   },
   _comments: { usage: 'Copy what you need into ~/.claude.json' },
 }, null, 2) + '\n'

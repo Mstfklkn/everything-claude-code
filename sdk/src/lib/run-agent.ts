@@ -140,6 +140,24 @@ export async function* streamAgent(
   }
 }
 
+/** Like runAgent, but ends the session when `timeoutMs` passes, so a hung model call cannot block its caller for ever. */
+export async function runAgentWithTimeout(prompt: string, overrides: Partial<AgentRunOptions>, timeoutMs: number): Promise<string> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    for await (const message of streamAgent({ prompt, overrides, signal: controller.signal })) {
+      if (message.kind !== 'result') continue
+      if (message.ok) return message.text
+      throw new Error(message.text)
+    }
+  } catch (error) {
+    throw new Error(`Agent run failed: ${controller.signal.aborted ? `no answer within ${timeoutMs / 1000} seconds` : error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    clearTimeout(timer)
+  }
+  throw new Error(controller.signal.aborted ? `Agent run failed: no answer within ${timeoutMs / 1000} seconds` : 'Agent finished without a result')
+}
+
 /** Runs one agent session and returns the final result text. */
 export async function runAgent(
   input: unknown,

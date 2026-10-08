@@ -2,10 +2,16 @@ import { NAME_PATTERN } from '../../generator/fields.ts'
 import { newSecrets } from '../../generator/lint.ts'
 import { CONTROL, isObject, optionalLine, type Built } from './file-io.ts'
 
-/** Launchers the catalog may name. Everything else would be running an arbitrary program. */
+/**
+ * Programs the catalog may name. Their arguments are not otherwise restricted (apart from inline code for
+ * interpreters), so this keeps the catalog tidy; it is not a sandbox. Nothing in this repository runs the file:
+ * people copy entries into their own configuration.
+ */
 export const MCP_COMMANDS: readonly string[] = ['npx', 'node', 'uvx', 'docker', 'python3', 'bunx']
 export const MAX_SERVERS = 40
 
+const INLINE_CODE = /^(-e|-c|-p|--eval|--print|--exec)(=|$)/
+const INTERPRETERS = ['node', 'python3']
 const PLACEHOLDER = /^YOUR_[A-Z0-9_]+_HERE$/
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 const KNOWN_KEYS = ['command', 'args', 'env', 'description', 'type', 'url']
@@ -42,14 +48,16 @@ export function mcpRows(text: string): readonly McpRow[] {
         return [key, MASKED]
       }),
     )
-    if (newSecrets('', JSON.stringify({ args: server.args, url: server.url }))) problems.push('args or url look like they contain a secret')
+    const args = Array.isArray(server.args) ? server.args.filter((a): a is string => typeof a === 'string') : []
+    const leaks = (text: string): boolean => newSecrets('', text)
+    if (args.some(leaks) || (typeof server.url === 'string' && leaks(server.url))) problems.push('args or url contain something that looks like a secret; it is hidden here and removed when you save')
     return {
       name,
       kind: server.type === 'http' || typeof server.url === 'string' ? 'http' : 'stdio',
       ...(typeof server.command === 'string' && { command: server.command }),
-      args: Array.isArray(server.args) ? server.args.filter((a): a is string => typeof a === 'string') : [],
+      args: args.map((a) => (leaks(a) ? MASKED : a)),
       env,
-      ...(typeof server.url === 'string' && { url: server.url }),
+      ...(typeof server.url === 'string' && { url: leaks(server.url) ? MASKED : server.url }),
       description: typeof server.description === 'string' ? server.description : '',
       problems,
     }
@@ -67,11 +75,11 @@ function buildServer(raw: Record<string, unknown>, label: string, previous: Reco
       if (parsed.protocol !== 'https:') errors.push(`${label}: url must use https`)
       else if (parsed.username || parsed.password) errors.push(`${label}: url must not contain a user name or password`)
       else if (String(raw.url).length > 300) errors.push(`${label}: url may have at most 300 characters`)
-      else url = parsed.toString()
+      else url = String(raw.url)
     } catch {
       errors.push(`${label}: url must be a valid https address`)
     }
-    return { ...extras, type: 'http', url, ...(description && { description }) }
+    return { ...extras, type: previous?.type === 'sse' ? 'sse' : 'http', url, ...(description && { description }) }
   }
   if (raw.kind !== 'stdio') {
     errors.push(`${label}: kind must be stdio or http`)
@@ -83,6 +91,9 @@ function buildServer(raw: Record<string, unknown>, label: string, previous: Reco
   if (!Array.isArray(args) || args.length > 20 || args.some((a) => typeof a !== 'string' || a.length > 200 || CONTROL.test(a))) {
     errors.push(`${label}: args must be at most 20 single-line texts of at most 200 characters`)
   }
+  if (typeof raw.command === 'string' && INTERPRETERS.includes(raw.command) && Array.isArray(args) && args.some((a) => typeof a === 'string' && INLINE_CODE.test(a))) {
+    errors.push(`${label}: args must not pass inline code (-e, -c, --eval) to ${raw.command}`)
+  }
   const env = raw.env ?? {}
   const envEntries = isObject(env) ? Object.entries(env) : []
   if (!isObject(env) || envEntries.length > 10) errors.push(`${label}: env must be an object with at most 10 entries`)
@@ -92,6 +103,15 @@ function buildServer(raw: Record<string, unknown>, label: string, previous: Reco
   }
   return { ...extras, command: raw.command, args, ...(envEntries.length > 0 && { env: Object.fromEntries(envEntries) }), ...(description && { description }) }
 }
+
+/** What a server means, ignoring how the file spells it. Used to leave untouched entries exactly as they were. */
+const canonical = (server: Record<string, unknown>): string => {
+  const row = (rows: readonly McpRow[]) => rows[0]
+  const r = row(mcpRows(JSON.stringify({ mcpServers: { x: server } })))
+  return JSON.stringify([r.kind, r.command ?? null, r.args, r.env, r.url ?? null, r.description])
+}
+
+const hasMasked = (server: Record<string, unknown>): boolean => mcpRows(JSON.stringify({ mcpServers: { x: server } }))[0].problems.length > 0
 
 /** Builds the new catalog from the list the page sends. Other top-level keys and unknown keys of kept servers survive. */
 export function buildMcp(text: string, request: unknown): Built {
@@ -110,7 +130,12 @@ export function buildMcp(text: string, request: unknown): Built {
     if (typeof name !== 'string' || !NAME_PATTERN.test(name) || name.length > 50) return void errors.push(`${label}: name must be lowercase kebab-case`)
     if (seen.has(name)) return void errors.push(`${label}: name "${name}" is used twice`)
     seen.add(name)
-    built.push([name, buildServer(item, `${label} (${name})`, previous.get(name), errors)])
+    const before = previous.get(name)
+    const server = buildServer(item, `${label} (${name})`, before, errors)
+    const scan = newSecrets('', JSON.stringify([server.args, server.url, server.description]))
+    if (scan) errors.push(`${label} (${name}): args, url or description contain something that looks like a secret; real keys belong in your own config`)
+    // An entry the person did not change stays byte for byte as it was.
+    built.push([name, before && errors.length === 0 && canonical(before) === canonical(server) && !hasMasked(before) ? before : server])
   })
 
   if (errors.length > 0) return { ok: false, errors }

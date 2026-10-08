@@ -19,5 +19,5 @@ export interface ProjectRouteDeps {
 /** Everything the "Ayarlar" menu shows beyond .env: limits, rules, contexts, hooks, MCP catalog. */
 export function projectRoutes({ paths, admin, git, configEdit }: ProjectRouteDeps): readonly Route[] {
   const guard = createGuard(admin.key)
-  return [...projectSettingsRoutes({ paths, guard, tickets: admin.tickets }), ...docRoutes(createDocStore(paths, git)), ...configRoutes({ paths, guard, tickets: admin.tickets, editable: configEdit })]
+  return [...projectSettingsRoutes({ paths, guard, tickets: admin.tickets }), ...docRoutes(createDocStore(paths, git), guard), ...configRoutes({ paths, guard, tickets: admin.tickets, editable: configEdit })]
 }

@@ -178,7 +178,7 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
       const existing = KINDS[kind].names(dirOf(kind))
       if (existing.includes(name)) throw new ApiError(409, `"${name}" already exists`)
 
-      const report = KINDS[kind].lint(result.value as never, { allowRiskyTools: false, existingNames: existing })
+      const report = KINDS[kind].lint(result.value as never, { allowRiskyTools: false, existingNames: existing, existing: readExisting(KINDS[kind], dirOf(kind)) })
       if (report.errors.length > 0) throw new ApiError(422, report.errors.join('; '))
 
       checkedWrite(kind, name, KINDS[kind].render(result.value as never), false)

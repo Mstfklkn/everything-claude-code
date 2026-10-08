@@ -78,7 +78,7 @@ function checkText(def: FieldDef, value: unknown): string {
   if (typeof value !== 'string') return bad(`${def.key} must be a string`)
   if (CONTROL.test(value)) return bad(`${def.key} must be a single line without control characters`)
   if (value.length > (def.max ?? 1000)) return bad(`${def.key} must be at most ${def.max ?? 1000} characters`)
-  const allowed = def.type === 'choice' && value !== '' && !def.choices?.includes(value) && !value.startsWith('claude-')
+  const allowed = def.type === 'choice' && value !== '' && !def.choices?.includes(value) && !value.startsWith('claude-') && !(def.key === 'effort' && /^\d+$/.test(value))
   return allowed ? bad(`${def.key} must be one of: ${def.choices?.join(', ')}`) : value
 }
 

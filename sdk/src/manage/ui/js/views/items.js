@@ -150,7 +150,7 @@
       return select
     }
     if (def.type === 'list') {
-      const names = [...new Set([...listChoices(def.key, name), ...value])]
+      const names = [...new Set([...listChoices(def.key, self), ...value])]
       return el('div', { className: 'checks', dataset: { list: def.key } }, names.map((tool) => el('label', { className: `check${isRisky(tool) && ['tools', 'allowed-tools'].includes(def.key) ? ' risky' : ''}` }, el('input', { type: 'checkbox', value: tool, checked: value.includes(tool), onchange: onChange }), isRisky(tool) && ['tools', 'allowed-tools'].includes(def.key) ? `⚠ ${tool}` : tool)))
     }
     return ui.input({ name: def.key, value: value || '' })
