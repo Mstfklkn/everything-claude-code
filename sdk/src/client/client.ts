@@ -1,4 +1,5 @@
 import type { Run } from '../repositories/run-repo.ts'
+import type { Batch } from '../services/batch-service.ts'
 import type { ClientEvent } from './format.ts'
 import { parseSse } from './sse.ts'
 
@@ -53,6 +54,19 @@ export interface AgentClient {
   streamEvents(id: string, signal?: AbortSignal): AsyncGenerator<ClientEvent>
 }
 
+/** The batch calls, kept apart so that clients that only run single agents need not provide them. */
+export interface BatchClient {
+  /** Starts the same task on several agents at once. */
+  startBatch(agents: readonly string[], task: string, options?: StartRunOptions): Promise<Batch>
+  getBatch(id: string): Promise<Batch>
+  /** Cancels every run of the batch that is still active. */
+  cancelBatch(id: string): Promise<Batch>
+  /** Like streamEvents for a whole batch; events carry `runId` and `agent`, the last one `{ batch: true, status }`. */
+  streamBatchEvents(id: string, signal?: AbortSignal): AsyncGenerator<ClientEvent>
+}
+
+export type FullClient = AgentClient & BatchClient
+
 async function failure(res: Response): Promise<ClientError> {
   const body = (await res.json().catch(() => undefined)) as { error?: string } | undefined
   return new ClientError(res.status, body?.error ?? `HTTP ${res.status}`)
@@ -85,14 +99,14 @@ function createTransport(options: ClientOptions): Transport {
   return { send, call }
 }
 
-async function* streamRunEvents(
+async function* streamEventsAt(
   transport: Transport,
-  id: string,
+  path: string,
   signal?: AbortSignal,
 ): AsyncGenerator<ClientEvent> {
   let res: Response
   try {
-    res = await transport.send(`/runs/${encodeURIComponent(id)}/events`, { signal })
+    res = await transport.send(path, { signal })
   } catch (error) {
     if (signal?.aborted) return
     throw error
@@ -114,7 +128,7 @@ async function* streamRunEvents(
 }
 
 /** HTTP client for the local agent API. Throws ClientError on any failure. */
-export function createClient(options: ClientOptions): AgentClient {
+export function createClient(options: ClientOptions): FullClient {
   const transport = createTransport(options)
   const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`
 
@@ -127,9 +141,19 @@ export function createClient(options: ClientOptions): AgentClient {
         body: JSON.stringify({ task, wait: opts.wait === true }),
         signal: opts.signal,
       }),
+    startBatch: (agents, task, opts = {}) =>
+      transport.call<Batch>('/batches', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agents, task, wait: opts.wait === true }),
+        signal: opts.signal,
+      }),
+    getBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`),
+    cancelBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    streamBatchEvents: (id, signal) => streamEventsAt(transport, `/batches/${encodeURIComponent(id)}/events`, signal),
     listRuns: () => transport.call<readonly Run[]>('/runs'),
     getRun: (id) => transport.call<Run>(runPath(id)),
     cancelRun: (id) => transport.call<Run>(runPath(id), { method: 'DELETE' }),
-    streamEvents: (id, signal) => streamRunEvents(transport, id, signal),
+    streamEvents: (id, signal) => streamEventsAt(transport, `${runPath(id)}/events`, signal),
   }
 }

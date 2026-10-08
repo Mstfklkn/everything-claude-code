@@ -1,5 +1,13 @@
 export type ParsedArgs =
   | { readonly kind: 'help' }
+  | {
+      readonly kind: 'batch'
+      readonly agents: readonly string[]
+      readonly task: string
+      readonly wait: boolean
+      readonly json: boolean
+      readonly url: string | undefined
+    }
   | { readonly kind: 'list'; readonly json: boolean; readonly url: string | undefined }
   | {
       readonly kind: 'run'
@@ -12,11 +20,13 @@ export type ParsedArgs =
 
 export const USAGE = `Usage:
   npm run sdk:client -- <agent> "<task>" [--wait] [--json] [--url <url>]
+  npm run sdk:client -- batch <agent,agent,...> "<task>" [--wait] [--json] [--url <url>]
   npm run sdk:client -- --list [--json] [--url <url>]
 
 Options:
   --wait       Wait for the run and print only the final result
   --json       Machine-readable output (one JSON object per line)
+  batch        Run several agents on the same task at once (an agent literally named "batch" needs a task of one word or more)
   --list       List the agents the server offers
   --url <url>  Server address (default: AGENT_API_URL or http://127.0.0.1:8787)
   --help       Show this help
@@ -60,6 +70,15 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
 
   if (flags.has('--help') || (argv.length === 0)) return { kind: 'help' }
   if (flags.has('--list')) return { kind: 'list', json, url }
+
+  if (positionals[0] === 'batch' && positionals.length >= 3) {
+    const agents = positionals[1].split(',').map((name) => name.trim())
+    if (agents.some((name) => name === '')) throw new Error('batch needs agent names separated by commas, for example: batch planner,architect "task"')
+    return { kind: 'batch', agents, task: positionals.slice(2).join(' '), wait: flags.has('--wait'), json, url }
+  }
+  if (positionals[0] === 'batch' && positionals.length === 2 && !positionals[1].includes(' ')) {
+    throw new Error('batch needs a task after the agent names')
+  }
 
   const [agent, ...rest] = positionals
   if (!agent) throw new Error('Missing agent name')

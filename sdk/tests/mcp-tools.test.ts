@@ -140,3 +140,35 @@ test('an aborted request cancels the underlying run request', async () => {
   await mcp.callTool({ name: 'run_agent', arguments: { agent: 'planner', task: 'x' } })
   assert.ok(seen instanceof AbortSignal)
 })
+
+test('run_agents appears only for a client that can run batches, and returns one block per agent', async () => {
+  const batch = {
+    id: 'b1', createdAt: 1, status: 'partial' as const,
+    items: [
+      { agent: 'planner', task: 't', runId: 'r1', status: 'succeeded' as const, result: 'plan text' },
+      { agent: 'architect', task: 't', runId: 'r2', status: 'failed' as const, error: 'broke' },
+    ],
+  }
+  const calls: unknown[][] = []
+  const batchClient = {
+    ...fakeClient(),
+    startBatch: async (...args: unknown[]) => (calls.push(args), batch),
+    getBatch: async () => batch,
+    cancelBatch: async () => batch,
+    streamBatchEvents: async function* () {},
+  }
+
+  const plain = await connect(fakeClient())
+  assert.deepEqual((await plain.listTools()).tools.map((t) => t.name).sort(), ['list_agents', 'run_agent'])
+
+  const mcp = await connect(batchClient)
+  assert.ok((await mcp.listTools()).tools.some((t) => t.name === 'run_agents'))
+  const result = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner', 'architect'], task: 'look' } })
+  assert.equal((result as { isError?: boolean }).isError, true, 'a partial batch is reported as an error')
+  assert.match(textOf(result), /## planner \(succeeded\)\nplan text/)
+  assert.match(textOf(result), /## architect \(failed\)\nbroke/)
+  assert.deepEqual(calls[0].slice(0, 2), [['planner', 'architect'], 'look'])
+
+  const tooMany = await mcp.callTool({ name: 'run_agents', arguments: { agents: Array.from({ length: 9 }, (_, i) => `a-${i}`), task: 'x' } }).catch((e) => e)
+  assert.ok(tooMany instanceof Error || (tooMany as { isError?: boolean }).isError === true)
+})

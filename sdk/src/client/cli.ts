@@ -1,7 +1,8 @@
 import { parseArgs, USAGE, type ParsedArgs } from './args.ts'
-import { ClientError, createClient, isLoopbackUrl, type AgentClient } from './client.ts'
-import { formatEvent } from './format.ts'
+import { ClientError, createClient, isLoopbackUrl, type AgentClient, type FullClient } from './client.ts'
+import { clean, formatEvent } from './format.ts'
 import type { Run } from '../repositories/run-repo.ts'
+import type { Batch } from '../services/batch-service.ts'
 
 export interface CliIo {
   stdout(text: string): void
@@ -49,8 +50,40 @@ async function followRun(client: AgentClient, args: RunArgs, io: CliIo, signal?:
   return report(await client.getRun(started.id), args.json, io)
 }
 
+type BatchArgs = Extract<ParsedArgs, { kind: 'batch' }>
+
+/** Prints the results of a finished batch, one block per agent, and returns the exit code. */
+function reportBatch(batch: Batch, json: boolean, io: CliIo): number {
+  if (json) {
+    io.stdout(`${JSON.stringify(batch)}\n`)
+  } else {
+    for (const item of batch.items) {
+      io.stdout(`\n--- ${clean(item.agent)} (${item.status}) ---\n${clean(item.status === 'succeeded' ? item.result ?? '' : item.error ?? item.status)}\n`)
+    }
+  }
+  return batch.status === 'succeeded' ? EXIT_OK : EXIT_FAILED
+}
+
+async function runBatch(client: FullClient, args: BatchArgs, io: CliIo, signal?: AbortSignal): Promise<number> {
+  if (args.wait) return reportBatch(await client.startBatch(args.agents, args.task, { wait: true, signal }), args.json, io)
+
+  const started = await client.startBatch(args.agents, args.task)
+  if (!args.json) io.stdout(`[batch] ${started.id}\n`)
+  for await (const event of client.streamBatchEvents(started.id, signal)) {
+    const agent = typeof event.data.agent === 'string' ? `[${clean(event.data.agent)}] ` : ''
+    io.stdout(`${args.json ? JSON.stringify(event) : `${agent}${formatEvent(event)}`}\n`)
+  }
+
+  if (signal?.aborted) {
+    await client.cancelBatch(started.id).catch(() => undefined)
+    io.stdout('[batch] cancelled\n')
+    return EXIT_INTERRUPTED
+  }
+  return reportBatch(await client.getBatch(started.id), args.json, io)
+}
+
 async function execute(
-  client: AgentClient,
+  client: FullClient,
   parsed: Exclude<ParsedArgs, { kind: 'help' }>,
   io: CliIo,
   signal?: AbortSignal,
@@ -60,6 +93,7 @@ async function execute(
     io.stdout(parsed.json ? `${JSON.stringify(agents)}\n` : agents.map((a) => `${a.name} - ${a.description}\n`).join(''))
     return EXIT_OK
   }
+  if (parsed.kind === 'batch') return runBatch(client, parsed, io, signal)
   return parsed.wait ? waitForRun(client, parsed, io, signal) : followRun(client, parsed, io, signal)
 }
 
