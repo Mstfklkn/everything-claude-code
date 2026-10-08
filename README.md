@@ -734,6 +734,7 @@ npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından pake
 ./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
 ./start-panel.sh --ai                  # + yapay zekâ ile taslak ve yeniden yazma (ÜCRETLİ: her istek model kullanımı harcar)
 ./start-panel.sh --config              # + kanca (hooks) ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz; betik seçilir, anahtar yer tutucudur)
+./start-panel.sh --all                # + kabuk, paket güncelleme ve yapılandırma düzenleme birlikte (yapay zekâ hariç, çünkü ücretli)
 ./start-panel.sh --no-open --port 8790 # tarayıcıyı açma, başka bir portta çalış
 ```
 

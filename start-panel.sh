@@ -38,12 +38,21 @@ Seçenekler:
   --install     Bağımlılıklar sayfasından paket güncellemeyi aç (--allow-install)
   --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
   --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
+  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai dahil değildir
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
 Varsayılan olarak kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Durdurmak için Ctrl+C.
 EOF
+}
+
+add_flag() {
+  local flag
+  for flag in ${panel_flags[@]+"${panel_flags[@]}"}; do
+    [ "$flag" = "$1" ] && return 0
+  done
+  panel_flags+=("$1")
 }
 
 valid_port() {
@@ -54,10 +63,15 @@ valid_port() {
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --shell) panel_flags+=(--allow-shell) ;;
-      --install) panel_flags+=(--allow-install) ;;
-      --ai) panel_flags+=(--allow-ai) ;;
-      --config) panel_flags+=(--allow-config-edit) ;;
+      --shell) add_flag --allow-shell ;;
+      --install) add_flag --allow-install ;;
+      --ai) add_flag --allow-ai ;;
+      --config) add_flag --allow-config-edit ;;
+      --all)
+        add_flag --allow-shell
+        add_flag --allow-install
+        add_flag --allow-config-edit
+        ;;
       --no-open) open_browser=0 ;;
       --port)
         [ $# -ge 2 ] || { say "--port bir sayı ister."; exit 2; }

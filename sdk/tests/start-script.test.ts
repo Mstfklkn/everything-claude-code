@@ -130,7 +130,7 @@ test('--help explains the options and changes nothing', { skip }, async () => {
   const result = await run(box, ['--help'])
   assert.equal((await result.exited).code, 0)
   assert.match(result.output(), /Kullanım: .*start-panel\.sh/)
-  for (const option of ['--shell', '--install', '--ai', '--config', '--no-open', '--port']) assert.ok(result.output().includes(option), option)
+  for (const option of ['--shell', '--install', '--ai', '--config', '--all', '--no-open', '--port']) assert.ok(result.output().includes(option), option)
   assert.equal(box.read('calls'), '')
   assert.equal(fs.existsSync(box.file('.env')), false)
 })
@@ -252,6 +252,16 @@ test('the panel starts with no extra powers unless they are asked for', { skip }
   assert.match(strong.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-ai --allow-config-edit/)
   second.child.kill('SIGTERM')
   await second.exited
+})
+
+test('--all opens shell, install and config but never the paid AI, without repeating a flag', { skip }, async () => {
+  const box = makeBox({ env: 'X=1\n' })
+  const result = await run(box, ['--no-open', '--all', '--install'])
+  await waitFor(() => box.read('calls').includes('run'), 'the panel to start')
+  assert.match(box.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-config-edit( MANAGE_PORT=\d+)?\s*$/m)
+  assert.doesNotMatch(box.read('calls'), /--allow-ai/)
+  result.child.kill('SIGTERM')
+  await result.exited
 })
 
 test('--port is handed to the panel as MANAGE_PORT, over .env and the environment', { skip }, async () => {
