@@ -87,7 +87,14 @@ sdk/src/
 
 Panel, projenin tüm yapılandırmasını tek yerden yönetir: limitler, üretici varsayılanları, kurallar, bağlamlar, hook'lar, MCP kataloğu ve ortam değişkenleri. Tehlikeli yetenekler (kabuk, kurulum, yapay zekâ, yapılandırma düzenleme) varsayılan olarak kapalıdır ve ayrı bayraklarla açılır. Ayrıntı için [SECURITY.md](../SECURITY.md).
 
-**Ajan Grafı** (`#/graf`): `agents/` klasöründeki ajanları ve orkestratörlerin `delegates` alanıyla çağırdığı alt ajanları etkileşimli bir diyagram olarak gösterir. Veriyi `GET /api/graph/agents` rotası (`sdk/src/manage/graph.ts`) üretir; yerleşim (`ui/js/graph-layout.js`) ve çizim (`ui/js/views/graph.js`) tarayıcıda, harici kütüphane olmadan SVG ile yapılır. Üzerine gelince bağlantılar vurgulanır, tıklayınca ayrıntı açılır; düğümler sürüklenir, görünüm yakınlaştırılıp kaydırılır. Yazma, komut veya ağ yetkisi olan ajanlar işaretlenir; dosyası olmayan alt ajanlar çizilmez, uyarı olarak listelenir.
+**Ajan Grafı** (`#/graf`): Yönetim sistemindeki tüm ajanları etkileşimli bir diyagram olarak gösterir: `agents/` dosyaları, orkestratörlerin `delegates` alanıyla çağırdığı alt ajanlar ve Claude Code'un yerleşik alt ajanları (`builtin-explore`, `builtin-general-purpose`, `builtin-plan`; sandbox'ta çalışamayanlar soluk gösterilir). İsteğe bağlı anahtarlarla komutlar (ajanı adıyla anan) ve ajanlara verilmiş skill'ler de çizilir. Veriyi `GET /api/graph/agents` (`sdk/src/manage/graph.ts`) üretir; yerleşim (`ui/js/graph-layout.js`) ve çizim (`ui/js/views/graph.js`) tarayıcıda, harici kütüphane olmadan SVG ile yapılır.
+
+**Düzenle** anahtarı açıkken ayrıntı panelinden alt ajan eklenip çıkarılır, skill atanır ve yeni ajan oluşturulur (`ui/js/graph-edit.js`). Yazmalar yeni bir rota açmaz; mevcut `PUT/POST /api/items` rotalarını kullanır, yani etag, lint, gizli bilgi taraması ve riskli yetki onayı aynen geçerlidir. Her değişiklik listeyi sayfadaki graftan değil, yazmadan hemen önce okunan güncel dosyadan kurar ve yalnızca tek adı ekleyip çıkarır.
+
+Kurallar:
+- **Tek seviye:** Bir ajan ya orkestratördür ya alt ajan. Bir orkestratör tarafından çağrılan ajan kendi alt ajanını ekleyemez (kayıt sırasında da reddedilir); graf bunu nedeniyle birlikte söyler. Bir orkestratör en çok 6 alt ajan çağırır.
+- **Yerleşik alt ajanlar:** `delegates: builtin-explore` geçerlidir. Dosya yüklenmez; orkestratör istemi gerçek `subagent_type` değerini (`Explore`, `Plan`, `general-purpose`) bildirir. Orkestratör yine salt okunur araçlarla çalışır. `builtin-*` ve `general-purpose` adları ajan dosyalarına ayrılmıştır.
+- **Skill'ler:** Atanan skill `skills/` içinde var olmalıdır; olmayan ad kayıtta reddedilir.
 
 ## 5. Tasarım ilkeleri
 
