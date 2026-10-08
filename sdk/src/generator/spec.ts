@@ -158,8 +158,9 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
   const raw = input as Raw
   const errors: string[] = []
 
+  const name = checkedName(raw, errors)
   const spec = {
-    name: checkedName(raw, errors),
+    name,
     description: singleLine(raw, 'description', LIMITS.description, errors),
     role: singleLine(raw, 'role', LIMITS.role, errors),
     responsibilities: list(raw, 'responsibilities', errors),
@@ -173,9 +174,8 @@ export function validateSpec(input: unknown): Result<AgentSpec> {
     maxTurns: maxTurns(raw, errors),
     skills: skillNames(raw, errors),
     effort: oneOf(raw, 'effort', EFFORTS, undefined, errors),
-    delegates: [] as readonly string[],
+    delegates: delegateNames(raw, name, errors),
   }
-  spec.delegates = delegateNames(raw, spec.name, errors)
 
   if (errors.length > 0) return { ok: false, errors }
   return {

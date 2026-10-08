@@ -55,7 +55,7 @@ export function clampSubagent(definition: AgentDefinition): AgentDefinition {
     ...(definition.model && { model: definition.model }),
     ...(definition.skills && { skills: definition.skills }),
     ...(definition.effort !== undefined && { effort: definition.effort }),
-    ...(definition.maxTurns !== undefined && { maxTurns: Math.min(definition.maxTurns, SUBAGENT_MAX_TURNS) }),
+    maxTurns: Math.min(definition.maxTurns ?? SUBAGENT_MAX_TURNS, SUBAGENT_MAX_TURNS),
   }
 }
 

@@ -37,6 +37,8 @@ export interface RunService {
   start(agentName: string, task: string): Run
   get(id: string): Run
   list(): readonly Run[]
+  /** Checks that these runs could all be accepted right now (agents, tasks, queue room) without creating any. Throws ApiError (400/404/429). */
+  preflight(items: readonly { readonly agent: string; readonly task: unknown }[]): void
   /** The most one run of this agent can spend, in USD (its budget cap). Throws ApiError 404 for an unknown agent. */
   costCeilingUsd(agentName: string): number
   /** Cancels an active run. Throws ApiError 409 if it already finished. */
@@ -184,6 +186,20 @@ export function createRunService(deps: RunServiceDeps): RunService {
       queue = [...queue, { run, spec, weight }]
       pump()
       return run
+    },
+
+    preflight(items) {
+      pump()
+      let used = slotsInUse()
+      let waiting = queue.length
+      for (const { agent, task } of items) {
+        const spec = resolveSpec(registry, agent)
+        validateTask(task)
+        const weight = weightOf(spec)
+        if (waiting === 0 && used + weight <= maxConcurrent) used += weight
+        else if (waiting >= maxQueued) throw new ApiError(429, `Too many active runs (limit ${maxConcurrent}${maxQueued > 0 ? `, queue ${maxQueued}` : ''})`)
+        else waiting += 1
+      }
     },
 
     costCeilingUsd: (agentName) => resolveSpec(registry, agentName).overrides.maxBudgetUsd ?? DEFAULT_OPTIONS.maxBudgetUsd,

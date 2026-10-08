@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
-import { isTerminal, type RunEvent, type RunStatus } from '../repositories/run-repo.ts'
+import { isTerminal, type Run, type RunEvent, type RunStatus } from '../repositories/run-repo.ts'
 import { ApiError } from '../server/errors.ts'
 import type { RunService } from './run-service.ts'
 
 /** Most runs one batch may start. The queue and concurrency limits still apply to them. */
 export const MAX_BATCH_ITEMS = 8
-const DEFAULT_MAX_BATCHES = 50
+// Kept in step with the run store (200 runs): 25 batches of up to 8 runs.
+const DEFAULT_MAX_BATCHES = 25
 export const DEFAULT_MAX_BATCH_COST_USD = 8
 
 export interface BatchItemInput {
@@ -84,7 +85,7 @@ function parseItems(input: unknown): BatchItemInput[] {
 
 /** The batch's state from its runs: running while any is active, then by how many succeeded. */
 export function batchStatus(statuses: readonly RunStatus[]): BatchStatus {
-  if (statuses.some((s) => !isTerminal(s))) return statuses.every((s) => s === 'queued') ? 'queued' : 'running'
+  if (statuses.some((s) => !isTerminal(s))) return statuses.some((s) => s === 'running') ? 'running' : 'queued'
   const succeeded = statuses.filter((s) => s === 'succeeded').length
   if (succeeded === statuses.length) return 'succeeded'
   if (succeeded > 0) return 'partial'
@@ -106,9 +107,19 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
     throw new ApiError(404, `Batch not found: ${id}`)
   }
 
+  /** A run the run store has already dropped counts as failed, so old batches stay readable. */
+  const lookup = (runId: string): Pick<Run, 'status' | 'result' | 'error'> => {
+    try {
+      return runs.get(runId)
+    } catch (error) {
+      if (error instanceof ApiError && error.statusCode === 404) return { status: 'failed', error: 'The run expired from the API memory' }
+      throw error
+    }
+  }
+
   function view(batch: Stored): Batch {
     const items = batch.runIds.map((runId, i): BatchItem => {
-      const run = runs.get(runId)
+      const run = lookup(runId)
       return {
         agent: batch.entries[i].agent,
         task: batch.entries[i].task,
@@ -121,7 +132,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
     return { id: batch.id, createdAt: batch.createdAt, status: batchStatus(items.map((i) => i.status)), items }
   }
 
-  const isFinished = (batch: Stored): boolean => batch.runIds.every((id) => isTerminal(runs.get(id).status))
+  const isFinished = (batch: Stored): boolean => batch.runIds.every((id) => isTerminal(lookup(id).status))
 
   function remember(batch: Stored): void {
     const all = [...stored, batch]
@@ -143,6 +154,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
   return {
     start(input) {
       const entries = parseItems(input)
+      runs.preflight(entries)
       const ceiling = entries.reduce((sum, entry) => sum + runs.costCeilingUsd(entry.agent), 0)
       if (ceiling > maxCostUsd) {
         throw new ApiError(400, `This batch could cost up to ${ceiling} USD (the sum of its runs' budget caps); the limit is ${maxCostUsd} USD`)

@@ -66,7 +66,8 @@ function batchRoutes({ registry, client }: ManageDeps): readonly Route[] {
       pattern: /^\/api\/batches$/,
       handler: async ({ readBody }) => {
         const api = batchClient(client)
-        const body = (await readBody()) as { agents?: unknown; task?: unknown }
+        const raw = await readBody()
+        const body = (typeof raw === 'object' && raw !== null ? raw : {}) as { agents?: unknown; task?: unknown }
         const agents = Array.isArray(body.agents) ? body.agents : []
         if (agents.length < 2 || agents.length > MAX_BATCH_AGENTS || agents.some((a) => typeof a !== 'string') || new Set(agents).size !== agents.length) {
           throw new ApiError(400, `"agents" must list 2 to ${MAX_BATCH_AGENTS} different agents`)
