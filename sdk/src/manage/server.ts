@@ -118,7 +118,7 @@ function checkWrite(req: IncomingMessage): void {
 function createHandler(options: ManageServerOptions) {
   const routes = [
     ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
-    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
+    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
     ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
     ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),

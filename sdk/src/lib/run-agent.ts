@@ -25,7 +25,7 @@ export function validateRunInput(input: unknown): RunInput {
 }
 
 /** Tools that must never be reachable, even if a spec or a subagent asks for them. */
-const DENIED_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch']
+export const DENIED_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch']
 
 /** Variables the agent process must not inherit. */
 const WITHHELD_ENV = ['AGENT_API_TOKEN']
@@ -38,8 +38,8 @@ function agentEnv(): Record<string, string> {
   )
 }
 
-const SUBAGENT_TOOLS = ['Read', 'Grep', 'Glob']
-const SUBAGENT_MAX_TURNS = 50
+export const SUBAGENT_TOOLS = ['Read', 'Grep', 'Glob']
+export const SUBAGENT_MAX_TURNS = 50
 
 /**
  * A subagent runs with at most the read-only tools, whatever its file declares:

@@ -63,3 +63,13 @@ test('a settings file with bad values is reported, and the defaults apply for th
   assert.equal(res.data.settings.runs.timeoutSeconds, 60)
   assert.match(res.data.problems.join(' '), /maxTurns/)
 })
+
+test('the security summary lists what the sandbox enforces and cannot be changed through settings', async () => {
+  const res = await call('GET', '/api/project/security')
+  assert.equal(res.status, 200)
+  assert.ok(res.data.deniedTools.includes('Bash'))
+  assert.deepEqual(res.data.subagentTools, ['Read', 'Grep', 'Glob'])
+  assert.equal(res.data.subagentMaxTurns, 50)
+  assert.ok(!res.data.runTools.includes('Bash'))
+  assert.equal((await call('PUT', '/api/project/security', {})).status, 405)
+})

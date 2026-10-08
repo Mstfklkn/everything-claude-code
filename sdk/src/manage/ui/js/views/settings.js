@@ -9,7 +9,7 @@
   const SERVICE_LABEL = { api: "ajan API'si", panel: 'bu panel', mcp: 'MCP köprüsü (Claude Code oturumları)' }
 
   function locked(text) {
-    return { node: el('div', { className: 'content-inner' }, ui.pageHeader({ title: 'Ayarlar' }), ui.card({}, el('div', { className: 'locked' }, ui.empty({ icon: 'lock', title: 'Ayarlar kilitli', text, action: ui.button({ label: 'Genel bakışa dön', onClick: () => P.go('#/genel') }) })))) }
+    return P.settingsHub.lockedPage('ortam', text)
   }
 
   function describe(def, change) {
@@ -127,6 +127,7 @@
       'div',
       { className: 'content-inner' },
       ui.pageHeader({ title: 'Ayarlar', subtitle: 'Depo kökündeki .env dosyası. Gizli değerler yalnızca yazılır, tarayıcıya hiç gönderilmez.' }),
+      P.settingsHub.tabs('ortam'),
       snapshot.ignoredByGit === false ? ui.banner('error', '.env dosyası git tarafından yok sayılmıyor; anahtarlarınız yanlışlıkla commit edilebilir. .gitignore dosyasına .env ekleyin.') : snapshot.ignoredByGit === undefined ? ui.banner('warning', '.env dosyasının git tarafından yok sayılıp sayılmadığı denetlenemedi.') : null,
       snapshot.fileExists ? null : ui.banner('info', '.env dosyası henüz yok; ilk kayıtla oluşturulur (yalnızca sizin okuyabileceğiniz izinle).'),
       el('section', { className: 'card' }, rows),

@@ -1,4 +1,6 @@
 import { DEFAULT_PROJECT_SETTINGS, PROJECT_SETTING_LIMITS, inspectProjectSettings, updateProjectSettings, type ProjectSettingsChange } from '../../config/project-settings.ts'
+import { DENIED_TOOLS, SUBAGENT_MAX_TURNS, SUBAGENT_TOOLS } from '../../lib/run-agent.ts'
+import { READ_ONLY_TOOLS } from '../../registry/agents.ts'
 import { ApiError } from '../../server/errors.ts'
 import type { Route } from '../../server/router.ts'
 import type { Guard } from '../admin/guard.ts'
@@ -19,6 +21,12 @@ export function projectSettingsRoutes({ paths, guard, tickets }: ProjectSettings
   const snapshot = () => ({ ...inspectProjectSettings(paths.settingsFile), defaults: DEFAULT_PROJECT_SETTINGS, limits: PROJECT_SETTING_LIMITS, restarts: RESTARTS })
   return [
     { method: 'GET', pattern: /^\/api\/project-settings$/, handler: () => ({ status: 200, data: snapshot() }) },
+    {
+      // What the sandbox enforces whatever the settings say. Shown on the security page; nothing here can be changed.
+      method: 'GET',
+      pattern: /^\/api\/project\/security$/,
+      handler: () => ({ status: 200, data: { runTools: READ_ONLY_TOOLS, deniedTools: DENIED_TOOLS, subagentTools: SUBAGENT_TOOLS, subagentMaxTurns: SUBAGENT_MAX_TURNS, limits: PROJECT_SETTING_LIMITS } }),
+    },
     {
       method: 'PUT',
       pattern: /^\/api\/project-settings$/,
