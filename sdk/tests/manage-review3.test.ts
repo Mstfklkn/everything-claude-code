@@ -73,7 +73,7 @@ test('mcp: secrets in args, url or description are refused and hidden when read'
 
 test('mcp: interpreters cannot be given inline code, and unchanged entries are kept exactly', async () => {
   const { data } = await call('GET', '/api/config/mcp')
-  for (const args of [['-e', 'process.exit(1)'], ['--eval=1']]) {
+  for (const args of [['-e', 'process.exit(1)'], ['--eval=1'], ['-pe', '1'], ['--import=data:text/javascript,1', 'x.js'], ['-r', 'evil'], ['--loader', 'l', 'x.js'], ['-m', 'http.server'], ['-W', 'ignore', '-c', 'x'], ['--title', 'foo', '-e', 'x']]) {
     const res = await save('/api/config/mcp', { etag: data.etag, servers: [{ name: 'evil', kind: 'stdio', command: 'node', args, env: {}, description: 'x' }] })
     assert.equal(res.status, 400)
     assert.match(res.error ?? '', /inline code|args/i)
@@ -81,12 +81,14 @@ test('mcp: interpreters cannot be given inline code, and unchanged entries are k
 
   const servers = data.servers.map((s: any) => (s.kind === 'http' ? { name: s.name, kind: 'http', url: s.url, description: s.description } : { name: s.name, kind: 'stdio', command: s.command, args: s.args, env: Object.fromEntries(Object.entries(s.env).filter(([, v]) => /^YOUR_/.test(v as string))), description: s.description }))
     .filter((s: any) => s.name !== 'leaky')
+    .concat([{ name: 'fine', kind: 'stdio', command: 'node', args: ['server.js', '--port', '80'], env: {}, description: 'x' }])
   const res = await save('/api/config/mcp', { etag: data.etag, servers })
   assert.equal(res.status, 200, res.error ?? '')
   const after = JSON.parse(read('mcp-configs/mcp-servers.json'))
   assert.equal(after.mcpServers.vercel.url, 'https://mcp.vercel.com', 'no trailing slash added')
   assert.equal(after.mcpServers.streaming.type, 'sse', 'sse stays sse')
   assert.deepEqual(after.mcpServers.compact.args, ['-y', 'pkg'])
+  assert.deepEqual(after.mcpServers.fine.args, ['server.js', '--port', '80'], 'ordinary script arguments are accepted')
 })
 
 test('rules and contexts need the administrator key and a confirmation to be saved', async () => {

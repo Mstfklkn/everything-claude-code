@@ -106,6 +106,26 @@ test('subscribe forwards every run event tagged with its run and agent, then a f
   assert.equal(events.at(-1)?.data.status, 'succeeded')
 })
 
+test('subscribe survives a run the store already dropped and still sends the final batch status', async () => {
+  const runs = createRunService({ repo: createInMemoryRunRepository({ maxRuns: 1 }), registry: createRegistry(specs), stream, log: () => {}, maxConcurrent: 8 })
+  closers.push(() => runs.shutdown())
+  const batches = createBatchService({ runs })
+  const old = batches.start(items('a'))
+  await batches.wait(old.id)
+  const long = batches.start(items('HANG'))
+  runs.start('alpha', 'b') // pushes the finished run of the first batch out of the one-run store
+
+  const events: BatchEvent[] = []
+  let unsubscribe = () => {}
+  assert.doesNotThrow(() => {
+    unsubscribe = batches.subscribe(old.id, (event) => events.push(event))
+  })
+  assert.equal(events.filter((e) => e.data.batch === true).length, 1, 'the expired run counts as finished: one final event')
+  assert.equal(events.at(-1)?.data.status, 'failed')
+  unsubscribe()
+  batches.cancel(long.id)
+})
+
 test('old finished batches are dropped beyond the limit, running ones never', async () => {
   const { batches } = build({ maxBatches: 2 })
   const first = batches.start(items('a'))

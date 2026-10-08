@@ -3,7 +3,7 @@ import { query, type AgentDefinition, type Options, type SDKMessage } from '@ant
 
 import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { createPathGuard } from '../hooks/path-guard.ts'
-import { loadAgentDefinitions } from '../subagents/load-md.ts'
+import { loadAgentDefinition } from '../subagents/load-md.ts'
 import { summarizeMessage, type AgentMessage } from './messages.ts'
 
 export interface RunInput {
@@ -59,15 +59,12 @@ export function clampSubagent(definition: AgentDefinition): AgentDefinition {
   }
 }
 
-function selectSubagents(names: readonly string[]) {
-  const available = loadAgentDefinitions(AGENTS_DIR)
-  return Object.fromEntries(
-    names.map((name) => {
-      const definition = available[name]
-      if (!definition) throw new Error(`Unknown subagent: ${name}`)
-      return [name, clampSubagent(definition)]
-    }),
-  )
+/**
+ * The requested subagents, each loaded from its own file. Other files are never read, so a broken draft elsewhere
+ * in the directory cannot fail a run, and a file can only define the agent it is named after.
+ */
+export function selectSubagents(names: readonly string[], dir: string = AGENTS_DIR) {
+  return Object.fromEntries(names.map((name) => [name, clampSubagent(loadAgentDefinition(dir, name))]))
 }
 
 /**

@@ -25,8 +25,10 @@ export interface ApiServerOptions {
   readonly token: string
   readonly log?: LogFn
   readonly maxBodyBytes?: number
-  /** Budget for authenticated requests. */
+  /** Budget for authenticated requests that change something (POST, DELETE). */
   readonly rateLimit?: RateLimitOptions
+  /** Budget for authenticated reads (GET), which the panel polls. Defaults to five times `rateLimit`. */
+  readonly readRateLimit?: RateLimitOptions
   /** Smaller budget for requests without a valid token, so they cannot starve real clients. */
   readonly anonRateLimit?: RateLimitOptions
 }
@@ -57,7 +59,9 @@ function parsePathname(target: string | undefined): string {
 function createHandler(options: ApiServerOptions): Handler {
   const { service, registry, token } = options
   const maxBodyBytes = options.maxBodyBytes ?? 64 * 1024
-  const authLimiter = createRateLimiter(options.rateLimit ?? { max: 120, windowMs: 60_000 })
+  const writeBudget = options.rateLimit ?? { max: 120, windowMs: 60_000 }
+  const authLimiter = createRateLimiter(writeBudget)
+  const readLimiter = createRateLimiter(options.readRateLimit ?? { max: writeBudget.max * 5, windowMs: writeBudget.windowMs })
   const anonLimiter = createRateLimiter(options.anonRateLimit ?? { max: 20, windowMs: 60_000 })
   const routes = createRoutes({ service, registry, log: options.log ?? defaultLog, batches: options.batches })
 
@@ -65,7 +69,8 @@ function createHandler(options: ApiServerOptions): Handler {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, 'Forbidden host')
 
     const authed = isAuthorized(req.headers.authorization, token)
-    const limiter = authed ? authLimiter : anonLimiter
+    const isRead = req.method === 'GET' || req.method === 'HEAD'
+    const limiter = !authed ? anonLimiter : isRead ? readLimiter : authLimiter
     if (!limiter.allow(RATE_KEY)) throw new ApiError(429, 'Rate limit exceeded')
 
     const match = matchRoute(routes, req.method ?? 'GET', parsePathname(req.url))

@@ -17,6 +17,8 @@ export interface RunExecutorDeps {
 export const MAX_MESSAGES_PER_RUN = 500
 /** Longest result or error text stored for a run. */
 export const MAX_RESULT_CHARS = 100_000
+/** Streamed and stored message text is shortened; the final result keeps the larger limit. */
+export const MAX_EVENT_TEXT_CHARS = 20_000
 
 export type Transition = (
   id: string,
@@ -74,7 +76,7 @@ async function consume(
       return true
     }
     if (emitted < MAX_MESSAGES_PER_RUN && !isTerminal(getRun(repo, run.id).status)) {
-      bus.emit(run.id, 'message', message)
+      bus.emit(run.id, 'message', message.kind === 'text' ? { ...message, text: message.text.slice(0, MAX_EVENT_TEXT_CHARS) } : message)
       emitted += 1
     }
   }

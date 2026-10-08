@@ -244,8 +244,12 @@ test('dependencies: with updates allowed, only declared packages are updated, wi
     assert.equal((await call('POST', '/api/deps/verify', admin, {}, on.url)).status, 400)
     assert.equal((await call('POST', '/api/deps/verify', admin, { confirm: true }, on.url)).status, 202)
     assert.deepEqual(startedJobs[0].args, ['run', 'sdk:typecheck', 'run', 'sdk:test'])
-    assert.equal((await data(await call('GET', '/api/jobs/job-1', auth, undefined, on.url))).id, 'job-1')
-    assert.equal((await call('GET', '/api/jobs/nope', auth, undefined, on.url)).status, 404)
+    assert.equal((await data(await call('GET', '/api/jobs/job-1', admin, undefined, on.url))).id, 'job-1')
+    assert.equal((await call('GET', '/api/jobs/nope', admin, undefined, on.url)).status, 404)
+    for (const p of ['/api/jobs', '/api/jobs/job-1']) {
+      assert.equal((await call('GET', p, auth, undefined, on.url)).status, 403, `${p} without the admin key`)
+      assert.equal((await call('GET', p, { ...auth, 'x-admin-key': 'wrong' }, undefined, on.url)).status, 403, `${p} with a wrong key`)
+    }
   } finally {
     on.s.closeAllConnections()
     on.s.close()

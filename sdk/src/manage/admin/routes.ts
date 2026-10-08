@@ -130,11 +130,13 @@ function depsRoutes({ admin }: Context, guard: ReturnType<typeof createGuard>): 
         )
       },
     },
-    { method: 'GET', pattern: /^\/api\/jobs$/, handler: () => ok(admin.jobs.list()) },
+    // Job output is raw npm output; it needs the administrator key like the service logs do.
+    { method: 'GET', pattern: /^\/api\/jobs$/, handler: ({ req }) => (guard.adminRead(req), ok(admin.jobs.list())) },
     {
       method: 'GET',
       pattern: /^\/api\/jobs\/(?<id>[\w-]+)$/,
-      handler: ({ params }) => {
+      handler: ({ req, params }) => {
+        guard.adminRead(req)
         const job = admin.jobs.get(params.id)
         if (!job) throw new ApiError(404, 'İşlem bulunamadı.')
         return ok(job)

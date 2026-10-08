@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { lintAgentFile, lintSpec } from '../src/generator/lint.ts'
+import { lintAgentFile, lintSpec, newSecrets } from '../src/generator/lint.ts'
 import { renderAgent } from '../src/generator/render.ts'
 import { validateSpec } from '../src/generator/spec.ts'
 
@@ -46,6 +46,32 @@ test('secret-looking text is an error', () => {
   for (const secret of ['sk-ant-api03-abcdefghijklmnopqrstuv', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'AKIAABCDEFGHIJKLMNOP', '-----BEGIN PRIVATE KEY-----']) {
     const report = lintSpec(spec({ rules: [`Use ${secret} for access`] }), strict)
     assert.match(report.errors.join(' '), /secret/i, secret)
+  }
+})
+
+const MORE_SECRETS = [
+  'sk_live_abcdefghijklmnopqrstuvwx',
+  'github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz0123456789',
+  'AIzaSyA1234567890abcdefghijklmnopqrstuv',
+  'ASIAABCDEFGHIJKLMNOP',
+  'glpat-abcdefghij1234567890',
+  'npm_abcdefghijklmnopqrstuvwxyz0123456789',
+  'https://x.example/mcp?api_key=Ab3dEf6hIj9kLm2nOp5qRs8t',
+  'token=a1b2c3d4e5f6a7b8c9d0e1f2',
+  'API_KEY=Ab3dEf6hIj9kLm2nOp5qRs8t',
+  'PASSWORD=Abcdef1234567890xyzQ',
+]
+
+test('more provider keys and key=value secrets are found', () => {
+  for (const secret of MORE_SECRETS) {
+    assert.equal(newSecrets('', `value ${secret}`), true, secret)
+    assert.match(lintSpec(spec({ rules: [`Use ${secret} for access`] }), strict).errors.join(' '), /secret/i, secret)
+  }
+})
+
+test('placeholders and prose are not secrets', () => {
+  for (const text of ['api_key=${API_KEY}', 'token=<your-token>', 'set the password= field', 'secret=changeme', 'sig=abcdefghijklmnopqrstuvwxyz']) {
+    assert.equal(newSecrets('', text), false, text)
   }
 })
 

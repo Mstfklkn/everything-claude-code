@@ -99,10 +99,24 @@ function readRepoSpecs(dir: string, orchestrator: ProjectSettings['orchestrator'
   return files.map((file) => repoSpec(file, byName, orchestrator))
 }
 
+/** Names, sizes and modification times of the agent files; the cache is valid while this text is unchanged. */
+function directorySignature(dir: string): string {
+  if (!fs.existsSync(dir)) return ''
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.endsWith('.md'))
+    .sort()
+    .map((file) => {
+      const stat = fs.statSync(path.join(dir, file), { throwIfNoEntry: false })
+      return `${file}:${stat?.size ?? -1}:${stat?.mtimeMs ?? -1}`
+    })
+    .join('|')
+}
+
 /**
  * The agents callable through the API: every valid file in agents/ plus a few
- * Claude Code built-ins. The directory is read on every call, so new agents
- * appear without a restart. Every agent runs with the read-only tool set,
+ * Claude Code built-ins. The directory is checked on every call (and parsed again
+ * only when a file changed), so new agents appear without a restart. Every agent runs with the read-only tool set,
  * whatever its file declares.
  */
 export function createDiskRegistry({ agentsDir, settings = DEFAULT_PROJECT_SETTINGS }: DiskRegistryOptions): AgentRegistry {
@@ -113,7 +127,14 @@ export function createDiskRegistry({ agentsDir, settings = DEFAULT_PROJECT_SETTI
     overrides: { maxTurns: runs.maxTurns, maxBudgetUsd: runs.maxBudgetUsd, ...spec.overrides },
     timeoutMs: spec.timeoutMs ?? runs.timeoutSeconds * 1000,
   })
-  const list = (): readonly AgentSpec[] => [...readRepoSpecs(agentsDir, orchestrator), ...BUILTIN_AGENTS].map(withRunLimits)
+  let cache: { readonly signature: string; readonly specs: readonly AgentSpec[] } | undefined
+  const list = (): readonly AgentSpec[] => {
+    const current = directorySignature(agentsDir)
+    if (cache?.signature !== current) {
+      cache = { signature: current, specs: [...readRepoSpecs(agentsDir, orchestrator), ...BUILTIN_AGENTS].map(withRunLimits) }
+    }
+    return cache.specs
+  }
   return {
     list,
     get: (name) => list().find((spec) => spec.name === name),

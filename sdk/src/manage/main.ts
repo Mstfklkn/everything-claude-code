@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
     if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {
-      process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: no sudo, su or other route to root).\nKeep the address private and stop the panel when you are done.\n\n')
+      process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: direct sudo/su are blocked, which makes reaching root harder, not impossible).\nKeep the address private and stop the panel when you are done.\n\n')
     }
   })
 

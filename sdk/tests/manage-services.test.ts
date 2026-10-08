@@ -257,6 +257,16 @@ test('a job runs its steps in order, keeps their output and ends succeeded', asy
   assert.ok(done.finishedAt)
 })
 
+test('a token split across two output chunks is still hidden', async () => {
+  const jobs = createJobRunner({ cwd: os.tmpdir(), env: { PATH: process.env.PATH }, log: () => {} })
+  const script = `process.stdout.write('key ${'ab12'.repeat(5)}'); setTimeout(() => process.stdout.write('${'cd34'.repeat(7)} end\\n'), 150)`
+  const job = jobs.start('bol', [step('s', script)])
+  await until(() => jobs.get(job.id)?.status === 'succeeded', 'success')
+  const text = jobs.get(job.id)!.output.join('\n')
+  assert.doesNotMatch(text, /ab12ab12|cd34cd34/)
+  assert.match(text, /key ••••.* end|key •••• end/)
+})
+
 test('a failing step fails the job and later steps never run', async () => {
   const jobs = createJobRunner({ cwd: os.tmpdir(), env: { PATH: process.env.PATH }, log: () => {} })
   const job = jobs.start('hata', [step('a', 'process.exit(2)'), step('b', `console.log('never')`)])

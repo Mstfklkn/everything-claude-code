@@ -307,6 +307,35 @@ test('the address with its keys is not kept in a file after the script ends', { 
   assert.deepEqual(leftovers().filter((name) => !before.includes(name)), [])
 })
 
+test('address files left by an earlier killed run are removed at start; a recent one is kept', { skip }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-tmp-'))
+  const old = path.join(tmp, 'panel-address.OLDOLD')
+  const recent = path.join(tmp, 'panel-address.NEWNEW')
+  const other = path.join(tmp, 'unrelated.txt')
+  for (const file of [old, recent, other]) fs.writeFileSync(file, 'x', { mode: 0o600 })
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  fs.utimesSync(old, twoDaysAgo, twoDaysAgo)
+  fs.utimesSync(other, twoDaysAgo, twoDaysAgo)
+  try {
+    const box = makeBox({ env: 'X=1\n' })
+    const result = await run(box, ['--no-open'], { TMPDIR: tmp })
+    await waitFor(() => result.output().includes(ADDRESS), 'the panel address')
+    assert.equal(fs.existsSync(old), false, 'a stale address file is removed')
+    assert.equal(fs.existsSync(recent), true, 'a recent file may belong to a running panel')
+    assert.equal(fs.existsSync(other), true, 'other files are never touched')
+    result.child.kill('SIGTERM')
+    await result.exited
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('--help warns that opening the browser puts the keys on a command line', { skip }, async () => {
+  const result = await run(makeBox({ env: 'X=1\n' }), ['--help'])
+  await result.exited
+  assert.match(result.output(), /paylaşılan|ortak/i)
+})
+
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   test(`${signal} to the script stops the panel it started`, { skip }, async () => {
     const box = makeBox({ env: 'X=1\n' })

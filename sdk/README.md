@@ -8,7 +8,7 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Local agent API** | HTTP server on `127.0.0.1` that starts, streams and cancels runs | `npm run sdk:serve` |
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
-| **Management console** | Local web console (Google Cloud Console style): agents, skills, commands, runs, the agent API process, MCP registration, npm dependencies and `.env` settings, plus (opt-in, macOS) a sandboxed real shell with no route to root | `npm run sdk:manage` |
+| **Management console** | Local web console (Google Cloud Console style): agents, skills, commands, runs, the agent API process, MCP registration, npm dependencies and `.env` settings, plus (opt-in, macOS) a sandboxed real shell (direct sudo, su and launchctl are blocked) | `npm run sdk:manage` |
 | **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.

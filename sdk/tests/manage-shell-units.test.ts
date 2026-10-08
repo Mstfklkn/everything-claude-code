@@ -36,7 +36,11 @@ test('the profile keeps everything allowed except the privilege gateways', () =>
   const profile = buildProfile()
   assert.match(profile, /^\(version 1\)\(allow default\)/)
   for (const binary of PRIVILEGE_BINARIES) assert.ok(profile.includes(`(literal "${binary}")`), binary)
-  for (const name of ['sudo', 'su', 'login', 'osascript']) assert.ok(PRIVILEGE_BINARIES.some((b) => b.endsWith(`/${name}`)), name)
+  for (const name of ['sudo', 'su', 'login', 'osascript', 'launchctl', 'open']) assert.ok(PRIVILEGE_BINARIES.some((b) => b.endsWith(`/${name}`)), name)
+})
+
+test('the profile keeps the shell from asking launchd or LaunchServices to start programs outside the sandbox', () => {
+  assert.match(buildProfile(), /\(deny mach-lookup \(global-name "com\.apple\.coreservices\.launchservicesd"\)\)/)
 })
 
 test('the shell command is wrapped by sandbox-exec with the profile', () => {
@@ -49,10 +53,11 @@ test('the shell command is wrapped by sandbox-exec with the profile', () => {
 
 const result = (code: number, stdout = '', stderr = '') => ({ code, stdout, stderr })
 
-function fakeRun(overrides: Partial<Record<'echo' | 'sandboxSudo' | 'plainSudo', ReturnType<typeof result>>> = {}): Run {
+function fakeRun(overrides: Partial<Record<'echo' | 'sandboxSudo' | 'plainSudo' | 'sudoList', ReturnType<typeof result>>> = {}): Run {
   return async (file, args) => {
     if (file === '/usr/bin/sandbox-exec' && args.includes('/bin/echo')) return overrides.echo ?? result(0, 'ok\n')
     if (file === '/usr/bin/sandbox-exec') return overrides.sandboxSudo ?? result(71, '', "sandbox-exec: execvp() of '/usr/bin/sudo' failed: Operation not permitted")
+    if (args.includes('-l')) return overrides.sudoList ?? result(1, '', 'sudo: a password is required')
     return overrides.plainSudo ?? result(1, '', 'sudo: a password is required')
   }
 }
@@ -67,6 +72,7 @@ test('the self test fails closed in every other case', async () => {
     ['sandbox cannot run commands', { run: fakeRun({ echo: result(1, '', 'sandbox_apply: Operation not permitted') }), platform: 'darwin' }, /sandbox/i],
     ['sandbox lets sudo through', { run: fakeRun({ sandboxSudo: result(1, '', 'sudo: a password is required') }), platform: 'darwin' }, /does not block/i],
     ['passwordless sudo', { run: fakeRun({ plainSudo: result(0) }), platform: 'darwin' }, /without a password/i],
+    ['passwordless sudo for some commands', { run: fakeRun({ sudoList: result(0, '(root) NOPASSWD: /usr/bin/make\n') }), platform: 'darwin' }, /without a password/i],
     ['sandbox-exec missing', { run: async () => { throw new Error('ENOENT') }, platform: 'darwin' }, /sandbox/i],
   ]
   for (const [label, options, reason] of cases) {

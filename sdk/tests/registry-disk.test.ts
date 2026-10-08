@@ -34,6 +34,18 @@ test('a file added later shows up without restarting anything', () => {
   assert.equal(registry.get('sql-reviewer')?.description, 'Does sql-reviewer work.')
 })
 
+test('files are parsed again only when the directory changed', () => {
+  const registry = createDiskRegistry({ agentsDir: dir })
+  const first = registry.get('planner')
+  assert.equal(registry.get('planner'), first, 'an unchanged directory is served from the cache')
+
+  write('planner.md', md('planner', 'Read, Grep, Glob', 'Plans, with a longer description now.'))
+  assert.equal(registry.get('planner')?.description, 'Plans, with a longer description now.')
+
+  fs.rmSync(path.join(dir, 'planner.md'))
+  assert.equal(registry.get('planner'), undefined)
+})
+
 test('repo agents run the subagent of the same name and read-only', () => {
   const spec = createDiskRegistry({ agentsDir: dir }).get('tdd-guide')!
   assert.equal(spec.group, 'repo')

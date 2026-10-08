@@ -10,6 +10,8 @@ import { panelSpec, type ItemStore } from './items.ts'
 import { etagOf } from './project/file-io.ts'
 import { splitFrontmatter } from '../subagents/load-md.ts'
 
+const hasFrontmatter = (text: string): boolean => /^---\r?\n[\s\S]*?\r?\n---/.test(text)
+
 export interface StudioDeps {
   readonly store: ItemStore
   /** The model runner. Present only when the panel was started with --allow-ai. */
@@ -136,7 +138,7 @@ export function studioRoutes({ store, ai, guard }: StudioDeps): readonly Route[]
           throw new ApiError(502, error instanceof Error ? error.message : 'AI rewrite failed')
         })
 
-        const { meta, body: newBody } = splitFrontmatter(after)
+        const { meta, body: newBody } = hasFrontmatter(after) ? splitFrontmatter(after) : { meta: {} as Record<string, string>, body: after.trim() }
         return {
           status: 200,
           data: { description: meta.description, body: newBody, diff: lineDiff(before, after), etag },

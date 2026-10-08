@@ -1,4 +1,4 @@
-import { isTerminal, type RunStatus } from '../../repositories/run-repo.ts'
+import { isTerminal, summarizeRun, type RunStatus } from '../../repositories/run-repo.ts'
 import type { Route } from '../router.ts'
 import { openSse } from '../sse.ts'
 import type { RouteDeps } from './index.ts'
@@ -9,7 +9,7 @@ export function runRoutes({ service }: RouteDeps): readonly Route[] {
     {
       method: 'GET',
       pattern: /^\/runs$/,
-      handler: () => ({ status: 200, data: service.list() }),
+      handler: () => ({ status: 200, data: service.list().map(summarizeRun) }),
     },
     {
       method: 'GET',

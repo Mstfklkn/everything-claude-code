@@ -22,9 +22,9 @@ function report(run: Run, json: boolean, io: CliIo): number {
   if (json) {
     io.stdout(`${JSON.stringify(run)}\n`)
   } else if (run.status === 'succeeded') {
-    io.stdout(`\n--- result ---\n${run.result ?? ''}\n`)
+    io.stdout(`\n--- result ---\n${clean(run.result ?? '')}\n`)
   } else {
-    io.stderr(`\n[error] ${run.error ?? run.status}\n`)
+    io.stderr(`\n[error] ${clean(run.error ?? run.status)}\n`)
   }
   return run.status === 'succeeded' ? EXIT_OK : EXIT_FAILED
 }
@@ -90,7 +90,7 @@ async function execute(
 ): Promise<number> {
   if (parsed.kind === 'list') {
     const agents = await client.listAgents()
-    io.stdout(parsed.json ? `${JSON.stringify(agents)}\n` : agents.map((a) => `${a.name} - ${a.description}\n`).join(''))
+    io.stdout(parsed.json ? `${JSON.stringify(agents)}\n` : agents.map((a) => `${clean(a.name)} - ${clean(a.description)}\n`).join(''))
     return EXIT_OK
   }
   if (parsed.kind === 'batch') return runBatch(client, parsed, io, signal)

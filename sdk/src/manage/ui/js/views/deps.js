@@ -72,7 +72,13 @@
       P.clear(jobHolder)
       jobHolder.append(jobCard(job))
       if (job.status !== 'running') return finished(job)
-      timer = setTimeout(async () => watch(await P.api('GET', `/api/jobs/${job.id}`)), 1000)
+      timer = setTimeout(async () => {
+        try {
+          await watch(await P.api('GET', `/api/jobs/${job.id}`, undefined, { admin: true }))
+        } catch (error) {
+          P.toast(error.message, { kind: 'error' })
+        }
+      }, 1000)
     }
 
     const finished = async (job) => {

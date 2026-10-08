@@ -274,8 +274,23 @@ test('anonymous traffic cannot exhaust the authenticated rate limit', async () =
   }
 })
 
-test('authenticated requests are rate limited too', async () => {
+test('authenticated reads have their own, larger budget; writes keep the smaller one', async () => {
   const limited = await startServer({ rateLimit: { max: 2, windowMs: 60_000 } })
+  try {
+    const reads = []
+    for (let i = 0; i < 6; i++) reads.push((await call('/agents', { headers: auth }, limited.base)).res.status)
+    assert.deepEqual(reads, [200, 200, 200, 200, 200, 200], 'polling reads do not use up the write budget')
+
+    const writes = []
+    for (let i = 0; i < 3; i++) writes.push((await call('/runs/none', { method: 'DELETE', headers: auth }, limited.base)).res.status)
+    assert.equal(writes.at(-1), 429)
+  } finally {
+    await stop(limited.server)
+  }
+})
+
+test('authenticated requests are rate limited too', async () => {
+  const limited = await startServer({ rateLimit: { max: 2, windowMs: 60_000 }, readRateLimit: { max: 2, windowMs: 60_000 } })
   try {
     const statuses = []
     for (let i = 0; i < 3; i++) {
@@ -285,4 +300,21 @@ test('authenticated requests are rate limited too', async () => {
   } finally {
     await stop(limited.server)
   }
+})
+
+test('GET /runs lists summaries; the full record, with result, comes from GET /runs/:id', async () => {
+  const task = `SUMMARY ${'t'.repeat(500)}`
+  const done = await startRun(task, true)
+  const id = done.body.data.id as string
+
+  const list = ((await call('/runs', { headers: auth })).body.data as any[]).find((r) => r.id === id)
+  assert.ok(list, 'the run is listed')
+  assert.equal(list.status, 'succeeded')
+  assert.equal(list.result, undefined, 'the list carries no result')
+  assert.equal(list.error, undefined)
+  assert.ok(list.task.length <= 201, 'the task is shortened in the list')
+
+  const full = (await call(`/runs/${id}`, { headers: auth })).body.data
+  assert.equal(full.result, 'the plan')
+  assert.equal(full.task, task)
 })

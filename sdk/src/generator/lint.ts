@@ -30,6 +30,14 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /AKIA[0-9A-Z]{12,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /xox[baprs]-[A-Za-z0-9-]{10,}/,
+  /[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/,
+  /github_pat_[A-Za-z0-9_]{20,}/,
+  /AIza[0-9A-Za-z_-]{30,}/,
+  /ASIA[0-9A-Z]{12,}/,
+  /glpat-[A-Za-z0-9_-]{16,}/,
+  /npm_[A-Za-z0-9]{30,}/,
+  // key=value with a long value that mixes letters and digits (a placeholder or a word does not).
+  /\b(?:api[_-]?key|access[_-]?token|auth|token|secret|password|passwd)=(?=[\w.~+/-]*\d)(?=[\w.~+/-]*[A-Za-z])[\w.~+/-]{20,}/i,
 ]
 
 const TRIGGER = /\b(use|when|proactively)\b/i
@@ -48,7 +56,7 @@ function shellMismatch(text: string, tools: readonly string[]): string[] {
 
 /** Every secret-looking string in a text. */
 const secretsIn = (text: string): string[] =>
-  SECRET_PATTERNS.flatMap((pattern) => [...text.matchAll(new RegExp(pattern.source, 'g'))].map((m) => m[0]))
+  SECRET_PATTERNS.flatMap((pattern) => [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`))].map((m) => m[0]))
 
 /** True when `after` holds a secret-looking string that `before` did not. */
 export const newSecrets = (before: string, after: string): boolean => {

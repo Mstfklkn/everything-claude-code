@@ -14,6 +14,15 @@ export interface Run {
   readonly finishedAt?: number
 }
 
+/** A run without its (possibly large) result and error, with a shortened task. For lists. */
+export type RunSummary = Omit<Run, 'result' | 'error'>
+
+const SUMMARY_TASK_CHARS = 200
+
+export function summarizeRun({ result: _result, error: _error, ...rest }: Run): RunSummary {
+  return { ...rest, task: rest.task.length > SUMMARY_TASK_CHARS ? `${rest.task.slice(0, SUMMARY_TASK_CHARS)}…` : rest.task }
+}
+
 export interface RunEvent {
   readonly seq: number
   readonly type: 'status' | 'message'

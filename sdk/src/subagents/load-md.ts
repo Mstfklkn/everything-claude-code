@@ -76,6 +76,18 @@ export function parseAgentMarkdown(content: string): ParsedAgent {
   return { name: meta.name, definition, delegates: splitList(meta.delegates) ?? [] }
 }
 
+const AGENT_FILE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+/** Loads one agent from `<dir>/<name>.md`. The name in the file must match, so a file defines only its own agent. */
+export function loadAgentDefinition(dir: string, name: string): AgentDefinition {
+  if (!AGENT_FILE_NAME.test(name)) throw new Error(`Unknown subagent: ${name}`)
+  const file = path.join(dir, `${name}.md`)
+  if (!fs.existsSync(file)) throw new Error(`Unknown subagent: ${name}`)
+  const parsed = parseAgentMarkdown(fs.readFileSync(file, 'utf8'))
+  if (parsed.name !== name) throw new Error(`Agent file ${name}.md declares the name "${parsed.name}"`)
+  return parsed.definition
+}
+
 /** Loads every *.md agent in a directory, keyed by agent name. */
 export function loadAgentDefinitions(
   dir: string,

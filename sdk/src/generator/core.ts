@@ -62,6 +62,9 @@ export function improvementProblems(reply: Record<string, unknown>, kind: Kind, 
   if (typeof body !== 'string' || body.trim() === '') problems.push('body is required and must be the new markdown body')
   else if (body.length > MAX_BODY || BODY_CONTROL.test(body.replace(/\r\n/g, '\n'))) {
     problems.push(`body must be at most ${MAX_BODY} characters without control characters`)
+  } else if (!/^---\r?\n/.test(before) && /^---\s*$/.test(body.trimStart().split(/\r?\n/, 1)[0])) {
+    // A body that opens its own frontmatter would become the file's header when the original has none.
+    problems.push('body must not start with a frontmatter block (---)')
   }
   if (problems.length > 0) return problems
   return newErrors(kind, name, before, applyImprovement(before, reply as unknown as Improvement)).errors

@@ -57,8 +57,15 @@ export function createJobRunner({ cwd, env, spawn = nodeSpawn, maxJobs = 10, max
     return new Promise((resolve) => {
       const proc = spawn(step.file, step.args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
       for (const stream of [proc.stdout, proc.stderr]) {
+        // Only whole lines are redacted, so a token split across two chunks cannot slip through.
+        let partial = ''
         stream?.setEncoding('utf8')
-        stream?.on('data', (chunk: string) => append(id, chunk))
+        stream?.on('data', (chunk: string) => {
+          const parts = (partial + chunk).split('\n')
+          partial = parts.pop() ?? ''
+          append(id, parts.join('\n'))
+        })
+        stream?.on('end', () => partial && append(id, partial))
       }
       proc.once('error', (error) => {
         append(id, `[başlatılamadı] ${error.message}`)

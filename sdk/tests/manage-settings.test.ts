@@ -155,6 +155,17 @@ test('a symlinked env file is refused and its target is untouched', async () => 
   assert.equal(fs.readFileSync(target, 'utf8'), 'X=1\n')
 })
 
+test('a planted symlink at the backup path is replaced, never followed', async () => {
+  const target = path.join(dir, 'victim')
+  fs.writeFileSync(target, 'KEEP=me\n', { mode: 0o644 })
+  fs.symlinkSync(target, path.join(dir, '.env.bak'))
+  await store.write({ AGENT_API_PORT: { set: '9100' } })
+  assert.equal(fs.readFileSync(target, 'utf8'), 'KEEP=me\n')
+  assert.equal(fs.statSync(target).mode & 0o777, 0o644)
+  assert.equal(fs.lstatSync(path.join(dir, '.env.bak')).isSymbolicLink(), false)
+  assert.match(fs.readFileSync(path.join(dir, '.env.bak'), 'utf8'), /AGENT_API_PORT=8787/)
+})
+
 test('values never contain characters that could add a line', async () => {
   for (const value of ['9100\nEVIL=1', '9100\r', '91 00']) assert.equal(await status(store.write({ MANAGE_PORT: { set: value } })), 400)
 })

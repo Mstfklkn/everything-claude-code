@@ -10,7 +10,17 @@ import { CONTROL, isObject, optionalLine, type Built } from './file-io.ts'
 export const MCP_COMMANDS: readonly string[] = ['npx', 'node', 'uvx', 'docker', 'python3', 'bunx']
 export const MAX_SERVERS = 40
 
-const INLINE_CODE = /^(-e|-c|-p|--eval|--print|--exec)(=|$)/
+/** Options that run code given on the command line (long forms and short-flag clusters such as -pe or -Sc). Checked in every argument. */
+const INLINE_CODE = /^(--(eval|print|exec)(=|$)|-[A-Za-z]*[epc][A-Za-z]*(=|$))/
+/** Options that load other code first. Checked before the script name, where options end. */
+const LOAD_CODE = /^(--(import|require|loader|experimental-loader|input-type)(=|$)|-[A-Za-z]*[rm][A-Za-z]*(=|$))/
+
+/** True when an interpreter is asked to run inline code or load extra code. */
+const passesCode = (args: readonly unknown[]): boolean => {
+  const texts = args.filter((a): a is string => typeof a === 'string')
+  const script = texts.findIndex((a) => !a.startsWith('-'))
+  return texts.some((a) => INLINE_CODE.test(a)) || texts.slice(0, script === -1 ? texts.length : script).some((a) => LOAD_CODE.test(a))
+}
 const INTERPRETERS = ['node', 'python3']
 const PLACEHOLDER = /^YOUR_[A-Z0-9_]+_HERE$/
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -91,8 +101,8 @@ function buildServer(raw: Record<string, unknown>, label: string, previous: Reco
   if (!Array.isArray(args) || args.length > 20 || args.some((a) => typeof a !== 'string' || a.length > 200 || CONTROL.test(a))) {
     errors.push(`${label}: args must be at most 20 single-line texts of at most 200 characters`)
   }
-  if (typeof raw.command === 'string' && INTERPRETERS.includes(raw.command) && Array.isArray(args) && args.some((a) => typeof a === 'string' && INLINE_CODE.test(a))) {
-    errors.push(`${label}: args must not pass inline code (-e, -c, --eval) to ${raw.command}`)
+  if (typeof raw.command === 'string' && INTERPRETERS.includes(raw.command) && Array.isArray(args) && passesCode(args)) {
+    errors.push(`${label}: args must not pass inline code or load code (-e, -c, -p, -r, -m, --eval, --import, --require, --loader) to ${raw.command}`)
   }
   const env = raw.env ?? {}
   const envEntries = isObject(env) ? Object.entries(env) : []

@@ -176,3 +176,12 @@ test('removing a deny-list entry for a risky tool needs confirmation, like grant
   const allowed = await call('PUT', '/api/items/agent/guarded', { etag: detail.data.etag, fields: { disallowedTools: [] }, confirmRisky: true })
   assert.equal(allowed.status, 200, allowed.error ?? '')
 })
+
+test('improve of a file without frontmatter answers with the new body, not a server error', async () => {
+  fs.writeFileSync(agentFile('plain'), 'Old plain text.\n')
+  aiReply = async () => JSON.stringify({ body: 'New plain text.' })
+  const res = await call('POST', '/api/studio/agent/plain/improve', { request: 'tidy', confirm: true }, admin)
+  assert.equal(res.status, 200, res.error ?? '')
+  assert.equal(res.data.body, 'New plain text.')
+  assert.equal(res.data.description, undefined)
+})

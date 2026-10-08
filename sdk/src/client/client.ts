@@ -1,4 +1,4 @@
-import type { Run } from '../repositories/run-repo.ts'
+import type { Run, RunSummary } from '../repositories/run-repo.ts'
 import type { Batch } from '../services/batch-service.ts'
 import type { ClientEvent } from './format.ts'
 import { parseSse } from './sse.ts'
@@ -46,7 +46,7 @@ export interface AgentClient {
   listAgents(): Promise<readonly AgentInfo[]>
   startRun(agent: string, task: string, options?: StartRunOptions): Promise<Run>
   /** Every run the API still remembers, newest first. */
-  listRuns(): Promise<readonly Run[]>
+  listRuns(): Promise<readonly RunSummary[]>
   getRun(id: string): Promise<Run>
   /** Cancels an active run. */
   cancelRun(id: string): Promise<Run>
@@ -83,7 +83,7 @@ function createTransport(options: ClientOptions): Transport {
 
   const send: Transport['send'] = async (path, init = {}) => {
     try {
-      return await fetch(base + path, { ...init, headers: { ...auth, ...init.headers } })
+      return await fetch(base + path, { ...init, redirect: 'error', headers: { ...auth, ...init.headers } })
     } catch (error) {
       if (init.signal?.aborted) throw error
       throw new ClientError(0, `Cannot reach ${base}. Is the server running? Start it with: npm run sdk:serve`)
@@ -151,7 +151,7 @@ export function createClient(options: ClientOptions): FullClient {
     getBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`),
     cancelBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     streamBatchEvents: (id, signal) => streamEventsAt(transport, `/batches/${encodeURIComponent(id)}/events`, signal),
-    listRuns: () => transport.call<readonly Run[]>('/runs'),
+    listRuns: () => transport.call<readonly RunSummary[]>('/runs'),
     getRun: (id) => transport.call<Run>(runPath(id)),
     cancelRun: (id) => transport.call<Run>(runPath(id), { method: 'DELETE' }),
     streamEvents: (id, signal) => streamEventsAt(transport, `${runPath(id)}/events`, signal),

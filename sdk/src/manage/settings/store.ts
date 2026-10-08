@@ -145,6 +145,8 @@ export function createSettingsStore({ envPath, isIgnored, generate = () => rando
       const text = serializeEnv(applyChanges(current, changes))
 
       if (fs.existsSync(envPath)) {
+        // A symlink planted at the backup path is removed, so the copy of .env never lands on its target.
+        if (fs.lstatSync(backupPath, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(backupPath)
         fs.writeFileSync(backupPath, fs.readFileSync(envPath), { mode: 0o600 })
         fs.chmodSync(backupPath, 0o600)
       }

@@ -141,6 +141,20 @@ test('Read: common credential files and secret directories are denied', () => {
   allowed('Read', { file_path: '.github/workflows/ci.yml' })
 })
 
+test('Read: more credential files and directories are denied; examples stay readable', () => {
+  for (const name of ['prod.env.bak', 'config.env.local', '.pgpass', '.htpasswd', 'gcp-service-account.json', 'x.keystore', 'service_account.json']) {
+    denied('Read', { file_path: path.join(root, name) }, /sensitive/i)
+  }
+  for (const dir of ['.kube/config', '.docker/config.json', '.config/gcloud/credentials.db']) {
+    denied('Read', { file_path: dir }, /sensitive/i)
+  }
+  allowed('Read', { file_path: path.join(root, '.env.example') })
+  allowed('Read', { file_path: path.join(root, 'prod.env.sample') })
+  allowed('Read', { file_path: path.join(root, 'environment.md') })
+  allowed('Read', { file_path: path.join(root, 'app.env.ts') })
+  denied('Read', { file_path: path.join(root, 'app.env.json') }, /sensitive/i)
+})
+
 test('Glob: brace alternatives and ".." substrings cannot smuggle paths', () => {
   denied('Glob', { pattern: '{/etc,src}/*' })
   denied('Glob', { pattern: '{~,x}/.ssh/*' })

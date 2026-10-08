@@ -39,7 +39,7 @@ Seçenekler:
   --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
   --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
   --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai dahil değildir
-  --no-open     tarayıcıyı açma; adres yine terminalde yazılır
+  --no-open     tarayıcıyı açma; adres yine terminalde yazılır. Başkalarının da giriş yaptığı (paylaşılan) bir makinede bunu kullanın: tarayıcıyı açmak anahtarları içeren adresi bir komut satırına koyar ve `ps` ile görülebilir
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
@@ -207,7 +207,14 @@ open_address() {
   fi
 }
 
+# A run killed with SIGKILL never reaches its EXIT trap and leaves its address file behind.
+# Only my own files older than a day are removed, so a panel that is still running keeps its file.
+remove_stale_address_files() {
+  find "${TMPDIR:-/tmp}" -maxdepth 1 -type f -name 'panel-address.*' -user "$(id -un)" -mtime +0 -exec rm -f {} + 2>/dev/null || true
+}
+
 start_panel() {
+  remove_stale_address_files
   if [ -n "$port" ]; then export MANAGE_PORT="$port"; fi
   # mktemp creates the file with mode 600: it holds the address, which carries the panel's keys.
   LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/panel-address.XXXXXX")"

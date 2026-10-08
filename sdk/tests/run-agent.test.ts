@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildOptions, validateRunInput } from '../src/lib/run-agent.ts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { buildOptions, selectSubagents, validateRunInput } from '../src/lib/run-agent.ts'
 import { DEFAULT_OPTIONS } from '../src/config/defaults.ts'
 
 test('validateRunInput accepts a non-empty prompt', () => {
@@ -78,4 +82,25 @@ test('buildOptions loads only the requested subagents', () => {
 
 test('buildOptions sets a spend cap per run', () => {
   assert.equal(typeof buildOptions().maxBudgetUsd, 'number')
+})
+
+test('selectSubagents reads only the requested files, so a broken draft elsewhere cannot fail a run', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subagents-'))
+  try {
+    const good = (name: string, tools = 'Read') => `---\nname: ${name}\ndescription: Does ${name} work well.\ntools: ${tools}\n---\n\nYou are ${name}.\n`
+    fs.writeFileSync(path.join(dir, 'planner.md'), good('planner', 'Read, Bash'))
+    fs.writeFileSync(path.join(dir, 'draft.md'), '---\nname: draft\n---\nno description')
+    fs.writeFileSync(path.join(dir, 'zz.md'), good('planner'))
+
+    assert.deepEqual(selectSubagents([], dir), {})
+    const picked = selectSubagents(['planner'], dir)
+    assert.deepEqual(picked.planner.tools, ['Read'], 'clamped to read-only tools')
+    assert.match(picked.planner.prompt, /You are planner/)
+    assert.throws(() => selectSubagents(['zz'], dir), /declares the name "planner"/)
+    assert.throws(() => selectSubagents(['draft'], dir), /description/)
+    assert.throws(() => selectSubagents(['ghost'], dir), /Unknown subagent/)
+    assert.throws(() => selectSubagents(['../planner'], dir), /Unknown subagent/)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

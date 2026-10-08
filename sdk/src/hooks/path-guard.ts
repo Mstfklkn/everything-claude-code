@@ -9,15 +9,17 @@ const PATHLESS_TOOLS: readonly string[] = ['Agent', 'Task']
 
 const SENSITIVE_NAMES: readonly RegExp[] = [
   /^\.env/, // .env, .env.local, .env-local, .env~, .envrc
-  /\.env$/, // prod.env
-  /\.(pem|key|p12|pfx|jks|tfvars)$/,
+  /\.env(\.(?!(?:[cm]?[jt]s|d\.ts|tsx|jsx)$)|$)/, // prod.env, prod.env.bak, config.env.local (not source files such as app.env.ts)
+  /\.(pem|key|p12|pfx|jks|keystore|tfvars)$/,
+  /^\.(pgpass|htpasswd)$/,
+  /service[-_]?account.*\.json$/,
   /^secrets?\.(json|ya?ml|toml)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)/,
   /^\.(npmrc|netrc|pypirc|git-credentials)$/,
   /^credentials/,
 ]
 const EXAMPLE_FILE = /\.(example|sample|template)$/
-const SENSITIVE_DIRS: readonly string[] = ['.git', '.ssh', '.aws', '.gnupg']
+const SENSITIVE_DIRS: readonly string[] = ['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker']
 const GLOB_CHARS = /[*?[\]{}]/
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
 
@@ -53,6 +55,8 @@ function checkSensitive(realRoot: string, resolved: string): string | undefined 
   if (segments.some((s) => SENSITIVE_DIRS.includes(fold(s)))) {
     return `Access to sensitive directory denied: ${path.basename(resolved)}`
   }
+  const folded = segments.map(fold)
+  if (folded.some((s, i) => s === '.config' && folded[i + 1] === 'gcloud')) return 'Access to sensitive directory denied: gcloud'
   const name = segments.at(-1)
   return name !== undefined && isSensitiveName(name) ? `Access to sensitive file denied: ${name}` : undefined
 }
