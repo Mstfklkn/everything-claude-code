@@ -1,0 +1,6 @@
+{
+  "name": "core",
+  "description": "Design, code quality and security review of a change or a codebase area.",
+  "leader": "project-manager",
+  "members": ["architect", "code-reviewer", "security-reviewer", "planner"]
+}

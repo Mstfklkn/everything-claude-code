@@ -28,3 +28,6 @@ private/
 
 # Session templates (not committed)
 examples/sessions/*.tmp
+
+# Team run state
+.team-runs/

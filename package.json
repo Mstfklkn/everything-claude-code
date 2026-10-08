@@ -10,6 +10,7 @@
     "sdk:serve": "tsx --env-file-if-exists=.env sdk/src/server/main.ts",
     "sdk:client": "tsx --env-file-if-exists=.env sdk/src/client/main.ts",
     "sdk:agent": "tsx --env-file-if-exists=.env sdk/src/generator/main.ts",
+    "sdk:team": "tsx --env-file-if-exists=.env sdk/src/teams/main.ts",
     "sdk:mcp": "tsx --env-file-if-exists=.env sdk/src/mcp/main.ts",
     "sdk:manage": "tsx --env-file-if-exists=.env sdk/src/manage/main.ts"
   },

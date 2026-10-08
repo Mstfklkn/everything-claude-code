@@ -9,6 +9,7 @@ Everything built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent
 | **Client** | Command-line client that shows run events live | `npm run sdk:client` |
 | **Generator** | Designs new agents, skills and slash commands with validation | `npm run sdk:agent` |
 | **Management console** | Local web console (Google Cloud Console style): agents, skills, commands, runs, the agent API process, MCP registration, npm dependencies and `.env` settings, plus (opt-in, macOS) a sandboxed real shell (direct sudo, su and launchctl are blocked) | `npm run sdk:manage` |
+| **Team runner** | A team (a leader plus members, saved in `teams/`) takes a goal: the leader plans tasks, you approve, members run them in dependency order and in parallel, the leader writes the report. Read-only | `npm run sdk:team` |
 | **MCP bridge** | Lets Claude Code in another project call the local agents as tools | `npm run sdk:mcp` |
 
 Requirements: Node.js 22.9 or newer, and `npm install` in the repository root.
@@ -51,6 +52,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `src/manage/deps/` | npm facts (`outdated`, `audit`), job runner |
 | `src/manage/ui/` | The page: `index.html`, `css/` (tokens, layout, components), `js/` (core, ui kit, chrome, drawer, `views/`) as plain classic scripts |
 | `src/manage/terminal/` | Opt-in real shell: sandbox profile and self test, tickets, pseudo-terminal sessions, WebSocket gateway |
+| `src/teams/` | Team runner: plan validation, task scheduling, file store, prompts, runner, CLI |
 | `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
 | `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
@@ -64,6 +66,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `npm run sdk:client -- batch <a,b,...> "<task>"` | Run several agents on one task at once; events are prefixed with the agent, results follow |
 | `npm run sdk:agent -- <command>` | Generator: `new`, `edit`, `improve`, `validate`, `list`, `show` |
 | `npm run sdk:manage` | Management console on `127.0.0.1:8788`; add `-- --allow-shell` for the real shell (macOS) and `-- --allow-install` for package updates |
+| `npm run sdk:team -- <command>` | Team runner: `list`, `show`, `create`, `plan <team> "<goal>"`, `run <run-id>`, `status [run-id]` (see [Teams](#teams)) |
 | `npm run sdk:mcp` | MCP bridge over stdio (started by Claude Code, not by hand) |
 | `npm run sdk:run -- "<task>"` | Run the example planner agent directly, without the server |
 | `npm run sdk:test` | SDK tests (offline, free) |
@@ -71,6 +74,22 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `npm test` | SDK tests, then the hook and utils tests in `tests/` |
 
 Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_MAX_CONCURRENT` (runs at once, 1 to 8, default 2) and `AGENT_MAX_QUEUED` (runs that may wait, 0 to 100, default 20; the service itself defaults to 0, so only the server queues), `AGENT_API_URL` (client and panel, default `http://127.0.0.1:8787`), `MANAGE_PORT` (panel, default 8788), `ANTHROPIC_API_KEY` (optional).
+
+## Teams
+
+A team is a JSON file in `teams/` naming a **leader** (default `project-manager`) and its **members**. The leader never also appears as a member.
+
+```bash
+npm run sdk:team -- list
+npm run sdk:team -- create review --leader project-manager --members architect,code-reviewer --description "Reviews a change"
+npm run sdk:team -- plan core "review the auth flow"   # the leader plans; prints the tasks and a run id
+npm run sdk:team -- run <run-id>                       # approval step: runs the tasks, then the report
+npm run sdk:team -- status [run-id]
+```
+
+How a run goes: the leader's plan is checked (known members, no cycles, at most 12 tasks; one repair try), then `run` starts tasks whose dependencies are done, up to `AGENT_MAX_CONCURRENT` at once. A task sees the goal, its instructions and the outputs of the tasks it depends on. A failed task is retried once; tasks behind a failure are skipped. Ctrl+C cancels the run and its agent runs.
+
+Limits: everything is read-only, as for every agent here. `plan` refuses if two leader runs (plan plus one repair) could exceed `TEAM_MAX_COST_USD`. Before `run` spends anything, the worst case (every task at its budget cap times the tries, plus the leader's) must be within `TEAM_MAX_COST_USD` (default 10). Run state is saved in `.team-runs/` (git-ignored, private), one file per run; a lock file stops two processes from running the same plan. Teams work on this repository; running them against another project is not supported yet.
 
 ## npm reference
 
@@ -114,6 +133,7 @@ Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`).
 | `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
 | `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `edit`, `improve`, `validate`, `list`, `show`) |
 | `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management console, `127.0.0.1:8788`. Flags after `--`: `--allow-shell` (real shell, macOS), `--allow-install` (package updates) |
+| `sdk:team` | `tsx --env-file-if-exists=.env sdk/src/teams/main.ts` | Team runner CLI (in-process, no API server needed) |
 | `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
 | `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
 
