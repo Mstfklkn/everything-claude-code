@@ -7,6 +7,7 @@ import { planEdit } from './edit-plan.ts'
 import { checkedName } from './fields.ts'
 import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
 import { readExisting, readItemText, tryMeta } from './existing.ts'
+import { prepareCreate } from './core.ts'
 import { delegateProblems } from './lint.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import type { Kind } from './kinds.ts'
@@ -92,14 +93,8 @@ function replacementDiff(kind: Kind, dir: string, name: string, content: string)
   return diff === '' ? '[diff] identical to the existing file\n' : `[diff] replaces the existing file:\n${diff}\n`
 }
 
-interface Prepared {
-  readonly name: string
-  readonly content: string
-  readonly warnings: readonly string[]
-}
-
 /** Previews the file, or saves it. Everything that can fail has already been checked. */
-function save(kind: Kind, dir: string, options: GeneratorOptions, { name, content, warnings }: Prepared): Outcome {
+function save(kind: Kind, dir: string, options: GeneratorOptions, { name, content, warnings }: { readonly name: string; readonly content: string; readonly warnings: readonly string[] }): Outcome {
   const file = kind.filePath(dir, name)
   const diff = options.force ? replacementDiff(kind, dir, name, content) : ''
   const base = { ok: true, errors: [], warnings, file, content } as const
@@ -112,15 +107,8 @@ function save(kind: Kind, dir: string, options: GeneratorOptions, { name, conten
 }
 
 function createItem(options: GeneratorOptions, kind: Kind, input: Record<string, unknown>, dir: string, existing: readonly Described[]): Outcome {
-  const validated = kind.validate(input)
-  if (!validated.ok) return failed(validated.errors)
-
-  const spec = validated.value as never
-  const existingNames = options.force ? [] : existing.map((item) => item.name)
-  const report = kind.lint(spec, { allowRiskyTools: options.allowRisky, existingNames, existing })
-  if (report.errors.length > 0) return failed(report.errors)
-
-  return save(kind, dir, options, { name: validated.value.name, content: kind.render(spec), warnings: report.warnings })
+  const prepared = prepareCreate(kind, input, { existing, force: options.force, allowRisky: options.allowRisky })
+  return prepared.ok ? save(kind, dir, options, prepared) : failed(prepared.errors)
 }
 
 /** Risky tools a file grants, or "every tool" for an agent that declares none. */

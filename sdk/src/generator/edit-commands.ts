@@ -1,26 +1,15 @@
 import fs from 'node:fs'
 
-import { askForJson, buildImprovePrompt } from './ai.ts'
 import type { ParsedGeneratorArgs } from './args.ts'
+import { improveContent, newErrors } from './core.ts'
 import { lineDiff } from './diff.ts'
 import { planEdit } from './edit-plan.ts'
-import { LIMITS, singleLine } from './fields.ts'
-import { applyEdit, type FieldValue } from './frontmatter-edit.ts'
+import { applyEdit } from './frontmatter-edit.ts'
 import { readExisting, readItemText, tryMeta } from './existing.ts'
 import { UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import { emit, failed, warningLines, type Outcome } from './outcome.ts'
 import type { Kind } from './kinds.ts'
-import { delegateProblems, newSecrets, type LintReport } from './lint.ts'
-
-const MAX_BODY = 20_000
-const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
-/** Errors the edit introduces. Problems the file already had do not block fixing something else. */
-function newErrors(kind: Kind, name: string, before: string, after: string): LintReport {
-  const was = kind.lintFile(name, before)
-  const now = kind.lintFile(name, after)
-  const secret = newSecrets(before, after) ? ['Possible secret found in the new text; remove it'] : []
-  return { errors: [...now.errors.filter((e) => !was.errors.includes(e)), ...secret], warnings: now.warnings }
-}
+import { delegateProblems } from './lint.ts'
 
 /** Shows the change, or writes it when asked. The file is re-read just before the atomic rename; a change in that last instant is not detected. */
 function finish(kind: Kind, dir: string, name: string, before: string, after: string, write: boolean): Outcome {
@@ -61,29 +50,6 @@ export function editItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: string, i
   return emit(finish(kind, dir, name, before, applyEdit(before, plan.value.fields), options.write), options.json, io)
 }
 
-interface Improvement {
-  readonly description?: string
-  readonly body: string
-}
-
-/** Checks a model reply for `improve` and returns what is wrong with it. */
-function improvementProblems(reply: Record<string, unknown>, kind: Kind, name: string, before: string): readonly string[] {
-  const problems: string[] = []
-  const { description, body } = reply
-  if (description !== undefined) singleLine({ description }, 'description', LIMITS.description, problems)
-  if (typeof body !== 'string' || body.trim() === '') problems.push('body is required and must be the new markdown body')
-  else if (body.length > MAX_BODY || BODY_CONTROL.test(body.replace(/\r\n/g, '\n'))) {
-    problems.push(`body must be at most ${MAX_BODY} characters without control characters`)
-  }
-  if (problems.length > 0) return problems
-  return newErrors(kind, name, before, applyImprovement(before, reply as unknown as Improvement)).errors
-}
-
-const applyImprovement = (before: string, { description, body }: Improvement): string => {
-  const fields: Record<string, FieldValue> = description === undefined ? {} : { description: description.trim() }
-  return applyEdit(before, fields, body)
-}
-
 /**
  * `improve <name> --ai "<request>"`: a model rewrites the body (and maybe the
  * description). Tools, model and every other key stay as they are.
@@ -97,11 +63,6 @@ export async function improveItem(parsed: ParsedGeneratorArgs, kind: Kind, dir: 
   const before = readItemText(kind, dir, name)
   if (before === undefined) return emit(failed([`Not found: ${name}`]), options.json, io)
 
-  const reply = await askForJson({
-    prompt: buildImprovePrompt(options.kind, before, options.ai, options.lang),
-    run: deps.ai,
-    model: options.draftModel,
-    check: (candidate) => improvementProblems(candidate, kind, name, before),
-  })
-  return emit(finish(kind, dir, name, before, applyImprovement(before, reply as unknown as Improvement), options.write), options.json, io)
+  const after = await improveContent({ kind, kindName: options.kind, name, before, request: options.ai, run: deps.ai, model: options.draftModel, language: options.lang })
+  return emit(finish(kind, dir, name, before, after, options.write), options.json, io)
 }
