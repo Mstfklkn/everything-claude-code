@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { createClient, isLoopbackUrl } from '../client/client.ts'
+import { readProjectSettings } from '../config/project-settings.ts'
 import type { AiRunner } from '../generator/ai.ts'
 import { runAgent } from '../lib/run-agent.ts'
 import { defaultLog } from '../lib/logger.ts'
@@ -12,6 +13,7 @@ import { buildAdmin } from './admin/build.ts'
 import { readManageConfig } from './config.ts'
 import { createGitInfo } from './git-info.ts'
 import { createItemStore } from './items.ts'
+import { projectPaths } from './project/paths.ts'
 import { createManageServer } from './server.ts'
 import type { ShellOptions } from './terminal/gateway.ts'
 import { loadNodePty } from './terminal/pty.ts'
@@ -61,9 +63,9 @@ async function prepareShell(env: NodeJS.ProcessEnv): Promise<ShellOptions | unde
 }
 
 /** A text-only model call (no tools, small spend cap, your Claude Code login), built only with --allow-ai. */
-const aiRunner = (): AiRunner | undefined =>
+const aiRunner = (generator: { draftModel: string; draftBudgetUsd: number }): AiRunner | undefined =>
   process.argv.includes('--allow-ai')
-    ? (prompt, options) => runAgent({ prompt }, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: 0.5, model: options?.model ?? 'sonnet' })
+    ? (prompt, options) => runAgent({ prompt }, { allowedTools: [], subagents: [], maxTurns: 2, maxBudgetUsd: generator.draftBudgetUsd, model: options?.model ?? generator.draftModel })
     : undefined
 
 async function main(): Promise<void> {
@@ -72,7 +74,10 @@ async function main(): Promise<void> {
   delete process.env.AGENT_API_TOKEN
   const shell = await prepareShell(process.env)
   const installEnabled = process.argv.includes('--allow-install')
-  const ai = aiRunner()
+  const paths = projectPaths(REPO_ROOT)
+  const settings = readProjectSettings(paths.settingsFile)
+  const ai = aiRunner(settings.generator)
+  const configEdit = process.argv.includes('--allow-config-edit')
   // Taken before the secrets are removed from this process, and without the editable settings (see childEnvironment).
   const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log: defaultLog })
 
@@ -85,12 +90,14 @@ async function main(): Promise<void> {
   const token = randomBytes(24).toString('hex')
   const server = createManageServer({
     store: createItemStore({ root: REPO_ROOT, git: createGitInfo(REPO_ROOT) }),
-    registry: createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents') }),
+    registry: createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents'), settings }),
     client,
     token,
     shell,
     admin,
     ai,
+    project: paths,
+    configEdit,
   })
 
   server.on('error', (error) => {
@@ -101,7 +108,8 @@ async function main(): Promise<void> {
     defaultLog('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined })
     const address = `http://${HOST}:${config.port}/#token=${token}&admin=${admin.key}${shell ? `&shell=${shell.key}` : ''}`
     process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
-    if (ai) process.stderr.write('AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most 0.5 USD each).\n\n')
+    if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd} USD each).\n\n`)
+    if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
     if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {
       process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: no sudo, su or other route to root).\nKeep the address private and stop the panel when you are done.\n\n')

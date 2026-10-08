@@ -12,6 +12,7 @@ import type { Job, JobRunner } from '../../src/manage/deps/jobs.ts'
 import type { CheckResult, DepsService } from '../../src/manage/deps/npm-info.ts'
 import { createItemStore } from '../../src/manage/items.ts'
 import { createManageServer } from '../../src/manage/server.ts'
+import { projectPaths } from '../../src/manage/project/paths.ts'
 import type { ApiService, ApiServiceStatus } from '../../src/manage/services/api-service.ts'
 import type { McpRegistration, McpStatus } from '../../src/manage/services/mcp-registration.ts'
 import { createSettingsStore } from '../../src/manage/settings/store.ts'
@@ -43,6 +44,8 @@ export interface Fixture {
 
 export interface FixtureOptions {
   readonly installEnabled?: boolean
+  /** Hooks and MCP catalog may be edited (--allow-config-edit). */
+  readonly configEdit?: boolean
   readonly shell?: boolean
   readonly admin?: boolean
   /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
@@ -155,6 +158,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     shell: shellOptions,
     admin: adminDeps,
     ai: options.ai,
+    project: projectPaths(root),
+    configEdit: options.configEdit,
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
 

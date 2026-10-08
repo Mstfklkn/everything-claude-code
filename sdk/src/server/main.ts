@@ -2,6 +2,7 @@ import path from 'node:path'
 
 import { defaultLog } from '../lib/logger.ts'
 import { streamAgent } from '../lib/run-agent.ts'
+import { readProjectSettings } from '../config/project-settings.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { createInMemoryRunRepository } from '../repositories/run-repo.ts'
 import { createBatchService } from '../services/batch-service.ts'
@@ -11,7 +12,8 @@ import { createApiServer } from './server.ts'
 
 // Loopback only: the API can read files and run agents, never expose it.
 const HOST = '127.0.0.1'
-const AGENTS_DIR = path.resolve(import.meta.dirname, '../../../agents')
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const AGENTS_DIR = path.join(REPO_ROOT, 'agents')
 
 function main(): void {
   const { token, port } = readConfig(process.env)
@@ -19,11 +21,13 @@ function main(): void {
   // The token lives only in this process; agents must never inherit it.
   delete process.env.AGENT_API_TOKEN
 
-  const registry = createDiskRegistry({ agentsDir: AGENTS_DIR })
+  const settings = readProjectSettings(path.join(REPO_ROOT, 'project-settings.json'))
+  const registry = createDiskRegistry({ agentsDir: AGENTS_DIR, settings })
   const service = createRunService({
     repo: createInMemoryRunRepository(),
     registry,
     stream: streamAgent,
+    timeoutMs: settings.runs.timeoutSeconds * 1000,
     maxConcurrent: limits.maxConcurrent,
     maxQueued: limits.maxQueued,
   })

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../config/project-settings.ts'
 import { isRiskyTool, MAX_DELEGATES } from '../generator/spec.ts'
 import { parseAgentMarkdown } from '../subagents/load-md.ts'
 import { CURATED_SPECS, READ_ONLY_TOOLS, type AgentRegistry, type AgentSpec } from './agents.ts'
@@ -9,6 +10,8 @@ import { BUILTIN_AGENTS } from './builtin-agents.ts'
 export interface DiskRegistryOptions {
   /** The repository's agents/ directory. */
   readonly agentsDir: string
+  /** Run and orchestrator limits. Defaults to the built-in values. */
+  readonly settings?: ProjectSettings
 }
 
 const BUILTIN_PREFIX = 'builtin-'
@@ -23,10 +26,6 @@ interface ParsedFile {
   readonly name: string
   readonly parsed: ReturnType<typeof parseAgentMarkdown>
 }
-
-const ORCHESTRATOR_MAX_TURNS = 30
-const ORCHESTRATOR_BUDGET_USD = 3
-const ORCHESTRATOR_TIMEOUT_MS = 600_000
 
 function plainSpec({ name, parsed }: ParsedFile): AgentSpec {
   const { definition } = parsed
@@ -62,7 +61,7 @@ function orchestratorPrompt(file: ParsedFile, delegates: readonly string[], all:
     `Subagents you can call (use the name as subagent_type):\n${roster}\n\n<task>\n${task.replace(/<\s*\/\s*task\s*>/gi, '<\\/task>')}\n</task>\n\n${ORCHESTRATOR_RULES}`
 }
 
-function repoSpec(file: ParsedFile, all: ReadonlyMap<string, ParsedFile>): AgentSpec {
+function repoSpec(file: ParsedFile, all: ReadonlyMap<string, ParsedFile>, orchestrator: ProjectSettings['orchestrator']): AgentSpec {
   const delegates = usableDelegates(file, all)
   if (delegates.length === 0) return plainSpec(file)
 
@@ -72,14 +71,14 @@ function repoSpec(file: ParsedFile, all: ReadonlyMap<string, ParsedFile>): Agent
     group: 'repo',
     note: `Orkestratör: ${delegates.join(', ')} ajanlarını aynı anda çağırır. ${delegates.length} koşu yeri ister (AGENT_MAX_CONCURRENT ile sınırlı); yine salt okunur çalışır.`,
     buildPrompt: orchestratorPrompt(file, delegates, all),
-    overrides: { allowedTools: READ_ONLY_TOOLS, subagents: delegates, maxTurns: ORCHESTRATOR_MAX_TURNS, maxBudgetUsd: ORCHESTRATOR_BUDGET_USD },
+    overrides: { allowedTools: READ_ONLY_TOOLS, subagents: delegates, maxTurns: orchestrator.maxTurns, maxBudgetUsd: orchestrator.maxBudgetUsd },
     weight: delegates.length,
     orchestrates: delegates,
-    timeoutMs: ORCHESTRATOR_TIMEOUT_MS,
+    timeoutMs: orchestrator.timeoutSeconds * 1000,
   }
 }
 
-function readRepoSpecs(dir: string): AgentSpec[] {
+function readRepoSpecs(dir: string, orchestrator: ProjectSettings['orchestrator']): AgentSpec[] {
   if (!fs.existsSync(dir)) return []
   const files = fs
     .readdirSync(dir)
@@ -97,7 +96,7 @@ function readRepoSpecs(dir: string): AgentSpec[] {
       }
     })
   const byName = new Map(files.map((file) => [file.name, file]))
-  return files.map((file) => repoSpec(file, byName))
+  return files.map((file) => repoSpec(file, byName, orchestrator))
 }
 
 /**
@@ -106,8 +105,15 @@ function readRepoSpecs(dir: string): AgentSpec[] {
  * appear without a restart. Every agent runs with the read-only tool set,
  * whatever its file declares.
  */
-export function createDiskRegistry({ agentsDir }: DiskRegistryOptions): AgentRegistry {
-  const list = (): readonly AgentSpec[] => [...readRepoSpecs(agentsDir), ...BUILTIN_AGENTS]
+export function createDiskRegistry({ agentsDir, settings = DEFAULT_PROJECT_SETTINGS }: DiskRegistryOptions): AgentRegistry {
+  const { runs, orchestrator } = settings
+  // Every agent gets the run limits; an orchestrator's own (higher) limits come from its spec and win.
+  const withRunLimits = (spec: AgentSpec): AgentSpec => ({
+    ...spec,
+    overrides: { maxTurns: runs.maxTurns, maxBudgetUsd: runs.maxBudgetUsd, ...spec.overrides },
+    timeoutMs: spec.timeoutMs ?? runs.timeoutSeconds * 1000,
+  })
+  const list = (): readonly AgentSpec[] => [...readRepoSpecs(agentsDir, orchestrator), ...BUILTIN_AGENTS].map(withRunLimits)
   return {
     list,
     get: (name) => list().find((spec) => spec.name === name),
