@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildAgentGraph, commandReferences, type GraphAgent } from '../src/manage/graph.ts'
+import { buildAgentGraph, commandReferences, type GraphAgent, type GraphBuiltin, type GraphSkill } from '../src/manage/graph.ts'
 
 const agent = (name: string, extra: Partial<GraphAgent> = {}): GraphAgent => ({ name, description: `${name} agent`, tools: ['Read', 'Grep'], ...extra })
 
 test('an empty roster gives an empty graph', () => {
-  assert.deepEqual(buildAgentGraph([]), { nodes: [], edges: [], missing: [] })
+  assert.deepEqual(buildAgentGraph([]), { nodes: [], edges: [], missing: [], skills: [] })
 })
 
 test('agents without delegates are plain agents with no edges', () => {
@@ -102,4 +102,94 @@ test('a command with no existing agent is left out', () => {
 
 test('agents keep kind agent', () => {
   assert.equal(buildAgentGraph([agent('a')]).nodes[0].kind, 'agent')
+})
+
+// ---- built-ins, skills and who may gain sub-agents ------------------------------------
+
+const builtins: GraphBuiltin[] = [
+  { name: 'builtin-explore', description: 'Explore', available: true },
+  { name: 'web-fetch', description: 'Fetch pages', available: false, note: 'needs the web' },
+]
+const skillCatalog: GraphSkill[] = [{ name: 'tdd-flow', description: 'Tests first' }, { name: 'security-review', description: 'Security' }]
+const build = (agents: GraphAgent[], options: Parameters<typeof buildAgentGraph>[2] = {}) => buildAgentGraph(agents, [], { builtins, skills: skillCatalog, ...options })
+const nodeOf = (graph: ReturnType<typeof buildAgentGraph>, id: string) => graph.nodes.find((n) => n.id === id)
+
+test('built-ins are nodes: callable ones as builtin, the rest as unavailable', () => {
+  const graph = build([agent('a')])
+  assert.equal(nodeOf(graph, 'builtin-explore')?.kind, 'builtin')
+  assert.equal(nodeOf(graph, 'web-fetch')?.kind, 'unavailable')
+  assert.match(nodeOf(graph, 'web-fetch')?.description ?? '', /needs the web/)
+})
+
+test('an agent can delegate to a built-in, which then counts as a subagent', () => {
+  const graph = build([agent('boss', { delegates: ['builtin-explore'] })])
+  assert.deepEqual(graph.edges, [{ from: 'boss', to: 'builtin-explore' }])
+  assert.equal(nodeOf(graph, 'builtin-explore')?.role, 'subagent')
+  assert.equal(nodeOf(graph, 'boss')?.role, 'orchestrator')
+  assert.deepEqual(graph.missing, [])
+})
+
+test('an unavailable built-in cannot be delegated to', () => {
+  const graph = build([agent('boss', { delegates: ['web-fetch'] })])
+  assert.deepEqual(graph.edges, [])
+  assert.deepEqual(graph.missing, [{ from: 'boss', to: 'web-fetch' }])
+})
+
+test('the skill catalog is always returned; skill nodes only when asked for', () => {
+  const agents = [agent('scout', { skills: ['tdd-flow'] })]
+  const off = build(agents)
+  assert.deepEqual(off.skills, skillCatalog)
+  assert.ok(!off.nodes.some((n) => n.kind === 'skill'))
+  assert.deepEqual(off.edges, [])
+
+  const on = build(agents, { showSkills: true })
+  assert.equal(nodeOf(on, 'skill:tdd-flow')?.kind, 'skill')
+  assert.equal(nodeOf(on, 'skill:tdd-flow')?.role, 'skill')
+  assert.ok(!on.nodes.some((n) => n.id === 'skill:security-review'), 'only assigned skills are drawn')
+  assert.deepEqual(on.edges, [{ from: 'scout', to: 'skill:tdd-flow' }])
+  assert.equal(nodeOf(on, 'scout')?.role, 'agent', 'a skill does not make an agent an orchestrator')
+  assert.deepEqual(nodeOf(on, 'scout')?.skills, ['tdd-flow'])
+})
+
+test('a skill without a skills/ folder is reported as missing', () => {
+  const graph = build([agent('scout', { skills: ['ghost-skill'] })], { showSkills: true })
+  assert.deepEqual(graph.missing, [{ from: 'scout', to: 'skill:ghost-skill' }])
+  assert.ok(!graph.nodes.some((n) => n.id === 'skill:ghost-skill'))
+})
+
+test('a free agent may gain any leaf agent or callable built-in as a subagent, but not itself or an orchestrator', () => {
+  const graph = build([agent('free'), agent('leaf'), agent('boss', { delegates: ['worker'] }), agent('worker')])
+  const free = nodeOf(graph, 'free')
+  assert.deepEqual([...(free?.candidates ?? [])].sort(), ['builtin-explore', 'leaf', 'worker'])
+  assert.equal(free?.blockedReason, undefined)
+})
+
+test('an orchestrator offers only agents it does not call yet', () => {
+  const graph = build([agent('boss', { delegates: ['worker'] }), agent('worker'), agent('other')])
+  assert.deepEqual([...(nodeOf(graph, 'boss')?.candidates ?? [])].sort(), ['builtin-explore', 'other'])
+})
+
+test('an agent that is called by another agent cannot gain subagents, and says why', () => {
+  const graph = build([agent('boss', { delegates: ['worker'] }), agent('worker'), agent('other')])
+  const worker = nodeOf(graph, 'worker')
+  assert.deepEqual(worker?.candidates, [])
+  assert.match(worker?.blockedReason ?? '', /boss/)
+})
+
+test('being named by a command does not block gaining subagents', () => {
+  const graph = buildAgentGraph([agent('planner'), agent('leaf')], [{ name: 'plan', description: 'x', agents: ['planner'] }], { builtins, skills: skillCatalog })
+  assert.ok((nodeOf(graph, 'planner')?.candidates ?? []).includes('leaf'))
+})
+
+test('an orchestrator at the limit is blocked', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f']
+  const graph = build([agent('boss', { delegates: names }), ...names.map((n) => agent(n)), agent('extra')])
+  assert.deepEqual(nodeOf(graph, 'boss')?.candidates, [])
+  assert.match(nodeOf(graph, 'boss')?.blockedReason ?? '', /6/)
+})
+
+test('only agents get candidates; the other kinds have none', () => {
+  const graph = build([agent('a')])
+  assert.deepEqual(nodeOf(graph, 'builtin-explore')?.candidates, [])
+  assert.deepEqual(nodeOf(graph, 'web-fetch')?.candidates, [])
 })

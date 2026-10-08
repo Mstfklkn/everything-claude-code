@@ -70,7 +70,7 @@ function orchestratorPrompt(file: ParsedFile, delegates: readonly string[], all:
   const roster = delegates.map((name) => rosterLine(name, all)).join('\n')
   return (task: string): string =>
     `You are the orchestrator "${file.name}". Your instructions:\n<instructions>\n${file.parsed.definition.prompt}\n</instructions>\n\n` +
-    `Subagents you can call (use the name as subagent_type):\n${roster}\n\n<task>\n${task.replace(/<\s*\/\s*task\s*>/gi, '<\\/task>')}\n</task>\n\n${ORCHESTRATOR_RULES}`
+    `Subagents you can call (use the subagent_type shown on a line, otherwise the name):\n${roster}\n\n<task>\n${task.replace(/<\s*\/\s*task\s*>/gi, '<\\/task>')}\n</task>\n\n${ORCHESTRATOR_RULES}`
 }
 
 function repoSpec(file: ParsedFile, all: ReadonlyMap<string, ParsedFile>, orchestrator: ProjectSettings['orchestrator']): AgentSpec {

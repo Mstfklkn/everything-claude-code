@@ -1,4 +1,4 @@
-import { test, before, after, afterEach } from 'node:test'
+import { test, before, after, afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,13 +19,28 @@ let root: string
 let server: Server
 let base: string
 
+const INITIAL_AGENTS: Record<string, string> = {
+  board: agent('board', 'delegates: architect, reviewer\n'),
+  architect: agent('architect'),
+  reviewer: agent('reviewer', '', 'Read, Write'),
+  planner: agent('planner'),
+}
+const SKILLS = ['tdd-flow', 'security-review']
+
+/** Puts agents/ back to the starting files, so a test that edits cannot affect the next one. */
+function resetAgents(): void {
+  for (const file of fs.readdirSync(path.join(root, 'agents'))) fs.rmSync(path.join(root, 'agents', file))
+  for (const [name, text] of Object.entries(INITIAL_AGENTS)) fs.writeFileSync(path.join(root, 'agents', `${name}.md`), text)
+}
+
 before(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'graph-dom-'))
   for (const dir of ['agents', 'skills', 'commands']) fs.mkdirSync(path.join(root, dir))
-  fs.writeFileSync(path.join(root, 'agents/board.md'), agent('board', 'delegates: architect, reviewer\n'))
-  fs.writeFileSync(path.join(root, 'agents/architect.md'), agent('architect'))
-  fs.writeFileSync(path.join(root, 'agents/reviewer.md'), agent('reviewer', '', 'Read, Write'))
-  fs.writeFileSync(path.join(root, 'agents/planner.md'), agent('planner'))
+  resetAgents()
+  for (const name of SKILLS) {
+    fs.mkdirSync(path.join(root, 'skills', name))
+    fs.writeFileSync(path.join(root, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill. Use when relevant.\n---\n\n# ${name}\n`)
+  }
   fs.writeFileSync(path.join(root, 'commands/plan.md'), '---\ndescription: Make a plan.\n---\n\nInvokes the **planner** agent.\n')
   server = createManageServer({ store: createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } }), registry: createRegistry(), token: TOKEN, log: () => {} })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -36,6 +51,7 @@ after(() => {
   server.close()
   fs.rmSync(root, { recursive: true, force: true })
 })
+beforeEach(() => resetAgents())
 afterEach(() => closePages())
 
 const all = (dom: JSDOM, selector: string): Element[] => [...dom.window.document.querySelectorAll(selector)]
@@ -46,6 +62,7 @@ const graphPage = async (hash = '#/graf'): Promise<JSDOM> => {
   await until(() => query(dom, '.g-svg') !== null, 'graph')
   return dom
 }
+const own = (dom: JSDOM): Element[] => all(dom, '.g-node:not(.kind-builtin):not(.kind-unavailable)')
 const node = (dom: JSDOM, name: string): Element => {
   const found = all(dom, '.g-node').find((n) => n.getAttribute('aria-label')?.startsWith(`${name},`))
   assert.ok(found, `node ${name}`)
@@ -60,7 +77,7 @@ test('the menu has an agent graph entry that opens the graph page', async () => 
 
 test('every agent is a node and every delegation is an edge', async () => {
   const dom = await graphPage()
-  assert.equal(all(dom, '.g-node').length, 4)
+  assert.equal(own(dom).length, 4)
   assert.equal(all(dom, '.g-edge').length, 2)
   assert.ok(node(dom, 'board').classList.contains('orchestrator'))
   assert.ok(node(dom, 'architect').classList.contains('subagent'))
@@ -100,7 +117,7 @@ test('the role filter and the search fade the agents that do not match', async (
   filter.click()
   assert.deepEqual(all(dom, '.g-node:not(.filtered)').map((n) => n.getAttribute('aria-label')?.split(',')[0]), ['board'])
   ;(all(dom, '.graph-filters button').find((b) => b.textContent === 'Hepsi') as HTMLElement).click()
-  typeInto(dom, query<HTMLInputElement>(dom, '.graph-toolbar input') as HTMLInputElement, 'plan')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-toolbar input') as HTMLInputElement, 'planner')
   assert.deepEqual(all(dom, '.g-node:not(.filtered)').map((n) => n.getAttribute('aria-label')?.split(',')[0]), ['planner'])
 })
 
@@ -124,11 +141,11 @@ test('the open button goes to the agent file page', async () => {
 
 test('commands are hidden until the toggle is on, then show as nodes linked to their agents', async () => {
   const dom = await graphPage()
-  assert.equal(all(dom, '.g-node').length, 4)
+  assert.equal(own(dom).length, 4)
   const toggle = query<HTMLInputElement>(dom, '.graph-toolbar input[type="checkbox"]') as HTMLInputElement
   assert.equal(toggle.checked, false)
   toggle.click()
-  await until(() => all(dom, '.g-node').length === 5, 'command node')
+  await until(() => own(dom).length === 5, 'command node')
   assert.equal(dom.window.location.hash, '#/graf?komutlar=1')
   assert.ok(node(dom, '/plan').classList.contains('command'))
   assert.equal(all(dom, '.g-edge').length, 3)
@@ -149,4 +166,149 @@ test('the role filter can pick commands', async () => {
   const dom = await graphPage('#/graf?komutlar=1')
   ;(all(dom, '.graph-filters button').find((b) => b.textContent === 'Komut') as HTMLElement).click()
   assert.deepEqual(all(dom, '.g-node:not(.filtered)').map((n) => n.getAttribute('aria-label')?.split(',')[0]), ['/plan'])
+})
+
+// ---- built-ins, skills and editing ---------------------------------------------------------
+
+const file = (name: string): string => fs.readFileSync(path.join(root, 'agents', `${name}.md`), 'utf8')
+const buttonNamed = (dom: JSDOM, label: string, scope = '.graph-detail'): HTMLElement => {
+  const found = all(dom, `${scope} button`).find((b) => b.textContent?.trim() === label)
+  assert.ok(found, `button ${label}`)
+  return found as HTMLElement
+}
+const pick = (dom: JSDOM, name: string): void => {
+  node(dom, name).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+}
+const turnOnEditing = async (dom: JSDOM): Promise<void> => {
+  ;(query<HTMLInputElement>(dom, '.graph-toolbar input[name="edit-mode"]') as HTMLInputElement).click()
+  await until(() => query(dom, '.graph-toolbar [data-testid="add-agent"]') !== null, 'edit mode')
+}
+const choose = (dom: JSDOM, name: string, value: string): void => {
+  const select = query<HTMLSelectElement>(dom, `.graph-detail select[name="${name}"]`) as HTMLSelectElement
+  assert.ok([...select.options].some((o) => o.value === value), `${name} offers ${value}`)
+  typeInto(dom, select, value)
+}
+const options = (dom: JSDOM, name: string): string[] => [...(query<HTMLSelectElement>(dom, `.graph-detail select[name="${name}"]`)?.options ?? [])].map((o) => o.value).filter(Boolean)
+
+test('every Claude Code built-in is in the graph; the ones that cannot run here are faded', async () => {
+  const dom = await graphPage()
+  for (const name of ['builtin-explore', 'builtin-general-purpose', 'builtin-plan']) assert.ok(node(dom, name).classList.contains('kind-builtin'), name)
+  for (const name of ['web-fetch', 'claude-code-guide', 'statusline-setup']) assert.ok(node(dom, name).classList.contains('kind-unavailable'), name)
+})
+
+test('a built-in that an orchestrator calls is drawn as its subagent', async () => {
+  fs.writeFileSync(path.join(root, 'agents/planner.md'), agent('planner', 'delegates: builtin-explore\n'))
+  const dom = await graphPage()
+  assert.ok(node(dom, 'planner').classList.contains('orchestrator'))
+  assert.ok(node(dom, 'builtin-explore').classList.contains('subagent'))
+  assert.equal(all(dom, '.g-edge').length, 3)
+})
+
+test('skills given to agents are drawn only when the toggle is on', async () => {
+  fs.writeFileSync(path.join(root, 'agents/architect.md'), agent('architect', 'skills: tdd-flow\n'))
+  const off = await graphPage()
+  assert.ok(!all(off, '.g-node').some((n) => n.classList.contains('kind-skill')))
+  const dom = await graphPage('#/graf?skiller=1')
+  assert.ok(node(dom, 'skill:tdd-flow').classList.contains('kind-skill'))
+  assert.equal(query<HTMLInputElement>(dom, '.graph-toolbar input[name="show-skills"]')?.checked, true)
+})
+
+test('nothing can be edited until editing is switched on', async () => {
+  const dom = await graphPage()
+  pick(dom, 'planner')
+  await until(() => /planner does its job/.test(text(dom)), 'details')
+  assert.equal(query(dom, '.graph-detail select[name="add-delegate"]'), null)
+  assert.equal(query(dom, '.graph-toolbar [data-testid="add-agent"]'), null)
+})
+
+test('editing offers only valid subagents and gives a built-in to an agent', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'planner')
+  await until(() => query(dom, '.graph-detail select[name="add-delegate"]') !== null, 'editor')
+  const offered = options(dom, 'add-delegate')
+  assert.ok(offered.includes('builtin-explore') && offered.includes('architect'))
+  assert.ok(!offered.includes('board') && !offered.includes('planner'), 'no orchestrator and not itself')
+  choose(dom, 'add-delegate', 'builtin-explore')
+  buttonNamed(dom, 'Alt ajan ekle').click()
+  await until(() => /delegates: builtin-explore/.test(file('planner')), 'file saved')
+  await until(() => node(dom, 'planner').classList.contains('orchestrator'), 'redrawn')
+  assert.ok(node(dom, 'builtin-explore').classList.contains('subagent'))
+  assert.ok(node(dom, 'planner').classList.contains('selected'), 'the selection survives the redraw')
+})
+
+test('a subagent that is called by an orchestrator explains why it cannot gain subagents', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'architect')
+  await until(() => /board/.test(query(dom, '.graph-detail')?.textContent ?? '') && /tek seviye/.test(text(dom)), 'reason')
+  assert.equal(query(dom, '.graph-detail select[name="add-delegate"]'), null)
+})
+
+test('removing a subagent rewrites the orchestrator file', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'board')
+  await until(() => query(dom, '.graph-detail [data-testid="remove-delegate-architect"]') !== null, 'editor')
+  ;(query(dom, '.graph-detail [data-testid="remove-delegate-architect"]') as HTMLElement).click()
+  await until(() => /delegates: reviewer\n/.test(file('board')), 'file saved')
+  await until(() => all(dom, '.g-edge').length === 1, 'redrawn')
+})
+
+test('a skill can be given to an agent and taken away again', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'architect')
+  await until(() => query(dom, '.graph-detail select[name="add-skill"]') !== null, 'editor')
+  assert.deepEqual(options(dom, 'add-skill').sort(), ['security-review', 'tdd-flow'])
+  choose(dom, 'add-skill', 'tdd-flow')
+  buttonNamed(dom, 'Skill ata').click()
+  await until(() => /skills: tdd-flow/.test(file('architect')), 'skill saved')
+  await until(() => query(dom, '.graph-detail [data-testid="remove-skill-tdd-flow"]') !== null, 'redrawn with the skill')
+  ;(query(dom, '.graph-detail [data-testid="remove-skill-tdd-flow"]') as HTMLElement).click()
+  await until(() => !/skills:/.test(file('architect')), 'skill removed')
+})
+
+test('a new agent can be created from the graph and attached to an orchestrator', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  ;(query(dom, '.graph-toolbar [data-testid="add-agent"]') as HTMLElement).click()
+  await until(() => query(dom, '.graph-detail input[name="new-name"]') !== null, 'form')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-name"]') as HTMLInputElement, 'sql-checker')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-description"]') as HTMLInputElement, 'Checks SQL for mistakes. Use when queries change.')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-role"]') as HTMLInputElement, 'a careful SQL reviewer')
+  choose(dom, 'new-parent', 'board')
+  buttonNamed(dom, 'Oluştur').click()
+  await until(() => fs.existsSync(path.join(root, 'agents/sql-checker.md')), 'agent file')
+  await until(() => /delegates: architect, reviewer, sql-checker/.test(file('board')), 'attached to board')
+  await until(() => all(dom, '.g-node').some((n) => n.getAttribute('aria-label')?.startsWith('sql-checker,')), 'drawn')
+})
+
+test('an invalid new agent shows the error and writes nothing', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  ;(query(dom, '.graph-toolbar [data-testid="add-agent"]') as HTMLElement).click()
+  await until(() => query(dom, '.graph-detail input[name="new-name"]') !== null, 'form')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-name"]') as HTMLInputElement, 'Bad Name!')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-description"]') as HTMLInputElement, 'x')
+  typeInto(dom, query<HTMLInputElement>(dom, '.graph-detail input[name="new-role"]') as HTMLInputElement, 'x')
+  buttonNamed(dom, 'Oluştur').click()
+  await until(() => query(dom, '.graph-detail .banner.error') !== null, 'error')
+  assert.ok(!fs.existsSync(path.join(root, 'agents/Bad Name!.md')))
+  assert.equal(fs.readdirSync(path.join(root, 'agents')).length, 4)
+})
+
+test('removing the last subagent leaves a valid plain agent', async () => {
+  const dom = await graphPage()
+  await turnOnEditing(dom)
+  pick(dom, 'board')
+  for (const name of ['architect', 'reviewer']) {
+    await until(() => query(dom, `.graph-detail [data-testid="remove-delegate-${name}"]`) !== null, `remove ${name}`)
+    ;(query(dom, `.graph-detail [data-testid="remove-delegate-${name}"]`) as HTMLElement).click()
+    await until(() => !new RegExp(`delegates:[^\\n]*${name}`).test(file('board')), `${name} gone`)
+    await until(() => query(dom, `.graph-detail [data-testid="remove-delegate-${name}"]`) === null, 'redrawn')
+  }
+  assert.doesNotMatch(file('board'), /delegates:\s*\S/)
+  await until(() => node(dom, 'board').classList.contains('agent'), 'board is plain again')
+  assert.equal(all(dom, '.g-edge').length, 0)
 })

@@ -210,3 +210,42 @@ test('a failing git helper degrades to an unknown state', async () => {
   assert.equal((await s.get('agent', 'planner')).state, 'unknown')
   assert.equal(await s.diff('agent', 'planner'), '')
 })
+
+// ---- graph editing: delegates and skills -------------------------------------------
+
+const agentFile = (name: string, extra = '') => `---\nname: ${name}\ndescription: ${name} does its job. Use when asked.\ntools: Read, Grep\n${extra}---\n\nYou are ${name}.\n`
+const edit = async (name: string, fields: Record<string, string[]>) => {
+  const { etag } = await store.get('agent', name)
+  return store.save('agent', name, { etag, fields })
+}
+
+test('list shows the skills of an agent', () => {
+  write('agents/scout.md', agentFile('scout', 'skills: tdd-flow\n'))
+  assert.deepEqual(store.list().find((i) => i.name === 'scout')?.skills, ['tdd-flow'])
+  assert.equal(store.list().find((i) => i.name === 'planner')?.skills, undefined)
+})
+
+test('an agent may delegate to a built-in subagent', async () => {
+  write('agents/board.md', agentFile('board'))
+  const saved = await edit('board', { delegates: ['planner', 'builtin-explore'] })
+  assert.deepEqual(saved.fields.delegates, ['planner', 'builtin-explore'])
+})
+
+test('a skill that does not exist is refused, one that exists is saved', async () => {
+  write('agents/scout.md', agentFile('scout'))
+  assert.equal(await status(edit('scout', { skills: ['no-such-skill'] })), 422)
+  const saved = await edit('scout', { skills: ['tdd-flow'] })
+  assert.deepEqual(saved.fields.skills, ['tdd-flow'])
+})
+
+test('a skill problem that was already there does not block an unrelated edit', async () => {
+  write('agents/scout.md', agentFile('scout', 'skills: gone-skill\n'))
+  assert.equal(await status(edit('scout', { tools: ['Read'] })), 'ok')
+})
+
+test('an agent that another agent delegates to cannot become an orchestrator', async () => {
+  write('agents/board.md', agentFile('board', 'delegates: planner\n'))
+  write('agents/helper.md', agentFile('helper'))
+  assert.equal(await status(edit('planner', { delegates: ['helper'] })), 422)
+  assert.equal(await status(edit('helper', { delegates: ['planner'] })), 'ok', 'a leaf can be called by several orchestrators')
+})

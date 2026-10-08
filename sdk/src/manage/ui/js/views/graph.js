@@ -7,8 +7,9 @@
   const { el, ui } = P
   const NS = 'http://www.w3.org/2000/svg'
 
-  const ROLES = { orchestrator: 'Orkestratör', subagent: 'Alt ajan', agent: 'Bağımsız', command: 'Komut' }
-  const FILTERS = [['all', 'Hepsi'], ['orchestrator', 'Orkestratör'], ['subagent', 'Alt ajan'], ['agent', 'Bağımsız'], ['command', 'Komut']]
+  const ROLES = { orchestrator: 'Orkestratör', subagent: 'Alt ajan', agent: 'Bağımsız', command: 'Komut', skill: 'Skill' }
+  const KIND_LABEL = { builtin: 'Yerleşik', unavailable: 'Kullanılamaz' }
+  const FILTERS = [['all', 'Hepsi'], ['orchestrator', 'Orkestratör'], ['subagent', 'Alt ajan'], ['agent', 'Bağımsız'], ['command', 'Komut'], ['skill', 'Skill']]
   const ZOOM_STEP = 1.25
   const MIN_SCALE = 0.3
   const MAX_SCALE = 3
@@ -22,9 +23,22 @@
     return node
   }
   const short = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
-  const CHIP_KIND = { orchestrator: 'info', subagent: 'success', agent: 'neutral', command: 'warning' }
-  const roleChip = (role) => ui.chip(ROLES[role], CHIP_KIND[role])
-  const filePage = (node) => (node.kind === 'command' ? `#/komutlar/${node.id.slice(1)}` : `#/ajanlar/${node.id}`)
+  const CHIP_KIND = { orchestrator: 'info', subagent: 'success', agent: 'neutral', command: 'warning', skill: 'neutral' }
+  const roleChip = (node) => (KIND_LABEL[node.kind] ? ui.chip(`${KIND_LABEL[node.kind]} · ${ROLES[node.role]}`, 'neutral') : ui.chip(ROLES[node.role], CHIP_KIND[node.role]))
+  /** The page of the node's file, or null for nodes that have none (Claude Code's own subagents). */
+  const filePage = (node) => ({ command: `#/komutlar/${node.id.slice(1)}`, skill: `#/skiller/${node.id.slice('skill:'.length)}`, agent: `#/ajanlar/${node.id}` })[node.kind] ?? null
+  const subLabel = (node) => {
+    if (node.kind === 'unavailable') return 'Bu sandbox\'ta yok'
+    if (node.kind === 'builtin') return node.role === 'subagent' ? 'Yerleşik · alt ajan' : 'Yerleşik'
+    return node.role === 'orchestrator' || node.role === 'command' ? `${ROLES[node.role]} · ${node.delegates.length} ajan` : ROLES[node.role]
+  }
+  const hashFor = ({ showCommands, showSkills }) => {
+    const params = [...(showCommands ? ['komutlar=1'] : []), ...(showSkills ? ['skiller=1'] : [])]
+    return `#/graf${params.length > 0 ? `?${params.join('&')}` : ''}`
+  }
+
+  // What survives a redraw after an edit: the selection, edit mode and any positions the user dragged.
+  const keep = { selected: null, edit: false, positions: new Map() }
 
   function arrowMarker(id, className) {
     return svg('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, svg('path', { d: 'M0 0 10 5 0 10z', class: className }))
@@ -37,10 +51,11 @@
     return `M${from.x} ${y1} C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${y2}`
   }
 
-  function build(graph, showCommands) {
+  function build(graph, flags) {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const base = P.graphLayout(graph)
-    const state = { positions: base.positions, selected: null, hover: null, role: 'all', query: '', view: { x: 0, y: 0, w: base.width, h: base.height } }
+    const dragged = Object.fromEntries(Object.entries(base.positions).map(([id, spot]) => [id, keep.positions.get(id) ?? spot]))
+    const state = { positions: dragged, selected: byId.has(keep.selected) ? keep.selected : null, adding: false, hover: null, role: 'all', query: '', view: { x: 0, y: 0, w: base.width, h: base.height } }
 
     const canvas = svg('svg', { class: 'g-svg', role: 'group', 'aria-label': 'Ajan grafı', preserveAspectRatio: 'xMidYMid meet' })
     const edgeLayer = svg('g', { class: 'g-edges' })
@@ -78,8 +93,11 @@
       }
     }
 
+    const refresh = () => P.go(location.hash)
     const select = (id) => {
       state.selected = id
+      keep.selected = id
+      state.adding = false
       paint()
       renderDetail()
     }
@@ -91,25 +109,33 @@
 
     function renderDetail() {
       P.clear(detail)
+      if (state.adding) {
+        detail.append(P.graphEdit.addForm(graph, { onCreated: (name) => { keep.selected = name; refresh() }, onCancel: () => { state.adding = false; renderDetail() } }))
+        return
+      }
       const node = state.selected ? byId.get(state.selected) : null
       if (!node) {
         const count = (role) => graph.nodes.filter((n) => n.role === role).length
-        const rows = ['orchestrator', 'subagent', 'agent', 'command'].filter((role) => role !== 'command' || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
+        const rows = ['orchestrator', 'subagent', 'agent', 'command', 'skill'].filter((role) => (role !== 'command' && role !== 'skill') || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
         detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Bağlantı', String(graph.edges.length)]])))
         return
       }
       const tools = node.tools.length === 0 ? [ui.chip('Tüm araçlar (belirtilmemiş)', 'warning')] : node.tools.map((tool) => ui.chip(tool, 'neutral', { mono: true }))
-      const isCommand = node.kind === 'command'
+      const isAgent = node.kind === 'agent'
+      const page = filePage(node)
+      const skillChips = isAgent && node.skills.length > 0 && !keep.edit ? [el('div', { className: 'muted', textContent: 'Skill\'ler' }), el('div', { className: 'tool-cell' }, node.skills.map((skill) => ui.chip(skill)))] : []
       detail.append(
         ui.card(
-          { title: node.id, actions: roleChip(node.role) },
+          { title: node.id, actions: roleChip(node) },
           el('p', { textContent: node.description }),
           node.risky ? ui.banner('warning', 'Yazma, komut çalıştırma veya ağ yetkisi var.') : null,
-          isCommand ? null : el('div', { className: 'muted', textContent: 'Araçlar' }),
-          isCommand ? null : el('div', { className: 'tool-cell' }, tools),
-          listOf(isCommand ? 'Çağırdığı ajanlar' : 'Çağırır', node.delegates),
+          isAgent ? el('div', { className: 'muted', textContent: 'Araçlar' }) : null,
+          isAgent ? el('div', { className: 'tool-cell' }, tools) : null,
+          skillChips,
+          listOf(node.kind === 'command' ? 'Çağırdığı ajanlar' : 'Çağırır', node.delegates),
           listOf('Çağıran', node.delegatedBy),
-          el('div', { className: 'btn-row' }, ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(filePage(node)) }), ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
+          isAgent && keep.edit ? P.graphEdit.controls(node, graph, { onSaved: refresh }) : null,
+          el('div', { className: 'btn-row' }, page ? ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(page) }) : null, ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
         ),
       )
     }
@@ -150,7 +176,8 @@
       const stop = () => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', stop)
-        if (!moved) select(state.selected === id ? null : id)
+        if (moved) keep.positions.set(id, state.positions[id])
+        else select(state.selected === id ? null : id)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', stop)
@@ -177,11 +204,11 @@
     for (const node of graph.nodes) {
       const group = svg(
         'g',
-        { class: `g-node ${node.role}`, tabindex: 0, role: 'button', 'aria-label': `${node.id}, ${ROLES[node.role]}` },
+        { class: `g-node ${node.role} kind-${node.kind}`, tabindex: 0, role: 'button', 'aria-label': `${node.id}, ${ROLES[node.role]}` },
         svg('title', {}, document.createTextNode(`${node.id}: ${node.description}`)),
         svg('rect', { width: base.nodeW, height: base.nodeH, rx: 10 }),
         svg('text', { class: 'g-name', x: base.nodeW / 2, y: 27 }, document.createTextNode(short(node.id, LABEL_CHARS))),
-        svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(node.role === 'orchestrator' || node.role === 'command' ? `${ROLES[node.role]} · ${node.delegates.length} ajan` : ROLES[node.role])),
+        svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(subLabel(node))),
         node.risky ? svg('circle', { class: 'g-risk', cx: base.nodeW - 12, cy: 12, r: 5 }, svg('title', {}, document.createTextNode('Yazma, komut veya ağ yetkisi'))) : null,
       )
       group.addEventListener('pointerdown', (event) => startDrag(event, node.id))
@@ -232,28 +259,36 @@
       return button
     })
     const resetLayout = () => {
+      keep.positions.clear()
       state.positions = base.positions
       graph.nodes.forEach((node) => place(node.id))
       placeEdges()
       fit()
     }
-    const commandsToggle = el('label', { className: 'check graph-toggle' }, el('input', { type: 'checkbox', checked: showCommands, onchange: (event) => P.go(event.target.checked ? '#/graf?komutlar=1' : '#/graf') }), ' Komutları göster')
-    const toolbar = el('div', { className: 'graph-toolbar' }, search, commandsToggle, el('div', { className: 'graph-filters', attrs: { role: 'group', 'aria-label': 'Rol filtresi' } }, filterButtons), el('span', { className: 'grow' }),
+    const toggle = (label, name, checked, onchange) => el('label', { className: 'check graph-toggle' }, el('input', { type: 'checkbox', name, checked, onchange: (event) => onchange(event.target.checked) }), ` ${label}`)
+    const toggles = [
+      toggle('Komutları göster', 'show-commands', flags.showCommands, (on) => P.go(hashFor({ ...flags, showCommands: on }))),
+      toggle('Skill\'leri göster', 'show-skills', flags.showSkills, (on) => P.go(hashFor({ ...flags, showSkills: on }))),
+      toggle('Düzenle', 'edit-mode', keep.edit, (on) => { keep.edit = on; refresh() }),
+    ]
+    const addAgent = keep.edit ? ui.button({ label: 'Ajan ekle', small: true, icon: 'add', testid: 'add-agent', onClick: () => { state.adding = true; renderDetail() } }) : null
+    const toolbar = el('div', { className: 'graph-toolbar' }, search, toggles, addAgent, el('div', { className: 'graph-filters', attrs: { role: 'group', 'aria-label': 'Rol filtresi' } }, filterButtons), el('span', { className: 'grow' }),
       ui.iconButton({ icon: 'add', label: 'Yakınlaştır', onClick: () => zoomAt(ZOOM_STEP) }),
       ui.iconButton({ icon: 'close', label: 'Uzaklaştır', onClick: () => zoomAt(1 / ZOOM_STEP) }),
       ui.button({ label: 'Sığdır', small: true, onClick: fit }),
       ui.button({ label: 'Yerleşimi sıfırla', small: true, icon: 'restart', onClick: resetLayout }))
-    const legend = el('div', { className: 'graph-legend' }, ['orchestrator', 'subagent', 'agent', ...(showCommands ? ['command'] : [])].map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç'))
+    const legend = el('div', { className: 'graph-legend' }, [...['orchestrator', 'subagent', 'agent', ...(flags.showCommands ? ['command'] : []), ...(flags.showSkills ? ['skill'] : [])].map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item kind-builtin' }, el('i'), 'Yerleşik'), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç')])
 
     return el('div', { className: 'graph-layout' }, el('div', { className: 'graph-main' }, toolbar, el('div', { className: 'graph-canvas' }, canvas), legend), detail)
   }
 
   P.route(/^\/graf$/, async ({ query }) => {
-    const showCommands = query.get('komutlar') === '1'
-    const graph = await P.api('GET', `/api/graph/agents${showCommands ? '?commands=1' : ''}`)
-    const header = ui.pageHeader({ title: 'Ajan Grafı', subtitle: 'agents/ klasöründeki ajanlar, orkestratörlerin çağırdığı alt ajanlar ve (isteğe bağlı) ajanları adıyla anan komutlar.', actions: ui.button({ label: 'Yenile', icon: 'refresh', onClick: () => P.go('#/graf') }) })
-    const missing = graph.missing.length === 0 ? null : ui.banner('warning', `Dosyası olmayan alt ajan: ${graph.missing.map((m) => `${m.from} → ${m.to}`).join(', ')}`)
+    const flags = { showCommands: query.get('komutlar') === '1', showSkills: query.get('skiller') === '1' }
+    const params = [...(flags.showCommands ? ['commands=1'] : []), ...(flags.showSkills ? ['skills=1'] : [])]
+    const graph = await P.api('GET', `/api/graph/agents${params.length > 0 ? `?${params.join('&')}` : ''}`)
+    const header = ui.pageHeader({ title: 'Ajan Grafı', subtitle: 'Yönetim sistemindeki tüm ajanlar: dosya ajanları, orkestratörlerin alt ajanları, Claude Code yerleşikleri ve (isteğe bağlı) komutlar ile skill\'ler. Düzenle ile alt ajan, skill ve yeni ajan ekleyin.', actions: ui.button({ label: 'Yenile', icon: 'refresh', onClick: () => P.go('#/graf') }) })
+    const missing = graph.missing.length === 0 ? null : ui.banner('warning', `Bulunamayan alt ajan veya skill: ${graph.missing.map((m) => `${m.from} → ${m.to}`).join(', ')}`)
     if (graph.nodes.length === 0) return { node: el('div', { className: 'content-inner' }, header, ui.card({}, ui.empty({ icon: 'agent', title: 'Ajan yok', text: 'agents/ klasöründe ajan dosyası bulunamadı.' }))) }
-    return { node: el('div', { className: 'content-inner' }, header, missing, build(graph, showCommands)) }
+    return { node: el('div', { className: 'content-inner' }, header, missing, build(graph, flags)) }
   })
 })()

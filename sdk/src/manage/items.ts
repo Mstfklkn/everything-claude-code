@@ -25,6 +25,8 @@ export interface ItemSummary {
   readonly name: string
   readonly description: string
   readonly tools?: readonly string[]
+  /** Skills preloaded into an agent (agents only). */
+  readonly skills?: readonly string[]
 }
 
 export interface ItemDetail {
@@ -80,6 +82,7 @@ function splitSafely(content: string): { meta: Readonly<Record<string, string>>;
 }
 
 /** Reads and edits agents, skills and commands under `root`. Paths are never taken from callers, only names that exist. */
+const skillsOf = (text: string): string[] => (tryMeta(text).skills ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 const delegatesOf = (text: string): string[] => (tryMeta(text).delegates ?? '').split(',').map((d) => d.trim()).filter(Boolean)
 
 export function createItemStore({ root, git }: StoreOptions): ItemStore {
@@ -116,7 +119,22 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
     const { meta } = splitSafely(fs.readFileSync(KINDS[kind].filePath(dirOf(kind), name), 'utf8'))
     const fields = readFields(kind, meta)
     const tools = kind === 'agent' ? (fields.tools as string[]) : undefined
-    return { kind, name, description: String(fields.description), ...(tools && { tools }) }
+    const skills = kind === 'agent' ? (fields.skills as string[] | undefined) : undefined
+    return { kind, name, description: String(fields.description), ...(tools && { tools }), ...(skills && skills.length > 0 && { skills }) }
+  }
+
+  /** An agent that others call must stay a leaf: delegation goes one level deep. Only a newly gained delegate list counts. */
+  function newOrchestratorProblems(name: string, current: string, next: string): string[] {
+    if (delegatesOf(current).length > 0 || delegatesOf(next).length === 0) return []
+    const callers = readExisting(KINDS.agent, dirOf('agent')).filter((agent) => agent.name !== name && (agent.delegates ?? []).includes(name))
+    return callers.length === 0 ? [] : [`"${name}" is called by ${callers.map((c) => c.name).join(', ')}, so it cannot call agents itself; delegation goes one level deep`]
+  }
+
+  /** Skills added by this edit must exist in skills/. Names that were already unknown do not block other edits. */
+  function newSkillProblems(current: string, next: string): string[] {
+    const known = new Set(KINDS.skill.names(dirOf('skill')))
+    const before = new Set(skillsOf(current))
+    return skillsOf(next).filter((skill) => !before.has(skill) && !known.has(skill)).map((skill) => `Unknown skill: ${skill} (there is no skill with that name)`)
   }
 
   function checkedWrite(kind: KindName, name: string, content: string, force: boolean): void {
@@ -155,6 +173,8 @@ export function createItemStore({ root, git }: StoreOptions): ItemStore {
         const known = delegateProblems(name, delegatesOf(current), readExisting(KINDS.agent, dirOf('agent')))
         const added = delegateProblems(name, delegatesOf(next), readExisting(KINDS.agent, dirOf('agent'))).filter((p) => !known.includes(p))
         if (added.length > 0) throw new ApiError(422, `Not saved: ${added.join('; ')}`)
+        const graphProblems = [...newOrchestratorProblems(name, current, next), ...newSkillProblems(current, next)]
+        if (graphProblems.length > 0) throw new ApiError(422, `Not saved: ${graphProblems.join('; ')}`)
       }
 
       const before = riskOf(kind, current)

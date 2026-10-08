@@ -45,3 +45,17 @@
 .graph-detail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
 .graph-links { margin-top: 12px; }
 .graph-link-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+/* Claude Code's own subagents, skills and the editing controls */
+.g-node.kind-builtin rect { fill: var(--surface-2); stroke: var(--text-3); stroke-dasharray: 2 4; }
+.g-node.kind-unavailable { opacity: 0.45; cursor: default; }
+.g-node.kind-unavailable rect { stroke-dasharray: 2 4; }
+.g-node.kind-skill rect { fill: var(--warning-bg); stroke: var(--warning); rx: 24; }
+.legend-item.kind-builtin i { border-style: dotted; border-color: var(--text-3); }
+.legend-item.skill i { background: var(--warning-bg); border-color: var(--warning); border-radius: 8px; }
+.graph-edit { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.graph-edit h3 { margin: 0; font-size: 13px; color: var(--text-2); }
+.graph-pick { display: flex; gap: 8px; align-items: center; }
+.graph-pick .select { min-width: 0; flex: 1; }
+.chip-x { margin-left: 6px; padding: 0 2px; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; }
+.chip-x:hover { color: var(--error); }

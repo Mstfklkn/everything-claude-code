@@ -1,7 +1,7 @@
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 
-interface Node { id: string; role: 'orchestrator' | 'subagent' | 'agent' }
+interface Node { id: string; role: 'orchestrator' | 'subagent' | 'agent' | 'command' | 'skill' }
 interface Edge { from: string; to: string }
 type Layout = { positions: Record<string, { x: number; y: number }>; width: number; height: number; soloLabelY: number | null }
 let layout: (graph: { nodes: Node[]; edges: Edge[] }, options?: object) => Layout
@@ -82,4 +82,22 @@ test('the input graph is not mutated', () => {
   const copy = structuredClone(graph)
   layout(graph)
   assert.deepEqual(graph, copy)
+})
+
+test('an agent that has skills joins the tree above its skills instead of the standalone grid', () => {
+  const result = layout({
+    nodes: [node('scout'), node('skill:tdd', 'skill'), node('lonely')],
+    edges: [{ from: 'scout', to: 'skill:tdd' }],
+  })
+  assert.ok(result.positions.scout.y < result.positions['skill:tdd'].y)
+  assert.ok((result.soloLabelY as number) > result.positions['skill:tdd'].y, 'only the unconnected agent is in the grid')
+  assert.ok(result.positions.lonely.y > (result.soloLabelY as number))
+})
+
+test('a subagent with skills sits two levels below its orchestrator', () => {
+  const result = layout({
+    nodes: [node('boss', 'orchestrator'), node('worker', 'subagent'), node('skill:s', 'skill')],
+    edges: [{ from: 'boss', to: 'worker' }, { from: 'worker', to: 'skill:s' }],
+  })
+  assert.ok(result.positions.boss.y < result.positions.worker.y && result.positions.worker.y < result.positions['skill:s'].y)
 })

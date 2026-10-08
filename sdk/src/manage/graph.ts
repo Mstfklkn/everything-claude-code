@@ -1,4 +1,5 @@
-import { isRiskyTool } from '../generator/spec.ts'
+import { isBuiltinSubagent, isRiskyTool, MAX_DELEGATES } from '../generator/spec.ts'
+import { BUILTIN_AGENTS, UNAVAILABLE_BUILTINS } from '../registry/builtin-agents.ts'
 import type { Route } from '../server/router.ts'
 import type { ItemStore } from './items.ts'
 
@@ -9,10 +10,21 @@ export interface GraphAgent {
   readonly delegates?: readonly string[]
   /** Undefined means the file declares no tools, which grants all of them. */
   readonly tools?: readonly string[]
+  readonly skills?: readonly string[]
 }
 
-/** orchestrator: calls agents; subagent: called by an orchestrator or a command; agent: neither; command: a slash command. */
-export type AgentRole = 'orchestrator' | 'subagent' | 'agent' | 'command'
+/** One of Claude Code's own subagents. Only `available` ones can be called from here. */
+export interface GraphBuiltin {
+  readonly name: string
+  readonly description: string
+  readonly available: boolean
+  readonly note?: string
+}
+
+export interface GraphSkill {
+  readonly name: string
+  readonly description: string
+}
 
 /** A slash command and the agents it names. */
 export interface GraphCommand {
@@ -21,17 +33,35 @@ export interface GraphCommand {
   readonly agents: readonly string[]
 }
 
+export interface GraphOptions {
+  readonly builtins?: readonly GraphBuiltin[]
+  readonly skills?: readonly GraphSkill[]
+  /** Draw the skills that agents have been given as nodes. */
+  readonly showSkills?: boolean
+}
+
+export type NodeKind = 'agent' | 'command' | 'builtin' | 'unavailable' | 'skill'
+
+/** orchestrator: calls agents; subagent: called by an orchestrator or a command; agent: neither; command and skill: their own kinds. */
+export type AgentRole = 'orchestrator' | 'subagent' | 'agent' | 'command' | 'skill'
+
 export interface GraphNode {
   readonly id: string
-  readonly kind: 'agent' | 'command'
+  readonly kind: NodeKind
   readonly description: string
   readonly role: AgentRole
   readonly tools: readonly string[]
   readonly risky: boolean
-  /** Agents this one calls (only ones that exist). For a command, the agents it names. */
+  /** Skills given to this agent (agents only). */
+  readonly skills: readonly string[]
+  /** What this node calls: agents for an orchestrator or command, skills for an agent. */
   readonly delegates: readonly string[]
   /** Agents and commands that call this one. */
   readonly delegatedBy: readonly string[]
+  /** Agents (and built-ins) this agent could be given as subagents right now. */
+  readonly candidates: readonly string[]
+  /** Why an agent cannot be given subagents, when that is the case. */
+  readonly blockedReason?: string
 }
 
 export interface GraphEdge {
@@ -42,10 +72,13 @@ export interface GraphEdge {
 export interface AgentGraph {
   readonly nodes: readonly GraphNode[]
   readonly edges: readonly GraphEdge[]
-  /** Delegates named in a file that have no agent file. */
+  /** Delegates and skills named in a file that do not exist. */
   readonly missing: readonly GraphEdge[]
+  /** Every skill in skills/, for the page to offer when giving skills. */
+  readonly skills: readonly GraphSkill[]
 }
 
+const SKILL_PREFIX = 'skill:'
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)]
 
 function roleOf(delegates: readonly string[], delegatedBy: readonly string[]): AgentRole {
@@ -66,26 +99,46 @@ export function commandReferences(text: string, agentNames: readonly string[]): 
   })
 }
 
-/** Turns the agent files (and the commands that name them) into nodes and "calls" edges. Never mutates its input. */
-export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonly GraphCommand[] = []): AgentGraph {
-  const names = new Set(agents.map((agent) => agent.name))
+const NO_SUBAGENTS: Pick<GraphNode, 'tools' | 'risky' | 'skills' | 'delegates' | 'candidates'> = { tools: [], risky: false, skills: [], delegates: [], candidates: [] }
+
+/** Whether `agent` may be given subagents now, and which. A called agent stays a leaf; delegation goes one level deep. */
+function subagentChoices(agent: string, delegates: readonly string[], callers: readonly string[], pool: readonly string[]): Pick<GraphNode, 'candidates' | 'blockedReason'> {
+  if (callers.length > 0) return { candidates: [], blockedReason: `${callers.join(', ')} bu ajanı çağırdığı için alt ajan ekleyemez (tek seviye)` }
+  if (delegates.length >= MAX_DELEGATES) return { candidates: [], blockedReason: `Bir orkestratör en çok ${MAX_DELEGATES} alt ajan çağırabilir` }
+  return { candidates: pool.filter((name) => name !== agent && !delegates.includes(name)) }
+}
+
+/** Turns agents, built-ins, commands and skills into nodes and "calls" edges. Never mutates its input. */
+export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonly GraphCommand[] = [], options: GraphOptions = {}): AgentGraph {
+  const { builtins = [], skills: catalog = [], showSkills = false } = options
+  const agentNames = new Set(agents.map((agent) => agent.name))
+  const callable = new Set(builtins.filter((builtin) => builtin.available).map((builtin) => builtin.name))
+  const skillNames = new Set(catalog.map((skill) => skill.name))
+
   const wanted = agents.flatMap((agent) =>
     unique(agent.delegates ?? [])
       .filter((to) => to !== agent.name)
       .map((to): GraphEdge => ({ from: agent.name, to })),
   )
-  const agentEdges = wanted.filter((edge) => names.has(edge.to))
-  const missing = wanted.filter((edge) => !names.has(edge.to))
+  const delegateEdges = wanted.filter((edge) => agentNames.has(edge.to) || callable.has(edge.to))
 
   const commandNodes = commands
-    .map((command) => ({ command, targets: unique(command.agents).filter((to) => names.has(to)) }))
+    .map((command) => ({ command, targets: unique(command.agents).filter((to) => agentNames.has(to)) }))
     .filter(({ targets }) => targets.length > 0)
   const commandEdges = commandNodes.flatMap(({ command, targets }) => targets.map((to): GraphEdge => ({ from: `/${command.name}`, to })))
-  const edges = [...agentEdges, ...commandEdges]
+
+  const given = showSkills ? agents.flatMap((agent) => unique(agent.skills ?? []).map((skill): GraphEdge => ({ from: agent.name, to: `${SKILL_PREFIX}${skill}` }))) : []
+  const skillEdges = given.filter((edge) => skillNames.has(edge.to.slice(SKILL_PREFIX.length)))
+  const edges = [...delegateEdges, ...commandEdges, ...skillEdges]
+  const missing = [...wanted.filter((edge) => !delegateEdges.includes(edge)), ...given.filter((edge) => !skillEdges.includes(edge))]
+
+  const callersOf = (id: string): string[] => edges.filter((edge) => edge.to === id).map((edge) => edge.from)
+  const leafAgents = agents.filter((agent) => !delegateEdges.some((edge) => edge.from === agent.name)).map((agent) => agent.name)
+  const pool = [...leafAgents, ...callable]
 
   const agentNodes = agents.map((agent): GraphNode => {
-    const delegates = agentEdges.filter((edge) => edge.from === agent.name).map((edge) => edge.to)
-    const delegatedBy = edges.filter((edge) => edge.to === agent.name).map((edge) => edge.from)
+    const delegates = delegateEdges.filter((edge) => edge.from === agent.name).map((edge) => edge.to)
+    const delegatedBy = callersOf(agent.name)
     const tools = agent.tools ?? []
     return {
       id: agent.name,
@@ -94,21 +147,43 @@ export function buildAgentGraph(agents: readonly GraphAgent[], commands: readonl
       role: roleOf(delegates, delegatedBy),
       tools,
       risky: agent.tools === undefined || tools.some(isRiskyTool),
+      skills: unique(agent.skills ?? []),
       delegates,
+      delegatedBy,
+      ...subagentChoices(agent.name, delegates, delegatedBy.filter((id) => agentNames.has(id)), pool),
+    }
+  })
+  const builtinNodes = builtins.map((builtin): GraphNode => {
+    const delegatedBy = builtin.available ? callersOf(builtin.name) : []
+    return {
+      id: builtin.name,
+      kind: builtin.available ? 'builtin' : 'unavailable',
+      description: builtin.note ? `${builtin.description} ${builtin.note}` : builtin.description,
+      role: roleOf([], delegatedBy),
+      ...NO_SUBAGENTS,
       delegatedBy,
     }
   })
-  const slashNodes = commandNodes.map(({ command, targets }): GraphNode => ({
+  const commandGraphNodes = commandNodes.map(({ command, targets }): GraphNode => ({
     id: `/${command.name}`,
     kind: 'command',
     description: command.description,
     role: 'command',
-    tools: [],
-    risky: false,
+    ...NO_SUBAGENTS,
     delegates: targets,
     delegatedBy: [],
   }))
-  return { nodes: [...agentNodes, ...slashNodes], edges, missing }
+  const skillNodes = catalog
+    .filter((skill) => skillEdges.some((edge) => edge.to === `${SKILL_PREFIX}${skill.name}`))
+    .map((skill): GraphNode => ({
+      id: `${SKILL_PREFIX}${skill.name}`,
+      kind: 'skill',
+      description: skill.description,
+      role: 'skill',
+      ...NO_SUBAGENTS,
+      delegatedBy: callersOf(`${SKILL_PREFIX}${skill.name}`),
+    }))
+  return { nodes: [...agentNodes, ...builtinNodes, ...commandGraphNodes, ...skillNodes], edges, missing, skills: catalog }
 }
 
 const readCommands = (store: ItemStore, agentNames: readonly string[]): readonly GraphCommand[] =>
@@ -120,20 +195,27 @@ const readCommands = (store: ItemStore, agentNames: readonly string[]): readonly
     }
   })
 
-/** GET /api/graph/agents: the agent and subagent structure of agents/. `?commands=1` adds the commands that name an agent. */
+const BUILTINS: readonly GraphBuiltin[] = [
+  ...BUILTIN_AGENTS.filter((spec) => isBuiltinSubagent(spec.name)).map((spec): GraphBuiltin => ({ name: spec.name, description: spec.description, available: true })),
+  ...UNAVAILABLE_BUILTINS.map((item): GraphBuiltin => ({ name: item.name, description: 'Claude Code yerleşik ajanı.', available: false, note: item.reason })),
+]
+
+/** GET /api/graph/agents. `?commands=1` adds the commands that name an agent, `?skills=1` the skills agents were given. */
 export function graphRoutes(store: ItemStore): readonly Route[] {
   return [
     {
       method: 'GET',
       pattern: /^\/api\/graph\/agents$/,
       handler: ({ req }) => {
-        const withCommands = new URL(req.url ?? '/', 'http://localhost').searchParams.get('commands') === '1'
-        const tools = new Map(store.list().filter((item) => item.kind === 'agent').map((item) => [item.name, item.tools]))
+        const params = new URL(req.url ?? '/', 'http://localhost').searchParams
+        const items = store.list()
+        const tools = new Map(items.filter((item) => item.kind === 'agent').map((item) => [item.name, item]))
         // No declared tools means all tools (the same rule as risk.ts), so an empty list is "undeclared".
-        const declared = (name: string): readonly string[] | undefined => (tools.get(name)?.length ? tools.get(name) : undefined)
-        const agents = store.existing('agent').map((agent): GraphAgent => ({ ...agent, tools: declared(agent.name) }))
-        const commands = withCommands ? readCommands(store, agents.map((agent) => agent.name)) : []
-        return { status: 200, data: buildAgentGraph(agents, commands) }
+        const declared = (name: string): readonly string[] | undefined => (tools.get(name)?.tools?.length ? tools.get(name)?.tools : undefined)
+        const agents = store.existing('agent').map((agent): GraphAgent => ({ ...agent, tools: declared(agent.name), skills: tools.get(agent.name)?.skills }))
+        const skills = items.filter((item) => item.kind === 'skill').map(({ name, description }): GraphSkill => ({ name, description }))
+        const commands = params.get('commands') === '1' ? readCommands(store, agents.map((agent) => agent.name)) : []
+        return { status: 200, data: buildAgentGraph(agents, commands, { builtins: BUILTINS, skills, showSkills: params.get('skills') === '1' }) }
       },
     },
   ]

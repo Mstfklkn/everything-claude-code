@@ -44,8 +44,10 @@
 
   P.graphLayout = (graph, options = {}) => {
     const { nodeW, nodeH, gapX, gapY, pad, soloLabelH, soloColumns } = { ...DEFAULTS, ...options }
-    const linked = graph.nodes.filter((node) => node.role !== 'agent')
-    const solo = graph.nodes.filter((node) => node.role === 'agent').sort((a, b) => a.id.localeCompare(b.id))
+    const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]))
+    const inTree = (node) => node.role !== 'agent' || connected.has(node.id)
+    const linked = graph.nodes.filter(inTree)
+    const solo = graph.nodes.filter((node) => !inTree(node)).sort((a, b) => a.id.localeCompare(b.id))
     const ids = new Set(linked.map((node) => node.id))
     const edges = graph.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to))
 

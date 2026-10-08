@@ -100,10 +100,10 @@ test('the agent graph route returns the agent files as nodes and needs the token
 test('the agent graph adds commands only when asked', async () => {
   fs.writeFileSync(path.join(root, 'commands/plan.md'), '---\ndescription: Plan it.\n---\n\nUses the **planner** agent.\n')
   try {
-    const plain = (await (await get('/api/graph/agents')).json()) as { data: { nodes: { id: string }[] } }
-    assert.deepEqual(plain.data.nodes.map((n) => n.id), ['planner'])
+    const plain = (await (await get('/api/graph/agents')).json()) as { data: { nodes: { id: string; kind: string }[] } }
+    assert.deepEqual(plain.data.nodes.filter((n) => n.kind !== 'builtin' && n.kind !== 'unavailable').map((n) => n.id), ['planner'])
     const withCommands = (await (await get('/api/graph/agents?commands=1')).json()) as { data: { nodes: { id: string; kind: string }[]; edges: unknown[] } }
-    assert.deepEqual(withCommands.data.nodes.map((n) => n.id).sort(), ['/plan', 'planner'])
+    assert.deepEqual(withCommands.data.nodes.filter((n) => n.kind === 'agent' || n.kind === 'command').map((n) => n.id).sort(), ['/plan', 'planner'])
     assert.deepEqual(withCommands.data.edges, [{ from: '/plan', to: 'planner' }])
   } finally {
     fs.rmSync(path.join(root, 'commands/plan.md'))
