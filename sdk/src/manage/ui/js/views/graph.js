@@ -7,8 +7,8 @@
   const { el, ui } = P
   const NS = 'http://www.w3.org/2000/svg'
 
-  const ROLES = { orchestrator: 'Orkestratör', subagent: 'Alt ajan', agent: 'Bağımsız' }
-  const FILTERS = [['all', 'Hepsi'], ['orchestrator', 'Orkestratör'], ['subagent', 'Alt ajan'], ['agent', 'Bağımsız']]
+  const ROLES = { orchestrator: 'Orkestratör', subagent: 'Alt ajan', agent: 'Bağımsız', command: 'Komut' }
+  const FILTERS = [['all', 'Hepsi'], ['orchestrator', 'Orkestratör'], ['subagent', 'Alt ajan'], ['agent', 'Bağımsız'], ['command', 'Komut']]
   const ZOOM_STEP = 1.25
   const MIN_SCALE = 0.3
   const MAX_SCALE = 3
@@ -22,7 +22,9 @@
     return node
   }
   const short = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
-  const roleChip = (role) => ui.chip(ROLES[role], role === 'orchestrator' ? 'info' : role === 'subagent' ? 'success' : 'neutral')
+  const CHIP_KIND = { orchestrator: 'info', subagent: 'success', agent: 'neutral', command: 'warning' }
+  const roleChip = (role) => ui.chip(ROLES[role], CHIP_KIND[role])
+  const filePage = (node) => (node.kind === 'command' ? `#/komutlar/${node.id.slice(1)}` : `#/ajanlar/${node.id}`)
 
   function arrowMarker(id, className) {
     return svg('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, svg('path', { d: 'M0 0 10 5 0 10z', class: className }))
@@ -35,7 +37,7 @@
     return `M${from.x} ${y1} C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${y2}`
   }
 
-  function build(graph) {
+  function build(graph, showCommands) {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const base = P.graphLayout(graph)
     const state = { positions: base.positions, selected: null, hover: null, role: 'all', query: '', view: { x: 0, y: 0, w: base.width, h: base.height } }
@@ -92,20 +94,22 @@
       const node = state.selected ? byId.get(state.selected) : null
       if (!node) {
         const count = (role) => graph.nodes.filter((n) => n.role === role).length
-        detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir ajana tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([['Orkestratör', String(count('orchestrator'))], ['Alt ajan', String(count('subagent'))], ['Bağımsız', String(count('agent'))], ['Bağlantı', String(graph.edges.length)]])))
+        const rows = ['orchestrator', 'subagent', 'agent', 'command'].filter((role) => role !== 'command' || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
+        detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Bağlantı', String(graph.edges.length)]])))
         return
       }
       const tools = node.tools.length === 0 ? [ui.chip('Tüm araçlar (belirtilmemiş)', 'warning')] : node.tools.map((tool) => ui.chip(tool, 'neutral', { mono: true }))
+      const isCommand = node.kind === 'command'
       detail.append(
         ui.card(
           { title: node.id, actions: roleChip(node.role) },
           el('p', { textContent: node.description }),
           node.risky ? ui.banner('warning', 'Yazma, komut çalıştırma veya ağ yetkisi var.') : null,
-          el('div', { className: 'muted', textContent: 'Araçlar' }),
-          el('div', { className: 'tool-cell' }, tools),
-          listOf('Çağırır', node.delegates),
+          isCommand ? null : el('div', { className: 'muted', textContent: 'Araçlar' }),
+          isCommand ? null : el('div', { className: 'tool-cell' }, tools),
+          listOf(isCommand ? 'Çağırdığı ajanlar' : 'Çağırır', node.delegates),
           listOf('Çağıran', node.delegatedBy),
-          el('div', { className: 'btn-row' }, ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(`#/ajanlar/${node.id}`) }), ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
+          el('div', { className: 'btn-row' }, ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(filePage(node)) }), ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
         ),
       )
     }
@@ -177,7 +181,7 @@
         svg('title', {}, document.createTextNode(`${node.id}: ${node.description}`)),
         svg('rect', { width: base.nodeW, height: base.nodeH, rx: 10 }),
         svg('text', { class: 'g-name', x: base.nodeW / 2, y: 27 }, document.createTextNode(short(node.id, LABEL_CHARS))),
-        svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(node.role === 'orchestrator' ? `${ROLES.orchestrator} · ${node.delegates.length} alt ajan` : ROLES[node.role])),
+        svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(node.role === 'orchestrator' || node.role === 'command' ? `${ROLES[node.role]} · ${node.delegates.length} ajan` : ROLES[node.role])),
         node.risky ? svg('circle', { class: 'g-risk', cx: base.nodeW - 12, cy: 12, r: 5 }, svg('title', {}, document.createTextNode('Yazma, komut veya ağ yetkisi'))) : null,
       )
       group.addEventListener('pointerdown', (event) => startDrag(event, node.id))
@@ -233,21 +237,23 @@
       placeEdges()
       fit()
     }
-    const toolbar = el('div', { className: 'graph-toolbar' }, search, el('div', { className: 'graph-filters', attrs: { role: 'group', 'aria-label': 'Rol filtresi' } }, filterButtons), el('span', { className: 'grow' }),
+    const commandsToggle = el('label', { className: 'check graph-toggle' }, el('input', { type: 'checkbox', checked: showCommands, onchange: (event) => P.go(event.target.checked ? '#/graf?komutlar=1' : '#/graf') }), ' Komutları göster')
+    const toolbar = el('div', { className: 'graph-toolbar' }, search, commandsToggle, el('div', { className: 'graph-filters', attrs: { role: 'group', 'aria-label': 'Rol filtresi' } }, filterButtons), el('span', { className: 'grow' }),
       ui.iconButton({ icon: 'add', label: 'Yakınlaştır', onClick: () => zoomAt(ZOOM_STEP) }),
       ui.iconButton({ icon: 'close', label: 'Uzaklaştır', onClick: () => zoomAt(1 / ZOOM_STEP) }),
       ui.button({ label: 'Sığdır', small: true, onClick: fit }),
       ui.button({ label: 'Yerleşimi sıfırla', small: true, icon: 'restart', onClick: resetLayout }))
-    const legend = el('div', { className: 'graph-legend' }, ['orchestrator', 'subagent', 'agent'].map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç'))
+    const legend = el('div', { className: 'graph-legend' }, ['orchestrator', 'subagent', 'agent', ...(showCommands ? ['command'] : [])].map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç'))
 
     return el('div', { className: 'graph-layout' }, el('div', { className: 'graph-main' }, toolbar, el('div', { className: 'graph-canvas' }, canvas), legend), detail)
   }
 
-  P.route(/^\/graf$/, async () => {
-    const graph = await P.api('GET', '/api/graph/agents')
-    const header = ui.pageHeader({ title: 'Ajan Grafı', subtitle: 'agents/ klasöründeki ajanlar ve orkestratörlerin çağırdığı alt ajanlar.', actions: ui.button({ label: 'Yenile', icon: 'refresh', onClick: () => P.go('#/graf') }) })
+  P.route(/^\/graf$/, async ({ query }) => {
+    const showCommands = query.get('komutlar') === '1'
+    const graph = await P.api('GET', `/api/graph/agents${showCommands ? '?commands=1' : ''}`)
+    const header = ui.pageHeader({ title: 'Ajan Grafı', subtitle: 'agents/ klasöründeki ajanlar, orkestratörlerin çağırdığı alt ajanlar ve (isteğe bağlı) ajanları adıyla anan komutlar.', actions: ui.button({ label: 'Yenile', icon: 'refresh', onClick: () => P.go('#/graf') }) })
     const missing = graph.missing.length === 0 ? null : ui.banner('warning', `Dosyası olmayan alt ajan: ${graph.missing.map((m) => `${m.from} → ${m.to}`).join(', ')}`)
     if (graph.nodes.length === 0) return { node: el('div', { className: 'content-inner' }, header, ui.card({}, ui.empty({ icon: 'agent', title: 'Ajan yok', text: 'agents/ klasöründe ajan dosyası bulunamadı.' }))) }
-    return { node: el('div', { className: 'content-inner' }, header, missing, build(graph)) }
+    return { node: el('div', { className: 'content-inner' }, header, missing, build(graph, showCommands)) }
   })
 })()

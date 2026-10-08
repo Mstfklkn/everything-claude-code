@@ -97,6 +97,19 @@ test('the agent graph route returns the agent files as nodes and needs the token
   assert.deepEqual(data.missing, [])
 })
 
+test('the agent graph adds commands only when asked', async () => {
+  fs.writeFileSync(path.join(root, 'commands/plan.md'), '---\ndescription: Plan it.\n---\n\nUses the **planner** agent.\n')
+  try {
+    const plain = (await (await get('/api/graph/agents')).json()) as { data: { nodes: { id: string }[] } }
+    assert.deepEqual(plain.data.nodes.map((n) => n.id), ['planner'])
+    const withCommands = (await (await get('/api/graph/agents?commands=1')).json()) as { data: { nodes: { id: string; kind: string }[]; edges: unknown[] } }
+    assert.deepEqual(withCommands.data.nodes.map((n) => n.id).sort(), ['/plan', 'planner'])
+    assert.deepEqual(withCommands.data.edges, [{ from: '/plan', to: 'planner' }])
+  } finally {
+    fs.rmSync(path.join(root, 'commands/plan.md'))
+  }
+})
+
 test('every API route needs the token', async () => {
   for (const p of ['/api/meta', '/api/items', '/api/items/agent/planner', '/api/runs/run-1']) {
     assert.equal((await get(p, {})).status, 401, p)

@@ -4,6 +4,7 @@
 .graph-main { display: grid; gap: 12px; min-width: 0; }
 .graph-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .graph-toolbar .input { width: 200px; min-height: 32px; }
+.graph-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-2); }
 .graph-filters { display: flex; gap: 4px; flex-wrap: wrap; }
 .graph-filters .btn.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 .graph-canvas { height: clamp(420px, 68vh, 760px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -22,6 +23,7 @@
 .g-node rect { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; }
 .g-node.orchestrator rect { fill: var(--info-bg); stroke: var(--info); }
 .g-node.subagent rect { fill: var(--success-bg); stroke: var(--success); }
+.g-node.command rect { fill: var(--surface); stroke: var(--accent); stroke-dasharray: 6 4; }
 .g-node:hover rect, .g-node:focus-visible rect { stroke-width: 2.6; }
 .g-node:focus-visible rect { stroke: var(--accent); }
 .g-node.selected rect { stroke: var(--accent); stroke-width: 3; }
@@ -37,6 +39,7 @@
 .legend-item i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--border-strong); background: var(--surface-2); }
 .legend-item.orchestrator i { background: var(--info-bg); border-color: var(--info); }
 .legend-item.subagent i { background: var(--success-bg); border-color: var(--success); }
+.legend-item.command i { background: var(--surface); border-color: var(--accent); border-style: dashed; }
 .legend-item.risk i { border-radius: 50%; background: var(--warning); border-color: var(--warning); width: 10px; height: 10px; }
 
 .graph-detail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }

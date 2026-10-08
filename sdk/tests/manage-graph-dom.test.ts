@@ -26,6 +26,7 @@ before(async () => {
   fs.writeFileSync(path.join(root, 'agents/architect.md'), agent('architect'))
   fs.writeFileSync(path.join(root, 'agents/reviewer.md'), agent('reviewer', '', 'Read, Write'))
   fs.writeFileSync(path.join(root, 'agents/planner.md'), agent('planner'))
+  fs.writeFileSync(path.join(root, 'commands/plan.md'), '---\ndescription: Make a plan.\n---\n\nInvokes the **planner** agent.\n')
   server = createManageServer({ store: createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } }), registry: createRegistry(), token: TOKEN, log: () => {} })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -38,10 +39,10 @@ after(() => {
 afterEach(() => closePages())
 
 const all = (dom: JSDOM, selector: string): Element[] => [...dom.window.document.querySelectorAll(selector)]
-const graphPage = async (): Promise<JSDOM> => {
+const graphPage = async (hash = '#/graf'): Promise<JSDOM> => {
   const dom = await openPage(base, `#token=${TOKEN}`)
   await ready(dom)
-  dom.window.location.hash = '#/graf'
+  dom.window.location.hash = hash
   await until(() => query(dom, '.g-svg') !== null, 'graph')
   return dom
 }
@@ -119,4 +120,33 @@ test('the open button goes to the agent file page', async () => {
   await until(() => all(dom, '.graph-detail .btn').some((b) => b.textContent === 'Dosyayı aç'), 'open button')
   ;(all(dom, '.graph-detail .btn').find((b) => b.textContent === 'Dosyayı aç') as HTMLElement).click()
   assert.equal(dom.window.location.hash, '#/ajanlar/planner')
+})
+
+test('commands are hidden until the toggle is on, then show as nodes linked to their agents', async () => {
+  const dom = await graphPage()
+  assert.equal(all(dom, '.g-node').length, 4)
+  const toggle = query<HTMLInputElement>(dom, '.graph-toolbar input[type="checkbox"]') as HTMLInputElement
+  assert.equal(toggle.checked, false)
+  toggle.click()
+  await until(() => all(dom, '.g-node').length === 5, 'command node')
+  assert.equal(dom.window.location.hash, '#/graf?komutlar=1')
+  assert.ok(node(dom, '/plan').classList.contains('command'))
+  assert.equal(all(dom, '.g-edge').length, 3)
+  assert.ok(node(dom, 'planner').classList.contains('subagent'))
+  assert.equal((query<HTMLInputElement>(dom, '.graph-toolbar input[type="checkbox"]') as HTMLInputElement).checked, true)
+})
+
+test('a command opens its own file page', async () => {
+  const dom = await graphPage('#/graf?komutlar=1')
+  node(dom, '/plan').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await until(() => all(dom, '.graph-detail .btn').some((b) => b.textContent === 'Dosyayı aç'), 'open button')
+  assert.doesNotMatch(text(dom), /Tüm araçlar \(belirtilmemiş\)/)
+  ;(all(dom, '.graph-detail .btn').find((b) => b.textContent === 'Dosyayı aç') as HTMLElement).click()
+  assert.equal(dom.window.location.hash, '#/komutlar/plan')
+})
+
+test('the role filter can pick commands', async () => {
+  const dom = await graphPage('#/graf?komutlar=1')
+  ;(all(dom, '.graph-filters button').find((b) => b.textContent === 'Komut') as HTMLElement).click()
+  assert.deepEqual(all(dom, '.g-node:not(.filtered)').map((n) => n.getAttribute('aria-label')?.split(',')[0]), ['/plan'])
 })

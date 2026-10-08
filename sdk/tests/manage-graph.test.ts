@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { buildAgentGraph, type GraphAgent } from '../src/manage/graph.ts'
+import { buildAgentGraph, commandReferences, type GraphAgent } from '../src/manage/graph.ts'
 
 const agent = (name: string, extra: Partial<GraphAgent> = {}): GraphAgent => ({ name, description: `${name} agent`, tools: ['Read', 'Grep'], ...extra })
 
@@ -64,4 +64,42 @@ test('the input is not mutated', () => {
   const copy = structuredClone(input)
   buildAgentGraph(input)
   assert.deepEqual(input, copy)
+})
+
+const NAMES = ['planner', 'architect', 'tdd-guide']
+
+test('commandReferences finds explicit mentions of agents only', () => {
+  const text = 'Uses the **planner** agent and `tdd-guide`, see agents/architect.md.'
+  assert.deepEqual(commandReferences(text, NAMES), ['planner', 'architect', 'tdd-guide'])
+})
+
+test('commandReferences ignores ordinary words, other casing and longer names', () => {
+  assert.deepEqual(commandReferences('Think like an architect. The Planner decides. A planner-pro tool.', NAMES), [])
+  assert.deepEqual(commandReferences('the planner agent', NAMES), ['planner'])
+})
+
+test('commandReferences lists each agent once', () => {
+  assert.deepEqual(commandReferences('`planner` and again **planner**', NAMES), ['planner'])
+})
+
+test('commands that call agents become nodes with edges, and mark those agents as called', () => {
+  const graph = buildAgentGraph([agent('planner'), agent('solo')], [{ name: 'plan', description: 'Plan it', agents: ['planner'] }])
+  const command = graph.nodes.find((n) => n.id === '/plan')
+  assert.equal(command?.kind, 'command')
+  assert.equal(command?.role, 'command')
+  assert.deepEqual(command?.delegates, ['planner'])
+  assert.deepEqual(graph.edges, [{ from: '/plan', to: 'planner' }])
+  const planner = graph.nodes.find((n) => n.id === 'planner')
+  assert.equal(planner?.role, 'subagent')
+  assert.deepEqual(planner?.delegatedBy, ['/plan'])
+  assert.equal(graph.nodes.find((n) => n.id === 'solo')?.role, 'agent')
+})
+
+test('a command with no existing agent is left out', () => {
+  const graph = buildAgentGraph([agent('planner')], [{ name: 'ghost', description: 'x', agents: ['nobody'] }, { name: 'none', description: 'x', agents: [] }])
+  assert.deepEqual(graph.nodes.map((n) => n.id), ['planner'])
+})
+
+test('agents keep kind agent', () => {
+  assert.equal(buildAgentGraph([agent('a')]).nodes[0].kind, 'agent')
 })
