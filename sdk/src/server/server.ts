@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 import { defaultLog, type LogFn } from '../lib/logger.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
+import type { BatchService } from '../services/batch-service.ts'
 import type { RunService } from '../services/run-service.ts'
 import { ApiError } from './errors.ts'
 import { readJsonBody } from './middleware/body.ts'
@@ -18,6 +19,8 @@ export interface RateLimitOptions {
 
 export interface ApiServerOptions {
   readonly service: RunService
+  /** Adds the /batches routes (several runs at once). */
+  readonly batches?: BatchService
   readonly registry: AgentRegistry
   readonly token: string
   readonly log?: LogFn
@@ -56,7 +59,7 @@ function createHandler(options: ApiServerOptions): Handler {
   const maxBodyBytes = options.maxBodyBytes ?? 64 * 1024
   const authLimiter = createRateLimiter(options.rateLimit ?? { max: 120, windowMs: 60_000 })
   const anonLimiter = createRateLimiter(options.anonRateLimit ?? { max: 20, windowMs: 60_000 })
-  const routes = createRoutes({ service, registry, log: options.log ?? defaultLog })
+  const routes = createRoutes({ service, registry, log: options.log ?? defaultLog, batches: options.batches })
 
   return async (req, res) => {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, 'Forbidden host')

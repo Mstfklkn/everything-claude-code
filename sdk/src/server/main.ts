@@ -4,6 +4,7 @@ import { defaultLog } from '../lib/logger.ts'
 import { streamAgent } from '../lib/run-agent.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { createInMemoryRunRepository } from '../repositories/run-repo.ts'
+import { createBatchService } from '../services/batch-service.ts'
 import { createRunService } from '../services/run-service.ts'
 import { readConfig, readLimits } from './config.ts'
 import { createApiServer } from './server.ts'
@@ -25,7 +26,7 @@ function main(): void {
     stream: streamAgent,
     ...limits,
   })
-  const server = createApiServer({ service, registry, token })
+  const server = createApiServer({ service, registry, token, batches: createBatchService({ runs: service }) })
 
   server.on('error', (error) => {
     defaultLog('error', 'server error', { error: error.message })
