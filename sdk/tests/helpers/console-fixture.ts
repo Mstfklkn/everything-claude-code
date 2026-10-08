@@ -30,6 +30,26 @@ const AGENT = '---\nname: planner\ndescription: Plans things carefully.\ntools: 
 const SKILL = '---\nname: tdd-flow\ndescription: Use this skill when writing tests first.\n---\n\n# TDD\n'
 const COMMAND = '---\ndescription: Show the plan.\n---\n\n# Plan\n'
 
+const HOOKS = JSON.stringify({
+  $schema: 'https://json.schemastore.org/claude-code-settings.json',
+  hooks: {
+    PreToolUse: [
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/pre-bash.js"' }], description: 'Block dev servers outside tmux' },
+      { matcher: 'Write', hooks: [{ type: 'command', command: 'sh -c "echo custom"' }], description: 'A hand-written command' },
+    ],
+    Stop: [{ matcher: '*', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/stop-check.js"' }], description: 'Check at the end' }],
+  },
+}, null, 2) + '\n'
+
+const MCP = JSON.stringify({
+  mcpServers: {
+    github: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'YOUR_GITHUB_PAT_HERE' }, description: 'GitHub operations' },
+    leaky: { command: 'npx', args: ['-y', 'leaky-server'], env: { API_KEY: 'sk-live-abcdefghijklmnop' }, description: 'Has a real key by mistake' },
+    vercel: { type: 'http', url: 'https://mcp.vercel.com', description: 'Vercel', note: 'unknown key to keep' },
+  },
+  _comments: { usage: 'Copy what you need into ~/.claude.json' },
+}, null, 2) + '\n'
+
 export interface Fixture {
   readonly base: string
   readonly root: string
@@ -84,6 +104,10 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   fs.writeFileSync(path.join(root, 'rules/security.md'), '# Security\n\n- Never commit secrets\n')
   fs.writeFileSync(path.join(root, 'rules/coding-style.md'), '# Coding style\n')
   fs.writeFileSync(path.join(root, 'contexts/dev.md'), '# Dev context\n')
+  for (const dir of ['hooks', 'scripts/hooks', 'mcp-configs']) fs.mkdirSync(path.join(root, dir), { recursive: true })
+  for (const script of ['pre-bash', 'post-edit', 'stop-check']) fs.writeFileSync(path.join(root, 'scripts/hooks', `${script}.js`), '// hook\n')
+  fs.writeFileSync(path.join(root, 'hooks/hooks.json'), HOOKS)
+  fs.writeFileSync(path.join(root, 'mcp-configs/mcp-servers.json'), MCP)
   fs.writeFileSync(path.join(root, 'agents/planner.md'), AGENT)
   fs.mkdirSync(path.join(root, 'skills/tdd-flow'))
   fs.writeFileSync(path.join(root, 'skills/tdd-flow/SKILL.md'), SKILL)

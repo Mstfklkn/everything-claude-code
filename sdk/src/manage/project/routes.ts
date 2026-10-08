@@ -2,6 +2,7 @@ import type { Route } from '../../server/router.ts'
 import { createGuard } from '../admin/guard.ts'
 import type { AdminDeps } from '../admin/routes.ts'
 import type { ProjectPaths } from './paths.ts'
+import { configRoutes } from './config-routes.ts'
 import { createDocStore } from './docs.ts'
 import { docRoutes } from './docs-routes.ts'
 import { projectSettingsRoutes } from './settings-routes.ts'
@@ -16,7 +17,7 @@ export interface ProjectRouteDeps {
 }
 
 /** Everything the "Ayarlar" menu shows beyond .env: limits, rules, contexts, hooks, MCP catalog. */
-export function projectRoutes({ paths, admin, git }: ProjectRouteDeps): readonly Route[] {
+export function projectRoutes({ paths, admin, git, configEdit }: ProjectRouteDeps): readonly Route[] {
   const guard = createGuard(admin.key)
-  return [...projectSettingsRoutes({ paths, guard, tickets: admin.tickets }), ...docRoutes(createDocStore(paths, git))]
+  return [...projectSettingsRoutes({ paths, guard, tickets: admin.tickets }), ...docRoutes(createDocStore(paths, git)), ...configRoutes({ paths, guard, tickets: admin.tickets, editable: configEdit })]
 }
