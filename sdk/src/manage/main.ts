@@ -97,6 +97,7 @@ async function main(): Promise<void> {
     admin,
     ai,
     project: paths,
+    git: createGitInfo(REPO_ROOT),
     configEdit,
   })
 

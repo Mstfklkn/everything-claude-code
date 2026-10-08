@@ -74,11 +74,16 @@ const EVENTS: readonly ClientEvent[] = [
 
 const check: CheckResult = { checkedAt: new Date().toISOString(), outdated: { zod: { current: '4.6.5', wanted: '4.6.6', latest: '5.0.0' } }, audit: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 }, problems: [] }
 
+const fakeGit = { status: async () => 'modified' as const, diff: async () => '+ added line' }
+
 /** A real panel server on a temporary repository, with fake agent API, MCP, git and npm. */
 export async function startConsole(options: FixtureOptions = {}): Promise<Fixture> {
   const { installEnabled = false, shell = false, admin = true } = options
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-fixture-'))
-  for (const dir of ['agents', 'skills', 'commands']) fs.mkdirSync(path.join(root, dir))
+  for (const dir of ['agents', 'skills', 'commands', 'rules', 'contexts']) fs.mkdirSync(path.join(root, dir))
+  fs.writeFileSync(path.join(root, 'rules/security.md'), '# Security\n\n- Never commit secrets\n')
+  fs.writeFileSync(path.join(root, 'rules/coding-style.md'), '# Coding style\n')
+  fs.writeFileSync(path.join(root, 'contexts/dev.md'), '# Dev context\n')
   fs.writeFileSync(path.join(root, 'agents/planner.md'), AGENT)
   fs.mkdirSync(path.join(root, 'skills/tdd-flow'))
   fs.writeFileSync(path.join(root, 'skills/tdd-flow/SKILL.md'), SKILL)
@@ -150,7 +155,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     : undefined
 
   const server: Server = createManageServer({
-    store: createItemStore({ root, git: { status: async () => 'modified', diff: async () => '+ added line' } }),
+    store: createItemStore({ root, git: fakeGit }),
+    git: fakeGit,
     registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
     client,
     token: TOKEN,

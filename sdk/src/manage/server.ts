@@ -16,6 +16,7 @@ import { createGuard } from './admin/guard.ts'
 import { createManageRoutes } from './routes.ts'
 import { studioRoutes } from './studio.ts'
 import type { ProjectPaths } from './project/paths.ts'
+import type { GitInfo } from './git-info.ts'
 import { projectRoutes } from './project/routes.ts'
 import type { AiRunner } from '../generator/ai.ts'
 import { staticRoutes, type Asset } from './static.ts'
@@ -48,6 +49,8 @@ export interface ManageServerOptions {
   readonly ai?: AiRunner
   /** The project's own files (settings, rules, hooks, MCP catalog). Absent in tests that do not need them. */
   readonly project?: ProjectPaths
+  /** git status and diff for the project's files. */
+  readonly git?: GitInfo
   /** Hooks and MCP catalog may be edited (--allow-config-edit). */
   readonly configEdit?: boolean
 }
@@ -117,7 +120,7 @@ function createHandler(options: ManageServerOptions) {
     ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
     ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
-    ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true }) : []),
+    ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
     ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),
     ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
   ]
