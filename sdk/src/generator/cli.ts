@@ -1,32 +1,16 @@
 import fs from 'node:fs'
 
-import { draftWithAi, type AiRunner } from './ai.ts'
+import { draftWithAi } from './ai.ts'
 import { parseGeneratorArgs, USAGE, type GeneratorOptions, type ParsedGeneratorArgs } from './args.ts'
+import { lineDiff } from './diff.ts'
+import { editItem, improveItem } from './edit-commands.ts'
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, UsageError, type GeneratorDeps, type GeneratorIo } from './io.ts'
 import { readExisting } from './existing.ts'
 import { KINDS, type Kind } from './kinds.ts'
 import type { Described } from './similarity.ts'
 import { TOOL_PRESETS, type ToolPreset } from './spec.ts'
 
-export interface GeneratorIo {
-  stdout(text: string): void
-  stderr(text: string): void
-}
-
-export interface GeneratorDeps {
-  /** Default directories per kind. A kind without one cannot be used unless --dir is given. */
-  readonly agentsDir: string
-  readonly skillsDir?: string
-  readonly commandsDir?: string
-  /** Enables --ai. Absent means the mode is not configured. */
-  readonly ai?: AiRunner
-}
-
-const EXIT_OK = 0
-const EXIT_FAILED = 1
-const EXIT_USAGE = 2
-
-/** Thrown for configuration problems that map to the usage exit code. */
-class UsageError extends Error {}
+export type { GeneratorDeps, GeneratorIo } from './io.ts'
 
 function targetDir(options: GeneratorOptions, deps: GeneratorDeps): string {
   const dir = options.dir ?? { agent: deps.agentsDir, skill: deps.skillsDir, command: deps.commandsDir }[options.kind]
@@ -48,7 +32,13 @@ function flagInput(o: GeneratorOptions): Record<string, unknown> {
   const common = { name: o.name, description: o.description, rules: o.rules, ...toolInput(o.tools, o.kind) }
   const fields: Record<string, unknown> =
     o.kind === 'agent'
-      ? { ...common, role: o.role, responsibilities: o.responsibilities, process: o.process, outputFormat: o.output, model: o.model, color: o.color }
+      ? {
+          ...common, role: o.role, responsibilities: o.responsibilities, process: o.process, outputFormat: o.output, model: o.model, color: o.color,
+          maxTurns: /^\d+$/.test(o.maxTurns ?? '') ? Number(o.maxTurns) : o.maxTurns,
+          effort: o.effort,
+          disallowedTools: o.disallowTools?.split(',').map((t) => t.trim()).filter(Boolean),
+          skills: o.skills,
+        }
       : o.kind === 'skill'
         ? { ...common, purpose: o.purpose, whenToUse: o.whenToUse, steps: o.process, disableModelInvocation: o.disableModelInvocation || undefined }
         : { ...common, purpose: o.purpose, argumentHint: o.argumentHint, steps: o.process, model: o.model }
@@ -99,6 +89,14 @@ async function buildInput(
   return mergeDraft(draft, options)
 }
 
+/** With --force, shows what the new text does to the file it replaces. */
+function replacementDiff(kind: Kind, dir: string, name: string, content: string, force: boolean): string {
+  const file = kind.filePath(dir, name)
+  if (!force || !fs.existsSync(file)) return ''
+  const diff = lineDiff(fs.readFileSync(file, 'utf8'), content)
+  return diff === '' ? '[diff] identical to the existing file\n' : `[diff] replaces the existing file:\n${diff}\n`
+}
+
 function newItem(
   parsed: ParsedGeneratorArgs,
   kind: Kind,
@@ -124,7 +122,7 @@ function newItem(
   const content = kind.render(spec)
   const warnings = report.warnings.map((w) => `[warning] ${w}\n`).join('')
   if (!options.write) {
-    io.stdout(`[preview] ${kind.filePath(dir, validated.value.name)}\n\n${content}\n${warnings}Nothing written. Re-run with --write to save.\n`)
+    io.stdout(`[preview] ${kind.filePath(dir, validated.value.name)}\n\n${content}\n${replacementDiff(kind, dir, validated.value.name, content, options.force)}${warnings}Nothing written. Re-run with --write to save.\n`)
     return EXIT_OK
   }
 
@@ -181,6 +179,10 @@ async function dispatch(parsed: ParsedGeneratorArgs, deps: GeneratorDeps, io: Ge
       return showItem(parsed.positionals[0], kind, dir, io)
     case 'validate':
       return validateItems(parsed, kind, dir, io)
+    case 'edit':
+      return editItem(parsed, kind, dir, io)
+    case 'improve':
+      return improveItem(parsed, kind, dir, deps, io)
     default: {
       const existing = readExisting(kind, dir)
       return newItem(parsed, kind, await buildInput(parsed.options, deps, kind, existing), dir, existing, io)

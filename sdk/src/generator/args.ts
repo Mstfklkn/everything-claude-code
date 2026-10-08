@@ -1,6 +1,6 @@
 import { isValidModel, MODELS } from './spec.ts'
 
-export type GeneratorCommand = 'help' | 'new' | 'validate' | 'list' | 'show'
+export type GeneratorCommand = 'help' | 'new' | 'edit' | 'improve' | 'validate' | 'list' | 'show'
 
 export type Kind = 'agent' | 'skill' | 'command'
 const KIND_NAMES: readonly string[] = ['agent', 'skill', 'command']
@@ -22,6 +22,11 @@ export interface GeneratorOptions {
   readonly color?: string
   readonly from?: string
   readonly ai?: string
+  readonly maxTurns?: string
+  readonly effort?: string
+  readonly disallowTools?: string
+  readonly skills: readonly string[]
+  readonly unset: readonly string[]
   readonly lang?: 'en' | 'tr'
   readonly draftModel?: string
   readonly dir?: string
@@ -40,6 +45,8 @@ export interface ParsedGeneratorArgs {
 
 export const USAGE = `Usage:
   npm run sdk:agent -- new [options]      Design something new (preview only unless --write)
+  npm run sdk:agent -- edit <name> [options]   Change frontmatter fields only (preview unless --write)
+  npm run sdk:agent -- improve <name> --ai "<request>"   Let a model rewrite the body (preview unless --write)
   npm run sdk:agent -- validate [name]    Check one item, or all of them when no name is given
   npm run sdk:agent -- list               List items
   npm run sdk:agent -- show <name>        Print a file
@@ -59,6 +66,11 @@ new options:
   --output <text>            Output format description
   --tools <preset|list>      Agents: read-only (default) | edit | full, or e.g. Read,Grep
                              Skills and commands: tools pre-approved while it runs (default: none)
+  --max-turns <n>            Agents: stop after this many turns
+  --effort <level>           Agents: low medium high xhigh max
+  --disallow-tools <list>    Agents: tools to remove, e.g. WebFetch
+  --skill <name>             Agents: skill to preload, repeatable
+  --unset <field>            edit: remove a field (model, color, maxTurns, ...), repeatable
   --model <name>             Agents default to sonnet; commands: sonnet | opus | haiku | inherit
   --color <name>             red blue green yellow purple orange pink cyan
   --from <file.json>         Read the spec from a JSON file
@@ -83,16 +95,21 @@ const VALUE_FLAGS: Readonly<Record<string, keyof GeneratorOptions>> = {
   '--color': 'color',
   '--from': 'from',
   '--ai': 'ai',
+  '--max-turns': 'maxTurns',
+  '--effort': 'effort',
+  '--disallow-tools': 'disallowTools',
   '--lang': 'lang',
   '--draft-model': 'draftModel',
   '--kind': 'kind',
   '--dir': 'dir',
 }
-const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'process' | 'rules'>> = {
+const LIST_FLAGS: Readonly<Record<string, 'responsibilities' | 'whenToUse' | 'process' | 'rules' | 'skills' | 'unset'>> = {
   '--when': 'whenToUse',
   '--responsibility': 'responsibilities',
   '--step': 'process',
   '--rule': 'rules',
+  '--skill': 'skills',
+  '--unset': 'unset',
 }
 const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 'disableModelInvocation'>> = {
   '--disable-model-invocation': 'disableModelInvocation',
@@ -100,7 +117,7 @@ const BOOLEAN_FLAGS: Readonly<Record<string, 'write' | 'force' | 'allowRisky' | 
   '--force': 'force',
   '--allow-risky-tools': 'allowRisky',
 }
-const COMMANDS: readonly string[] = ['new', 'validate', 'list', 'show']
+const COMMANDS: readonly string[] = ['new', 'edit', 'improve', 'validate', 'list', 'show']
 
 type Mutable = {
   -readonly [K in keyof GeneratorOptions]: GeneratorOptions[K] extends readonly string[] ? string[] : GeneratorOptions[K]
@@ -115,7 +132,7 @@ function splitEquals(arg: string): [string, string | undefined] {
 /** Parses generator CLI arguments. Throws an Error with a usage-friendly message. */
 export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs {
   const options: Mutable = {
-    kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [],
+    kind: 'agent', responsibilities: [], whenToUse: [], process: [], rules: [], skills: [], unset: [],
     write: false, force: false, allowRisky: false, disableModelInvocation: false,
   }
   const positionals: string[] = []
@@ -147,7 +164,7 @@ export function parseGeneratorArgs(argv: readonly string[]): ParsedGeneratorArgs
   const [command, ...rest] = positionals
   if (help || command === undefined) return { command: 'help', options, positionals: [] }
   if (!COMMANDS.includes(command)) throw new Error(`Unknown command: ${command}`)
-  if (command === 'show' && rest.length === 0) throw new Error('show needs a name')
+  if (['show', 'edit', 'improve'].includes(command) && rest.length === 0) throw new Error(`${command} needs a name`)
 
   return { command: command as GeneratorCommand, options, positionals: rest }
 }
