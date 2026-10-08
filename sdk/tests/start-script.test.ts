@@ -130,7 +130,7 @@ test('--help explains the options and changes nothing', { skip }, async () => {
   const result = await run(box, ['--help'])
   assert.equal((await result.exited).code, 0)
   assert.match(result.output(), /Kullanım: .*start-panel\.sh/)
-  for (const option of ['--shell', '--install', '--no-open', '--port']) assert.ok(result.output().includes(option), option)
+  for (const option of ['--shell', '--install', '--ai', '--config', '--no-open', '--port']) assert.ok(result.output().includes(option), option)
   assert.equal(box.read('calls'), '')
   assert.equal(fs.existsSync(box.file('.env')), false)
 })
@@ -247,9 +247,9 @@ test('the panel starts with no extra powers unless they are asked for', { skip }
   await first.exited
 
   const strong = makeBox({ env: 'X=1\n' })
-  const second = await run(strong, ['--no-open', '--shell', '--install'])
+  const second = await run(strong, ['--no-open', '--shell', '--install', '--ai', '--config'])
   await waitFor(() => strong.read('calls').includes('run'), 'the panel to start')
-  assert.match(strong.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install/)
+  assert.match(strong.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-ai --allow-config-edit/)
   second.child.kill('SIGTERM')
   await second.exited
 })

@@ -83,7 +83,7 @@ test('the agent list filters as you type and opens a detail page', async () => {
   click(dom, /^planner/, 'table.data tbody tr')
   await until(() => query(dom, '.tab') !== null, 'detail')
   assert.match(text(dom), /Plans things carefully/)
-  assert.deepEqual(all(dom, '.tab').map((t) => t.textContent), ['Genel', 'Düzenle', 'Git farkı'])
+  assert.deepEqual(all(dom, '.tab').map((t) => t.textContent), ['Genel', 'Düzenle', 'AI ile geliştir', 'Git farkı'])
 })
 
 test('the edit tab saves the changed description and body to the file', async () => {
@@ -119,7 +119,7 @@ test('creating an agent writes the file and opens its page', async () => {
   typeInto(dom, query<HTMLInputElement>(dom, 'input[name="name"]') as HTMLInputElement, 'sql-reviewer')
   typeInto(dom, query<HTMLInputElement>(dom, 'input[name="description"]') as HTMLInputElement, 'Reviews SQL migrations. Use PROACTIVELY when a migration file changes.')
   typeInto(dom, query<HTMLInputElement>(dom, 'input[name="role"]') as HTMLInputElement, 'a migration reviewer')
-  typeInto(dom, query<HTMLTextAreaElement>(dom, 'textarea[name="steps"]') as HTMLTextAreaElement, 'Read it\nCheck locks')
+  typeInto(dom, query<HTMLTextAreaElement>(dom, 'textarea[name="process"]') as HTMLTextAreaElement, 'Read it\nCheck locks')
   click(dom, 'Oluştur')
   await until(() => dom.window.location.hash === '#/ajanlar/sql-reviewer', 'navigation')
   assert.match(fs.readFileSync(path.join(fixture.root, 'agents/sql-reviewer.md'), 'utf8'), /2\. Check locks/)

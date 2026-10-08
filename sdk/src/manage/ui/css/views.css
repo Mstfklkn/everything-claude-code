@@ -27,3 +27,8 @@
 
 /* Auth gate */
 .gate { max-width: 520px; margin: 12vh auto 0; padding: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-1); display: grid; gap: 12px; }
+
+/* Generator: the form beside its live preview. */
+.studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4, 16px); align-items: start; }
+@media (max-width: 1000px) { .studio-grid { grid-template-columns: minmax(0, 1fr); } }
+.plain-list { margin: 0; padding-left: 18px; }

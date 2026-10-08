@@ -36,11 +36,13 @@ Yönetim konsolunu başlatır ve tarayıcıda açar (npm run sdk:manage ile ayn�
 Seçenekler:
   --shell       gerçek kabuğu da aç (--allow-shell, yalnızca macOS)
   --install     Bağımlılıklar sayfasından paket güncellemeyi aç (--allow-install)
+  --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
+  --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
-Varsayılan olarak kabuk ve paket güncelleme kapalıdır. Durdurmak için Ctrl+C.
+Varsayılan olarak kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Durdurmak için Ctrl+C.
 EOF
 }
 
@@ -54,6 +56,8 @@ parse_args() {
     case "$1" in
       --shell) panel_flags+=(--allow-shell) ;;
       --install) panel_flags+=(--allow-install) ;;
+      --ai) panel_flags+=(--allow-ai) ;;
+      --config) panel_flags+=(--allow-config-edit) ;;
       --no-open) open_browser=0 ;;
       --port)
         [ $# -ge 2 ] || { say "--port bir sayı ister."; exit 2; }

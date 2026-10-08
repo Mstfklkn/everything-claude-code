@@ -23,6 +23,11 @@
     'allowed-tools': 'Önceden onaylı araçlar',
     'disable-model-invocation': 'Yalnızca elle çağrılsın (model kendiliğinden kullanmasın)',
     'argument-hint': 'Argüman ipucu',
+    maxTurns: 'En çok tur (boşsa sınırsız; alt ajanlarda en çok 50 uygulanır)',
+    effort: 'Düşünme eforu',
+    skills: 'Önceden yüklenen skiller',
+    disallowedTools: 'Engellenen araçlar',
+    delegates: 'Orkestratör: çağırabileceği ajanlar (en fazla 6)',
   }
   const baseTool = (tool) => tool.split('(')[0]
   const isRisky = (tool) => P.state.meta.riskyTools.includes(baseTool(tool))
@@ -97,6 +102,11 @@
           detail.kind === 'agent' ? ['Model', f.model || null] : detail.kind === 'command' ? ['Model', f.model || null] : null,
           detail.kind === 'agent' ? ['Araçlar', toolChips(tools)] : ['Önceden onaylı araçlar', tools.length ? toolChips(tools) : el('span', { className: 'muted', textContent: 'yok' })],
           f.color ? ['Renk', f.color] : null,
+          f.maxTurns ? ['En çok tur', f.maxTurns] : null,
+          f.effort ? ['Düşünme eforu', f.effort] : null,
+          (f.skills || []).length ? ['Skiller', ui.chips(f.skills)] : null,
+          (f.disallowedTools || []).length ? ['Engellenen araçlar', ui.chips(f.disallowedTools)] : null,
+          (f.delegates || []).length ? ['Orkestratör', el('span', {}, ui.chips(f.delegates), el('div', { className: 'hint muted', textContent: 'Bu ajanlara görevi paralel dağıtır (yalnızca ajan API\'sinde).' }))] : null,
           f['argument-hint'] ? ['Argüman ipucu', el('code', { textContent: f['argument-hint'] })] : null,
           f['disable-model-invocation'] ? ['Model çağırması', 'Kapalı (yalnızca elle)'] : null,
         ]),
@@ -123,7 +133,14 @@
     return detail.kind === 'agent' && now.length === 0 && had.length > 0 ? [...risky, 'tüm araçlar (hiçbiri seçili değil)'] : risky
   }
 
-  function control(def, value, onChange) {
+  /** What a list field can pick from: tools, other agents or skills. */
+  function listChoices(key, self) {
+    if (key === 'delegates') return P.state.items.filter((i) => i.kind === 'agent' && i.name !== self).map((i) => i.name)
+    if (key === 'skills') return P.state.items.filter((i) => i.kind === 'skill').map((i) => i.name)
+    return P.state.meta.tools
+  }
+
+  function control(def, value, onChange, self) {
     if (def.type === 'bool') return el('label', { className: 'switch' }, el('input', { type: 'checkbox', name: def.key, checked: value === true }), FIELD_LABEL[def.key] || def.label)
     if (def.type === 'choice') {
       const options = [{ value: '', label: '(belirtilmemiş)' }, ...def.choices.map((c) => ({ value: c, label: c }))]
@@ -133,8 +150,8 @@
       return select
     }
     if (def.type === 'list') {
-      const names = [...new Set([...P.state.meta.tools, ...value])]
-      return el('div', { className: 'checks', dataset: { list: def.key } }, names.map((tool) => el('label', { className: `check${isRisky(tool) ? ' risky' : ''}` }, el('input', { type: 'checkbox', value: tool, checked: value.includes(tool), onchange: onChange }), isRisky(tool) ? `⚠ ${tool}` : tool)))
+      const names = [...new Set([...listChoices(def.key, name), ...value])]
+      return el('div', { className: 'checks', dataset: { list: def.key } }, names.map((tool) => el('label', { className: `check${isRisky(tool) && ['tools', 'allowed-tools'].includes(def.key) ? ' risky' : ''}` }, el('input', { type: 'checkbox', value: tool, checked: value.includes(tool), onchange: onChange }), isRisky(tool) && ['tools', 'allowed-tools'].includes(def.key) ? `⚠ ${tool}` : tool)))
     }
     return ui.input({ name: def.key, value: value || '' })
   }
@@ -154,7 +171,7 @@
     }
 
     for (const def of schema) {
-      form.append(def.type === 'bool' ? control(def, detail.fields[def.key], onChange) : ui.field({ label: FIELD_LABEL[def.key] || def.label, hint: def.type === 'list' && detail.kind === 'agent' ? 'Hiçbiri seçili değilse ajan tüm araçları devralır.' : undefined, control: control(def, detail.fields[def.key], onChange) }))
+      form.append(def.type === 'bool' ? control(def, detail.fields[def.key], onChange, detail.name) : ui.field({ label: FIELD_LABEL[def.key] || def.label, hint: def.type === 'list' && detail.kind === 'agent' ? 'Hiçbiri seçili değilse ajan tüm araçları devralır.' : undefined, control: control(def, detail.fields[def.key], onChange, detail.name) }))
     }
     const body = ui.textarea({ name: 'body', className: 'textarea code', value: detail.body, spellcheck: false })
     form.append(ui.field({ label: 'Talimat metni', control: body }), risk)
@@ -184,7 +201,7 @@
     return async ({ match, query }) => {
       const name = match[2]
       const detail = await P.api('GET', `/api/items/${kind}/${name}`)
-      const tab = ['genel', 'duzenle', 'fark'].includes(query.get('sekme')) ? query.get('sekme') : 'genel'
+      const tab = ['genel', 'duzenle', 'ai', 'fark'].includes(query.get('sekme')) ? query.get('sekme') : 'genel'
       const [singular, plural] = LABEL[kind]
       const container = el('div', { className: 'stack' })
       const reload = (to) => P.go(`#/${SEGMENT_OF[kind]}/${name}?sekme=${to}`)
@@ -194,62 +211,21 @@
         title: name,
         breadcrumbs: [{ label: plural, href: `#/${SEGMENT_OF[kind]}` }, { label: name }],
         chips: el('div', { className: 'chip-list' }, ui.gitChip(detail.state), detail.lint.errors.length ? ui.chip(`${detail.lint.errors.length} hata`, 'error') : null, detail.risky.length ? ui.chip('riskli yetki', 'warning') : null),
-        actions: callable ? ui.button({ label: 'Çalıştır', icon: 'play', onClick: () => P.go(`#/calismalar/yeni?agent=${name}`) }) : null,
+        actions: [callable ? ui.button({ label: 'Çalıştır', icon: 'play', onClick: () => P.go(`#/calismalar/yeni?agent=${name}`) }) : null, ui.button({ label: 'Kopyala', icon: 'copy', onClick: () => P.go(`#/${SEGMENT_OF[kind]}/yeni?kopya=${name}`) })].filter(Boolean),
       })
-      const tabs = ui.tabs([{ id: 'genel', label: 'Genel' }, { id: 'duzenle', label: 'Düzenle' }, { id: 'fark', label: 'Git farkı' }], tab, reload)
+      const tabs = ui.tabs([{ id: 'genel', label: 'Genel' }, { id: 'duzenle', label: 'Düzenle' }, { id: 'ai', label: 'AI ile geliştir' }, { id: 'fark', label: 'Git farkı' }], tab, reload)
 
       if (tab === 'genel') container.append(overviewTab(detail))
       else if (tab === 'duzenle') container.append(editTab(detail, reload))
+      else if (tab === 'ai') container.append(P.studio.improveTab(detail, reload))
       else container.append(ui.card({ title: 'Son commit ile fark' }, await diffTab(detail)))
       void singular
       return { node: el('div', { className: 'content-inner' }, header, tabs, container) }
     }
   }
 
-  // ---- create ----
-
-  function createPage(kind) {
-    return async () => {
-      const [singular, plural] = LABEL[kind]
-      const stepsLabel = kind === 'agent' ? 'Süreç adımları' : 'Adımlar'
-      const fields = [
-        ['name', 'Ad', 'Küçük harf ve tire ile, örn. sql-reviewer', ui.input({ name: 'name', placeholder: 'sql-reviewer' })],
-        ['description', 'Açıklama', 'Ne zaman kullanılacağını söyleyin.', ui.input({ name: 'description' })],
-        kind === 'agent' ? ['role', 'Rol', 'Örn. a senior API design reviewer', ui.input({ name: 'role' })] : ['purpose', 'Amaç', 'Ne işe yaradığını bir iki cümleyle yazın.', ui.input({ name: 'purpose' })],
-        ['steps', stepsLabel, 'Her satıra bir adım.', ui.textarea({ name: 'steps', rows: 5 })],
-      ]
-      const form = el('form', { className: 'form', onsubmit: (event) => event.preventDefault() }, fields.map(([, label, hint, input]) => ui.field({ label, hint, control: input })))
-      const status = el('div')
-      const create = ui.button({ label: 'Oluştur', variant: 'primary', icon: 'add', onClick: async () => {
-        P.clear(status)
-        const spec = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v).trim()]))
-        const steps = (spec.steps || '').split('\n').map((s) => s.trim()).filter(Boolean)
-        const { steps: _text, ...rest } = spec
-        create.disabled = true
-        try {
-          const item = await P.api('POST', `/api/items/${kind}`, kind === 'agent' ? { ...rest, process: steps } : { ...rest, steps })
-          await refreshItems()
-          P.toast(`${singular} oluşturuldu. ${PLUGIN_NOTE}`)
-          P.go(`#/${SEGMENT_OF[kind]}/${item.name}`)
-        } catch (error) {
-          status.append(ui.banner('error', error.message))
-          create.disabled = false
-        }
-      } })
-      const node = el(
-        'div',
-        { className: 'content-inner' },
-        ui.pageHeader({ title: `${singular} oluştur`, breadcrumbs: [{ label: plural, href: `#/${SEGMENT_OF[kind]}` }, { label: 'Yeni' }] }),
-        ui.banner('info', kind === 'agent' ? 'Yeni ajanlar salt okunur araçlarla (Read, Grep, Glob) oluşur. Araçları sonra düzenleyebilirsiniz.' : 'Yeni öğe hiçbir aracı önceden onaylamaz. Sonra düzenleyebilirsiniz.'),
-        el('section', { className: 'card' }, el('div', { className: 'card-body' }, form, status, el('div', { className: 'btn-row', dataset: { gap: 'top' } }, create, ui.button({ label: 'Vazgeç', variant: 'text', onClick: () => P.go(`#/${SEGMENT_OF[kind]}`) })))),
-      )
-      return { node }
-    }
-  }
-
   for (const [segment, kind] of Object.entries(SEGMENT)) {
     P.route(new RegExp(`^/${segment}$`), listPage(kind))
-    P.route(new RegExp(`^/${segment}/yeni$`), createPage(kind))
     P.route(new RegExp(`^/(${segment})/([a-z0-9-]+)$`), detailPage(kind))
   }
 })()
