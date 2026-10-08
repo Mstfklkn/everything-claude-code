@@ -186,7 +186,7 @@ test('settings are locked without the administrator key', async () => {
 
 test('settings never show a secret, and a change needs a typed confirmation before it is written', async () => {
   const dom = await page('#/ayarlar')
-  await until(() => all(dom, '.row-card').length === 5, 'rows')
+  await until(() => all(dom, '.row-card').length === 7, 'rows')
   assert.doesNotMatch(dom.window.document.documentElement.outerHTML, new RegExp(SECRET))
   const port = query<HTMLInputElement>(dom, 'input[data-key="AGENT_API_PORT"]') as HTMLInputElement
   assert.equal(port.value, '8787')
@@ -211,7 +211,7 @@ test('settings never show a secret, and a change needs a typed confirmation befo
 
 test('a secret is replaced without ever being shown, and generating one keeps the value on the server', async () => {
   const dom = await page('#/ayarlar')
-  await until(() => all(dom, '.row-card').length === 5, 'rows')
+  await until(() => all(dom, '.row-card').length === 7, 'rows')
   const tokenRow = all(dom, '.row-card')[0]
   ;[...tokenRow.querySelectorAll('button')].find((b) => b.textContent === 'Üret')?.click()
   await until(() => /yeni rastgele anahtar üretilecek/.test(text(dom)), 'pending')

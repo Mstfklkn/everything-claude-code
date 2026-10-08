@@ -69,7 +69,7 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `npm run sdk:typecheck` | `tsc --noEmit` |
 | `npm test` | SDK tests, then the hook and utils tests in `tests/` |
 
-Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_API_URL` (client and panel, default `http://127.0.0.1:8787`), `MANAGE_PORT` (panel, default 8788), `ANTHROPIC_API_KEY` (optional).
+Environment (see `.env.example`): `AGENT_API_TOKEN` (required for the server and client, at least 32 characters), `AGENT_API_PORT` (default 8787), `AGENT_MAX_CONCURRENT` (runs at once, 1 to 8, default 2) and `AGENT_MAX_QUEUED` (runs that may wait, 0 to 100, default 20; the service itself defaults to 0, so only the server queues), `AGENT_API_URL` (client and panel, default `http://127.0.0.1:8787`), `MANAGE_PORT` (panel, default 8788), `ANTHROPIC_API_KEY` (optional).
 
 ## npm reference
 

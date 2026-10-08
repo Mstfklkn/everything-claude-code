@@ -14,7 +14,7 @@ const status = async (promise: Promise<unknown>): Promise<number | string> =>
   promise.then(() => 'ok', (e: unknown) => (e instanceof ApiError ? e.statusCode : 'other'))
 
 test('every setting has validation, a label and says which services need a restart', () => {
-  assert.deepEqual(SETTINGS.map((s) => s.key), ['AGENT_API_TOKEN', 'AGENT_API_PORT', 'AGENT_API_URL', 'MANAGE_PORT', 'ANTHROPIC_API_KEY'])
+  assert.deepEqual(SETTINGS.map((s) => s.key), ['AGENT_API_TOKEN', 'AGENT_API_PORT', 'AGENT_MAX_CONCURRENT', 'AGENT_MAX_QUEUED', 'AGENT_API_URL', 'MANAGE_PORT', 'ANTHROPIC_API_KEY'])
   for (const setting of SETTINGS) {
     assert.ok(setting.label && setting.description, setting.key)
     assert.ok(setting.restarts.length > 0, setting.key)

@@ -10,6 +10,8 @@ export interface AgentSpec {
   readonly group?: 'repo' | 'builtin'
   /** Shown to people picking the agent, for example that it runs read-only here. */
   readonly note?: string
+  /** How many run slots one run of this agent takes (default 1). An orchestrator takes one per helper. */
+  readonly weight?: number
 }
 
 export interface AgentRegistry {

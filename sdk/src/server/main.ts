@@ -5,7 +5,7 @@ import { streamAgent } from '../lib/run-agent.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { createInMemoryRunRepository } from '../repositories/run-repo.ts'
 import { createRunService } from '../services/run-service.ts'
-import { readConfig } from './config.ts'
+import { readConfig, readLimits } from './config.ts'
 import { createApiServer } from './server.ts'
 
 // Loopback only: the API can read files and run agents, never expose it.
@@ -14,6 +14,7 @@ const AGENTS_DIR = path.resolve(import.meta.dirname, '../../../agents')
 
 function main(): void {
   const { token, port } = readConfig(process.env)
+  const limits = readLimits(process.env)
   // The token lives only in this process; agents must never inherit it.
   delete process.env.AGENT_API_TOKEN
 
@@ -22,6 +23,7 @@ function main(): void {
     repo: createInMemoryRunRepository(),
     registry,
     stream: streamAgent,
+    ...limits,
   })
   const server = createApiServer({ service, registry, token })
 

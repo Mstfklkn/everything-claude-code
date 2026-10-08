@@ -25,6 +25,11 @@ function port(value: string): string | undefined {
   return undefined
 }
 
+function limit(min: number, max: number) {
+  return (value: string): string | undefined =>
+    /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max ? undefined : `${min} ile ${max} arasında bir tam sayı olmalı.`
+}
+
 function secret(min: number, max: number) {
   return (value: string): string | undefined => {
     if (value.length < min) return `En az ${min} karakter olmalı.`
@@ -60,6 +65,26 @@ export const SETTINGS: readonly SettingDef[] = [
     placeholder: '8787',
     restarts: ['api'],
     validate: port,
+  },
+  {
+    key: 'AGENT_MAX_CONCURRENT',
+    label: 'Eşzamanlı ajan koşusu',
+    description: 'Aynı anda çalışabilecek koşu sayısı (orkestratör ajanlar yardımcı sayısı kadar yer tutar). Her koşu model kullanımı harcar.',
+    secret: false,
+    generatable: false,
+    placeholder: '2',
+    restarts: ['api'],
+    validate: limit(1, 8),
+  },
+  {
+    key: 'AGENT_MAX_QUEUED',
+    label: 'Bekleme kuyruğu',
+    description: 'Kapasite doluyken sırada bekleyebilecek koşu sayısı. 0 ise fazlası hemen reddedilir.',
+    secret: false,
+    generatable: false,
+    placeholder: '20',
+    restarts: ['api'],
+    validate: limit(0, 100),
   },
   {
     key: 'AGENT_API_URL',

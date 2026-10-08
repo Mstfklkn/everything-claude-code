@@ -24,3 +24,28 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): S
   }
   return { token, port }
 }
+
+export interface RunLimits {
+  readonly maxConcurrent: number
+  readonly maxQueued: number
+}
+
+const DEFAULT_LIMITS: RunLimits = { maxConcurrent: 2, maxQueued: 20 }
+const MAX_CONCURRENT_LIMIT = 8
+const MAX_QUEUED_LIMIT = 100
+
+function boundedInt(env: Readonly<Record<string, string | undefined>>, key: string, fallback: number, min: number, max: number): number {
+  const raw = env[key]
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || value < min || value > max) throw new Error(`Invalid ${key}: ${raw} (use a whole number from ${min} to ${max})`)
+  return value
+}
+
+/** How many runs go at once and how many may wait. Out-of-range values are rejected, not clamped. */
+export function readLimits(env: Readonly<Record<string, string | undefined>>): RunLimits {
+  return {
+    maxConcurrent: boundedInt(env, 'AGENT_MAX_CONCURRENT', DEFAULT_LIMITS.maxConcurrent, 1, MAX_CONCURRENT_LIMIT),
+    maxQueued: boundedInt(env, 'AGENT_MAX_QUEUED', DEFAULT_LIMITS.maxQueued, 0, MAX_QUEUED_LIMIT),
+  }
+}

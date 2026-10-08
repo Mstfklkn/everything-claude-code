@@ -22,7 +22,10 @@ export interface RunServiceDeps {
   readonly repo: RunRepository
   readonly registry: AgentRegistry
   readonly stream: AgentStream
+  /** Run slots in use at once; an agent's `weight` says how many slots one of its runs takes. */
   readonly maxConcurrent?: number
+  /** Runs allowed to wait for a slot. 0 (the default) rejects a run that cannot start at once. */
+  readonly maxQueued?: number
   readonly timeoutMs?: number
   readonly now?: () => number
   readonly newId?: () => string
@@ -30,7 +33,7 @@ export interface RunServiceDeps {
 }
 
 export interface RunService {
-  /** Queues a run for a registered agent. Throws ApiError (400/404/429). */
+  /** Starts a run for a registered agent, or queues it when all slots are busy. Throws ApiError (400/404/429). */
   start(agentName: string, task: string): Run
   get(id: string): Run
   list(): readonly Run[]
@@ -60,8 +63,10 @@ function validateTask(task: unknown): string {
   return trimmed
 }
 
-function assertCapacity(active: number, limit: number): void {
-  if (active >= limit) throw new ApiError(429, `Too many active runs (limit ${limit})`)
+interface Pending {
+  readonly run: Run
+  readonly spec: AgentSpec
+  readonly weight: number
 }
 
 function queuedRun(id: string, spec: AgentSpec, task: string, createdAt: number): Run {
@@ -100,20 +105,11 @@ function cancelRun(repo: RunRepository, executor: RunExecutor, id: string): Run 
   }
 }
 
-/** Starts a run in the background; an executor crash is logged instead of becoming an unhandled rejection. */
-function launch(executor: RunExecutor, run: Run, spec: AgentSpec, log: LogFn): void {
-  executor.execute(run, spec).catch((error: unknown) => {
-    log('error', 'run executor crashed', {
-      runId: run.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  })
-}
-
-/** Coordinates run lifecycle: validation, concurrency, execution, cancellation, events. */
+/** Coordinates run lifecycle: validation, concurrency, queueing, execution, cancellation, events. */
 export function createRunService(deps: RunServiceDeps): RunService {
   const { repo, registry } = deps
   const maxConcurrent = deps.maxConcurrent ?? 2
+  const maxQueued = deps.maxQueued ?? 0
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? randomUUID
   const log = deps.log ?? defaultLog
@@ -128,15 +124,63 @@ export function createRunService(deps: RunServiceDeps): RunService {
     log,
   })
 
+  // Bookkeeping only: replaced or mutated here, never exposed. Run records stay immutable.
+  let queue: readonly Pending[] = []
+  const slots = new Map<string, number>() // run id -> weight, until its agent stream has stopped
+
+  const slotsInUse = (): number => [...slots.values()].reduce((sum, weight) => sum + weight, 0)
+  const weightOf = (spec: AgentSpec): number => Math.min(maxConcurrent, Math.max(1, Math.floor(spec.weight ?? 1)))
+  const isWaiting = ({ run }: Pending): boolean => !isTerminal(requireRun(repo, run.id).status)
+
+  const begin = ({ run, spec, weight }: Pending): void => {
+    slots.set(run.id, weight)
+    executor
+      .execute(run, spec)
+      .catch((error: unknown) => {
+        log('error', 'run executor crashed', { runId: run.id, error: error instanceof Error ? error.message : String(error) })
+      })
+      .finally(() => {
+        slots.delete(run.id)
+        pump()
+      })
+  }
+
+  /** Starts waiting runs in arrival order while they fit; a heavy run at the front is never overtaken. */
+  const pump = (): void => {
+    queue = queue.filter(isWaiting)
+    while (queue.length > 0 && slotsInUse() + queue[0].weight <= maxConcurrent) {
+      const [next, ...rest] = queue
+      queue = rest
+      begin(next)
+    }
+  }
+
+  const cancel = (id: string): Run => {
+    const wasStarted = slots.has(id)
+    const cancelled = cancelRun(repo, executor, id)
+    if (!wasStarted) {
+      queue = queue.filter((pending) => pending.run.id !== id)
+      bus.clear(id) // the executor never ran it, so nobody else clears its listeners
+    }
+    return cancelled
+  }
+
   return {
     start(agentName, task) {
       const spec = resolveSpec(registry, agentName)
       const validTask = validateTask(task)
-      assertCapacity(executor.activeCount(), maxConcurrent)
+      const weight = weightOf(spec)
+
+      pump()
+      const startsAtOnce = queue.length === 0 && slotsInUse() + weight <= maxConcurrent
+      if (!startsAtOnce && queue.length >= maxQueued) {
+        throw new ApiError(429, `Too many active runs (limit ${maxConcurrent}${maxQueued > 0 ? `, queue ${maxQueued}` : ''})`)
+      }
 
       const run = repo.create(queuedRun(newId(), spec, validTask, now()))
       bus.emit(run.id, 'status', { status: 'queued' })
-      launch(executor, run, spec, log)
+      queue = [...queue, { run, spec, weight }]
+      pump()
       return run
     },
 
@@ -144,7 +188,7 @@ export function createRunService(deps: RunServiceDeps): RunService {
 
     list: () => repo.list(),
 
-    cancel: (id) => cancelRun(repo, executor, id),
+    cancel,
 
     wait: (id) => waitForTerminal(repo, bus, id),
 
@@ -154,8 +198,7 @@ export function createRunService(deps: RunServiceDeps): RunService {
     },
 
     shutdown() {
-      const active = repo.list().filter((run) => !isTerminal(run.status))
-      active.forEach((run) => cancelRun(repo, executor, run.id))
+      repo.list().filter((run) => !isTerminal(run.status)).forEach((run) => cancel(run.id))
     },
   }
 }
