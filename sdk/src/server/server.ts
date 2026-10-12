@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 
-import { defaultLog, type LogFn } from '../lib/logger.ts'
+import { defaultLog, requestLogLevel, type LogFn } from '../lib/logger.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
 import type { BatchService } from '../services/batch-service.ts'
 import type { RunService } from '../services/run-service.ts'
@@ -121,7 +121,7 @@ export function createApiServer(options: ApiServerOptions): Server {
     res.setHeader('x-request-id', requestId)
 
     res.on('finish', () => {
-      log('info', 'request', {
+      log(requestLogLevel(req.method, res.statusCode), 'request', {
         requestId,
         method: req.method,
         path: (req.url ?? '').split('?')[0],

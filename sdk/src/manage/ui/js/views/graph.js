@@ -105,6 +105,42 @@
     return el('div', { className: 'graph-legend' }, [...roles.map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item kind-builtin' }, el('i'), 'Yerleşik'), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç')])
   }
 
+  /** Pan, zoom and fit of the canvas: they change `state.view` (replaced, never edited) and the SVG's viewBox. */
+  function viewControls(canvas, state, base) {
+    const applyView = () => canvas.setAttribute('viewBox', `${state.view.x} ${state.view.y} ${state.view.w} ${state.view.h}`)
+    const scale = () => state.view.w / (canvas.getBoundingClientRect().width || state.view.w)
+    const zoomAt = (factor, cx = state.view.x + state.view.w / 2, cy = state.view.y + state.view.h / 2) => {
+      const w = Math.min(Math.max(state.view.w / factor, base.width / MAX_SCALE), base.width / MIN_SCALE)
+      const ratio = w / state.view.w
+      state.view = { x: cx - (cx - state.view.x) * ratio, y: cy - (cy - state.view.y) * ratio, w, h: state.view.h * ratio }
+      applyView()
+    }
+    const fit = () => {
+      state.view = { x: 0, y: 0, w: base.width, h: base.height }
+      applyView()
+    }
+    const toPoint = (event) => {
+      const rect = canvas.getBoundingClientRect()
+      return { x: state.view.x + (event.clientX - rect.left) * scale(), y: state.view.y + (event.clientY - rect.top) * scale() }
+    }
+    function startPan(event) {
+      if (event.button !== undefined && event.button !== 0) return
+      const origin = { x: event.clientX, y: event.clientY }
+      const from = state.view
+      const move = (e) => {
+        state.view = { ...from, x: from.x - (e.clientX - origin.x) * scale(), y: from.y - (e.clientY - origin.y) * scale() }
+        applyView()
+      }
+      const stop = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', stop)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', stop)
+    }
+    return { applyView, scale, zoomAt, fit, toPoint, startPan }
+  }
+
   function build(graph, flags) {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const base = P.graphLayout(graph)
@@ -117,8 +153,8 @@
     const edgeEls = graph.edges.map((edge) => ({ edge, node: svg('path', { class: 'g-edge', 'marker-end': 'url(#g-arrow)' }) }))
     const nodeEls = new Map()
     const detail = el('div', { className: 'graph-detail' })
+    const { applyView, scale, zoomAt, fit, toPoint, startPan } = viewControls(canvas, state, base)
 
-    const applyView = () => canvas.setAttribute('viewBox', `${state.view.x} ${state.view.y} ${state.view.w} ${state.view.h}`)
     const place = (id) => nodeEls.get(id)?.setAttribute('transform', `translate(${state.positions[id].x - base.nodeW / 2} ${state.positions[id].y - base.nodeH / 2})`)
     const placeEdges = () => edgeEls.forEach(({ edge, node }) => node.setAttribute('d', edgePath(state.positions[edge.from], state.positions[edge.to], base)))
 
@@ -168,22 +204,6 @@
 
     // ---- gestures ----
 
-    const scale = () => state.view.w / (canvas.getBoundingClientRect().width || state.view.w)
-    const zoomAt = (factor, cx = state.view.x + state.view.w / 2, cy = state.view.y + state.view.h / 2) => {
-      const w = Math.min(Math.max(state.view.w / factor, base.width / MAX_SCALE), base.width / MIN_SCALE)
-      const ratio = w / state.view.w
-      state.view = { x: cx - (cx - state.view.x) * ratio, y: cy - (cy - state.view.y) * ratio, w, h: state.view.h * ratio }
-      applyView()
-    }
-    const fit = () => {
-      state.view = { x: 0, y: 0, w: base.width, h: base.height }
-      applyView()
-    }
-    const toPoint = (event) => {
-      const rect = canvas.getBoundingClientRect()
-      return { x: state.view.x + (event.clientX - rect.left) * scale(), y: state.view.y + (event.clientY - rect.top) * scale() }
-    }
-
     function startDrag(event, id) {
       if (event.button !== undefined && event.button !== 0) return
       event.stopPropagation()
@@ -204,22 +224,6 @@
         window.removeEventListener('pointerup', stop)
         if (moved) keep.positions.set(id, state.positions[id])
         else select(state.selected === id ? null : id)
-      }
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', stop)
-    }
-
-    function startPan(event) {
-      if (event.button !== undefined && event.button !== 0) return
-      const origin = { x: event.clientX, y: event.clientY }
-      const from = state.view
-      const move = (e) => {
-        state.view = { ...from, x: from.x - (e.clientX - origin.x) * scale(), y: from.y - (e.clientY - origin.y) * scale() }
-        applyView()
-      }
-      const stop = () => {
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', stop)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', stop)

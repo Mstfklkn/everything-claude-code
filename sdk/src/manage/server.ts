@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { fileURLToPath } from 'node:url'
 
 import type { AgentClient } from '../client/client.ts'
-import { defaultLog, type LogFn } from '../lib/logger.ts'
+import { defaultLog, requestLogLevel, type LogFn } from '../lib/logger.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
 import { ApiError } from '../server/errors.ts'
 import { readJsonBody } from '../server/middleware/body.ts'
@@ -246,8 +246,7 @@ export function createManageServer(options: ManageServerOptions): Server {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
 
     res.on('finish', () => {
-      const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : req.method === 'GET' ? 'debug' : 'info'
-      log(level, 'request', {
+      log(requestLogLevel(req.method, res.statusCode), 'request', {
         requestId,
         method: req.method,
         path: (req.url ?? '').split('?')[0],

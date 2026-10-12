@@ -175,3 +175,12 @@ test('the size of the file is counted in memory: rotation still happens, and a f
   assert.ok(names.includes(logFileName('team', today(), 1)), names.join())
   assert.equal(fs.statSync(path.join(dir, logFileName('team', today(), 0))).size, 40, 'the full file was left alone')
 })
+
+import { requestLogLevel } from '../src/lib/logger.ts'
+
+test('a request is logged by outcome: errors loud, refusals as warnings, reads quiet, writes plain', () => {
+  assert.deepEqual([500, 502].map((status) => requestLogLevel('GET', status)), ['error', 'error'])
+  assert.deepEqual([[401, 'GET'], [403, 'POST'], [429, 'POST'], [404, 'GET']].map(([status, method]) => requestLogLevel(method as string, status as number)), ['warn', 'warn', 'warn', 'warn'])
+  assert.deepEqual([['GET', 200], ['HEAD', 204], [undefined, 200]].map(([method, status]) => requestLogLevel(method as string | undefined, status as number)), ['debug', 'debug', 'info'])
+  assert.deepEqual([['POST', 202], ['DELETE', 200], ['PUT', 200]].map(([method, status]) => requestLogLevel(method as string, status as number)), ['info', 'info', 'info'])
+})

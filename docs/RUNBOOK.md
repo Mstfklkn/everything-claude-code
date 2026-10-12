@@ -59,7 +59,7 @@ There is no metrics endpoint and no alerting. What exists:
 - **In the panel:** the drawer's **Günlük** tab has a **Sunucu** switch (administrator key) that shows these files, newest last, with a source list and the same level filters and search. Events of the browser terminal (typed commands without their task text, run start and cancel, errors) are logged with `channel":"terminal"`; sign-in attempts with `channel":"auth"`. Successful reads are logged at `debug`, refused requests (401, 403, 429) at `warn`.
 
 - **Liveness:** `GET /health`.
-- **Request log:** one `request` entry per request with `requestId`, `method`, `path`, `status` and `durationMs`.
+- **Request log:** one `request` entry per request with `requestId`, `method`, `path`, `status` and `durationMs`. By outcome: 5xx is `error`, 4xx (refused: 401, 403, 429) is `warn`, a plain GET or HEAD is `debug` (a poller would fill the log; set `LOG_LEVEL=debug` to see them), everything else `info`.
 - **Security log:** a `tool call denied` entry (tool name and reason, never tool input) whenever the path guard blocks a call.
 - **Failure log:** `agent run failed` with the run id and the real error; clients only ever see a generic message.
 

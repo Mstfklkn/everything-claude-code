@@ -22,6 +22,13 @@ function entryOf(level: LogLevel, message: string, context: LogContext | undefin
   return { ...extra, timestamp: new Date().toISOString(), level, ...(source ? { source } : {}), message: redactText(message) }
 }
 
+/** How loud a request is: a refused or failed one is a warning or an error, a plain read is debug (pollers would fill the log), anything else info. */
+export function requestLogLevel(method: string | undefined, status: number): LogLevel {
+  if (status >= 500) return 'error'
+  if (status >= 400) return 'warn'
+  return method === 'GET' || method === 'HEAD' ? 'debug' : 'info'
+}
+
 export interface LoggerOptions {
   readonly source: LogSource
   /** Folder of the log files. Without it nothing is written to disk. */
