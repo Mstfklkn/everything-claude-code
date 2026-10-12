@@ -11,13 +11,13 @@ interface StartBatchBody {
 }
 
 /**
- * Only `items` (or `agents` plus one shared `task`), `model`, `goal`, `talk` and `wait` are read. Tools,
+ * Only `items` (or `agents` plus one shared `task`), `model`, `goal`, `talk`, `write`, `merge` and `wait` are read. Tools,
  * budgets and permissions in the body, or inside an item, are ignored.
  */
 function parseStartBody(body: unknown): StartBatchBody {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new ApiError(400, 'Body must be a JSON object')
-  const { items, agents, task, wait, model, goal, talk } = body as { items?: unknown; agents?: unknown; task?: unknown; wait?: unknown; model?: unknown; goal?: unknown; talk?: unknown }
-  const options: BatchOptions = { ...(goal !== undefined && { goal }), ...(talk !== undefined && { talk }) }
+  const { items, agents, task, wait, model, goal, talk, write, merge } = body as { items?: unknown; agents?: unknown; task?: unknown; wait?: unknown; model?: unknown; goal?: unknown; talk?: unknown; write?: unknown; merge?: unknown }
+  const options: BatchOptions = { ...(goal !== undefined && { goal }), ...(talk !== undefined && { talk }), ...(write !== undefined && { write }), ...(merge !== undefined && { merge }) }
   if (wait !== undefined && typeof wait !== 'boolean') throw new ApiError(400, '"wait" must be a boolean')
 
   if (items !== undefined) {
@@ -59,6 +59,7 @@ export function batchRoutes(batches: BatchService, log: LogFn): readonly Route[]
     { method: 'GET', pattern: /^\/batches$/, handler: () => ({ status: 200, data: batches.list() }) },
     { method: 'GET', pattern: /^\/batches\/(?<id>[\w-]+)$/, handler: ({ params }) => ({ status: 200, data: batches.get(params.id) }) },
     { method: 'DELETE', pattern: /^\/batches\/(?<id>[\w-]+)$/, handler: ({ params }) => ({ status: 200, data: batches.cancel(params.id) }) },
+    { method: 'GET', pattern: /^\/batches\/(?<id>[\w-]+)\/changes$/, handler: ({ params }) => ({ status: 200, data: batches.changes(params.id) }) },
     { method: 'GET', pattern: /^\/batches\/(?<id>[\w-]+)\/board$/, handler: ({ params }) => ({ status: 200, data: batches.board(params.id) }) },
     {
       method: 'GET',

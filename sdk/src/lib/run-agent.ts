@@ -4,6 +4,10 @@ import { query, type AgentDefinition, type Options, type SDKMessage } from '@ant
 import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { createPathGuard } from '../hooks/path-guard.ts'
 import type { BoardAccess } from '../services/board.ts'
+import type { Collaboration } from '../services/collaboration.ts'
+import type { FileAccess } from '../services/workspace.ts'
+import { FILE_SERVER_NAME, FILE_TOOL_NAMES } from './file-tool-names.ts'
+import { fileServer } from './file-tools.ts'
 import { BOARD_SERVER_NAME, BOARD_TOOL_NAMES, boardServer } from './board-tools.ts'
 import { loadAgentDefinition } from '../subagents/load-md.ts'
 import { summarizeMessage, type AgentMessage } from './messages.ts'
@@ -78,10 +82,11 @@ export function selectSubagents(names: readonly string[], dir: string = AGENTS_D
 export function buildOptions(
   overrides: Partial<AgentRunOptions> = {},
   abortController?: AbortController,
-  board?: BoardAccess,
+  collab: Collaboration = {},
 ): Options {
+  const { board, files } = collab
   const merged = { ...DEFAULT_OPTIONS, ...overrides }
-  const allowed = [...merged.allowedTools, ...(board ? BOARD_TOOL_NAMES : [])]
+  const allowed = [...merged.allowedTools, ...(board ? BOARD_TOOL_NAMES : []), ...(files ? FILE_TOOL_NAMES : [])]
   return {
     tools: allowed,
     allowedTools: allowed,
@@ -95,7 +100,7 @@ export function buildOptions(
     env: agentEnv(),
     settingSources: [],
     strictMcpConfig: true,
-    mcpServers: board ? { [BOARD_SERVER_NAME]: boardServer(board) } : {},
+    mcpServers: { ...(board && { [BOARD_SERVER_NAME]: boardServer(board) }), ...(files && { [FILE_SERVER_NAME]: fileServer(files) }) },
     plugins: [],
     agents: selectSubagents(merged.subagents, AGENTS_DIR, merged.subagentModel),
     hooks: {
@@ -117,6 +122,8 @@ export interface StreamAgentInput {
   readonly signal?: AbortSignal
   /** The notice board of the batch this run belongs to, when it may talk to the other runs. */
   readonly board?: BoardAccess
+  /** Set when the run may change files (see the workspace). */
+  readonly files?: FileAccess
 }
 
 /** Runs one agent session and yields client-safe messages as they arrive. */
@@ -135,7 +142,7 @@ export async function* streamAgent(
     const run = deps.query ?? query
     for await (const message of run({
       prompt,
-      options: buildOptions(input.overrides, controller, input.board),
+      options: buildOptions(input.overrides, controller, { board: input.board, files: input.files }),
     })) {
       yield* summarizeMessage(message)
     }

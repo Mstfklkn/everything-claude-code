@@ -158,6 +158,7 @@ test('run_agents appears only for a client that can run batches, and returns one
     streamBatchEvents: async function* () {},
     startBatchItems: async () => batch,
     getBatchBoard: async () => [],
+    getBatchChanges: async () => [],
   }
 
   const plain = await connect(fakeClient())
@@ -186,6 +187,7 @@ test('run_agents takes a different task per agent, a shared goal and talk, and s
     cancelBatch: async () => batch,
     streamBatchEvents: async function* () {},
     getBatchBoard: async () => [{ seq: 1, agent: 'planner', text: 'api is v2', at: 1 }],
+    getBatchChanges: async () => [{ path: 'src/a.ts', agent: 'planner', kind: 'edit' as const, at: 1 }],
   }
   const mcp = await connect(batchClient)
   const result = await mcp.callTool({ name: 'run_agents', arguments: { items: [{ agent: 'planner', task: 'one' }, { agent: 'architect', task: 'two' }], goal: 'G', talk: true } })
@@ -213,10 +215,57 @@ test('run_agents still returns the answers when the board cannot be read', async
     cancelBatch: async () => batch,
     streamBatchEvents: async function* () {},
     getBatchBoard: async () => { throw new Error('gone') },
+    getBatchChanges: async () => [],
   }
   const mcp = await connect(failingBoardClient)
   const result = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', talk: true } })
   assert.equal((result as { isError?: boolean }).isError, undefined)
   assert.match(textOf(result), /## planner \(succeeded\)\ndone/)
   assert.match(textOf(result), /## Board\n\(unavailable\)/)
+})
+
+test('run_agents with write passes it on, needs talk, and lists the changed files', async () => {
+  const batch = { id: 'b4', createdAt: 1, status: 'succeeded' as const, items: [{ agent: 'planner', task: 't', runId: 'r1', status: 'succeeded' as const, result: 'done' }] }
+  const calls: unknown[][] = []
+  const writingClient = {
+    ...fakeClient(),
+    startBatch: async (...args: unknown[]) => (calls.push(args), batch),
+    startBatchItems: async () => batch,
+    getBatch: async () => batch,
+    cancelBatch: async () => batch,
+    streamBatchEvents: async function* () {},
+    getBatchBoard: async () => [],
+    getBatchChanges: async () => [{ path: 'src/a.ts', agent: 'planner', kind: 'edit' as const, at: 1 }],
+  }
+  const mcp = await connect(writingClient)
+  const result = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', talk: true, write: true } })
+  assert.match(JSON.stringify(calls[0][2]), /"write":true/)
+  assert.match(textOf(result), /## Changed files\nsrc\/a\.ts \(planner, edit\)/)
+  const alone = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', write: true } })
+  assert.equal((alone as { isError?: boolean }).isError, true)
+})
+
+test('run_agents with merge passes it on and shows the merged report first', async () => {
+  const batch = {
+    id: 'b5', createdAt: 1, status: 'succeeded' as const,
+    items: [{ agent: 'planner', task: 't', runId: 'r1', status: 'succeeded' as const, result: 'plan text' }],
+    summary: { agent: 'project-manager', status: 'succeeded' as const, runId: 'r9', result: 'ONE REPORT' },
+  }
+  const calls: unknown[][] = []
+  const mergeClient = {
+    ...fakeClient(),
+    startBatch: async (...args: unknown[]) => (calls.push(args), batch),
+    startBatchItems: async () => batch,
+    getBatch: async () => batch,
+    cancelBatch: async () => batch,
+    streamBatchEvents: async function* () {},
+    getBatchBoard: async () => [],
+    getBatchChanges: async () => [],
+  }
+  const mcp = await connect(mergeClient)
+  const result = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', merge: 'project-manager' } })
+  assert.match(JSON.stringify(calls[0][2]), /"merge":"project-manager"/)
+  const body = textOf(result)
+  assert.ok(body.indexOf('## Summary') < body.indexOf('## planner'), 'the report comes before the single answers')
+  assert.match(body, /## Summary \(project-manager, succeeded\)\nONE REPORT/)
 })

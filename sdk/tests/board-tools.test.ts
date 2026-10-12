@@ -13,7 +13,7 @@ test('without a board the run gets no extra tool and no MCP server', () => {
 })
 
 test('with a board the run gets exactly the two board tools', () => {
-  const options = buildOptions({}, undefined, boardAccess(createBoard(), 'alpha'))
+  const options = buildOptions({}, undefined, { board: boardAccess(createBoard(), 'alpha') })
   assert.deepEqual(Object.keys(options.mcpServers ?? {}), ['board'])
   for (const name of BOARD_TOOL_NAMES) assert.ok(options.allowedTools?.includes(name), name)
   assert.equal(options.strictMcpConfig, true)

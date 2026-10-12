@@ -1,6 +1,7 @@
 import type { Run, RunSummary } from '../repositories/run-repo.ts'
 import type { Batch } from '../services/batch-service.ts'
 import type { BoardMessage } from '../services/board.ts'
+import type { FileChange } from '../services/workspace.ts'
 import type { ClientEvent } from './format.ts'
 import { parseSse } from './sse.ts'
 
@@ -27,6 +28,10 @@ export interface StartBatchOptions extends StartRunOptions {
   readonly goal?: string
   /** Lets the runs leave notes for each other on a shared board (at most 5 items). */
   readonly talk?: boolean
+  /** Lets the runs change files (needs `talk`; the server must have AGENT_ALLOW_WRITE=1). */
+  readonly write?: boolean
+  /** An agent that combines the answers into one report (`summary` of the finished batch). */
+  readonly merge?: string
 }
 
 export interface BatchItemInput {
@@ -85,6 +90,8 @@ export interface BatchClient {
   startBatchItems(items: readonly BatchItemInput[], options?: StartBatchOptions): Promise<Batch>
   /** The notes the runs of a batch started with `talk` left for each other. */
   getBatchBoard(id: string): Promise<readonly BoardMessage[]>
+  /** The files the runs of a batch started with `write` changed. */
+  getBatchChanges(id: string): Promise<readonly FileChange[]>
   getBatch(id: string): Promise<Batch>
   /** Cancels every run of the batch that is still active. */
   cancelBatch(id: string): Promise<Batch>
@@ -181,7 +188,7 @@ async function* streamEventsAt(
 
 /** HTTP client for the local agent API. Throws ClientError on any failure. */
 function postBatch(transport: Transport, shape: Readonly<Record<string, unknown>>, opts: StartBatchOptions): Promise<Batch> {
-  const extras = { ...(opts.model !== undefined && { model: opts.model }), ...(opts.goal !== undefined && { goal: opts.goal }), ...(opts.talk !== undefined && { talk: opts.talk }) }
+  const extras = { ...(opts.model !== undefined && { model: opts.model }), ...(opts.goal !== undefined && { goal: opts.goal }), ...(opts.talk !== undefined && { talk: opts.talk }), ...(opts.write !== undefined && { write: opts.write }), ...(opts.merge !== undefined && { merge: opts.merge }) }
   return transport.call<Batch>('/batches', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -210,6 +217,7 @@ export function createClient(options: ClientOptions): FullClient {
     startBatch: (agents, task, opts = {}) => postBatch(transport, { agents, task }, opts),
     startBatchItems: (items, opts = {}) => postBatch(transport, { items }, opts),
     getBatchBoard: (id) => transport.call<readonly BoardMessage[]>(`/batches/${encodeURIComponent(id)}/board`),
+    getBatchChanges: (id) => transport.call<readonly FileChange[]>(`/batches/${encodeURIComponent(id)}/changes`),
     getBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`),
     cancelBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     streamBatchEvents: (id, signal) => streamEventsAt(transport, `/batches/${encodeURIComponent(id)}/events`, signal),

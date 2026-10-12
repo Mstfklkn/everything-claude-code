@@ -10,7 +10,7 @@ import { createConnectorService } from '../connectors/service.ts'
 import { createHttpsRequester } from '../connectors/egress.ts'
 import { createModelCatalog } from '../config/model-catalog.ts'
 import { createRunService } from '../services/run-service.ts'
-import { readConfig, readConnectorCeiling, readLimits } from './config.ts'
+import { readAllowWrite, readConfig, readConnectorCeiling, readLimits } from './config.ts'
 import { createApiServer } from './server.ts'
 
 // Loopback only: the API can read files and run agents, never expose it.
@@ -39,7 +39,7 @@ function main(): void {
     maxQueued: limits.maxQueued,
     log,
   })
-  const server = createApiServer({ service, registry, token, log, models, connectors, batches: createBatchService({ runs: service, maxCostUsd: limits.maxBatchCostUsd }) })
+  const server = createApiServer({ service, registry, token, log, models, connectors, batches: createBatchService({ runs: service, maxCostUsd: limits.maxBatchCostUsd, ...(readAllowWrite(process.env) && { writeRoot: REPO_ROOT }) }) })
 
   server.on('error', (error) => {
     log('error', 'server error', { error: error.message })

@@ -62,16 +62,20 @@
   })
 
   const MAX_PARALLEL = 8
+  const MAX_TALKING = 5
 
   // Several agents on the same task at once. The task comes from the form above.
   function parallelCard(meta, task, status) {
     const boxes = meta.agents.map((a) => ({ agent: a, input: el('input', { type: 'checkbox', value: a.name, name: 'parallel-agent' }) }))
+    const merge = ui.select([{ label: 'Birleştirme yok', value: '' }, ...meta.agents.map((a) => ({ label: a.name, value: a.name }))], { name: 'parallel-merge' })
+    const talk = el('input', { type: 'checkbox', name: 'parallel-talk' })
+    const write = el('input', { type: 'checkbox', name: 'parallel-write', disabled: true })
     const start = ui.button({ label: 'Seçilenleri paralel çalıştır', icon: 'play', disabled: true, onClick: async () => {
       P.clear(status)
       start.disabled = true
       try {
         const agents = boxes.filter((b) => b.input.checked).map((b) => b.agent.name)
-        const batch = await P.api('POST', '/api/batches', { agents, task: task.value })
+        const batch = await P.api('POST', '/api/batches', { agents, task: task.value, ...(talk.checked && { talk: true }), ...(talk.checked && write.checked && { write: true }), ...(merge.value !== '' && { merge: merge.value }) })
         P.go(`#/toplu/${batch.id}`)
       } catch (error) {
         status.append(ui.banner('error', error.message))
@@ -80,14 +84,23 @@
     } })
     const refresh = () => {
       const count = boxes.filter((b) => b.input.checked).length
-      start.disabled = count < 2 || count > MAX_PARALLEL
+      start.disabled = count < 2 || count > (talk.checked ? MAX_TALKING : MAX_PARALLEL)
+      write.disabled = !talk.checked
+      if (!talk.checked) write.checked = false
     }
     boxes.forEach((b) => { b.input.onchange = refresh })
+    talk.onchange = refresh
+    write.onchange = refresh
     const rows = boxes.map((b) => el('label', { className: 'check-row' }, b.input, el('span', { textContent: ` ${b.agent.name}${b.agent.orchestrates ? ' [orkestratör]' : ''}` }), el('span', { className: 'muted', textContent: ` — ${b.agent.description.slice(0, 70)}` })))
     return el('section', { className: 'card' }, el('div', { className: 'card-body' },
       el('h3', { textContent: 'Aynı anda birden fazla ajan' }),
       ui.banner('warning', `Yukarıdaki görev, seçtiğiniz 2 ile ${MAX_PARALLEL} arasındaki ajanın hepsine aynı anda verilir. Her ajan ayrı model kullanımı harcar; orkestratörler kendi alt ajanlarıyla birden çok yer tutar.`),
       el('div', { className: 'stack' }, rows),
+      el('div', { className: 'stack', dataset: { gap: 'top' } },
+        el('label', { className: 'check-row' }, talk, el('span', { textContent: ` Ajanlar birbirine not bıraksın (en çok ${MAX_TALKING} ajan)` })),
+        el('label', { className: 'check-row' }, write, el('span', { textContent: ' Dosya da düzenleyebilsinler' })),
+        el('label', {}, el('span', { textContent: 'Bitince sonuçları şu ajan tek raporda birleştirsin (bir çalıştırma daha harcar): ' }), merge),
+        ui.banner('warning', "Dosya düzenleme yalnızca ajan API'sinde AGENT_ALLOW_WRITE=1 ise çalışır. Aynı dosyayı aynı anda yalnızca bir ajan tutar; gizli dosyalar, .git, hooks, scripts ve package.json korunur. Yapılanlar commit edilmez: git diff ile görür, git checkout ile geri alırsınız.")),
       el('div', { className: 'btn-row', dataset: { gap: 'top' } }, start)))
   }
 
@@ -98,11 +111,23 @@
     let timer = null
     let current = await P.api('GET', `/api/batches/${id}`)
     let cancelButton = null
+    let notes = []
+    let changes = []
+    // The board and the changed files only exist for batches that asked for them; a failure keeps what is shown.
+    const loadExtras = async () => {
+      try {
+        if (current.talk) notes = await P.api('GET', `/api/batches/${id}/board`)
+        if (current.write) changes = await P.api('GET', `/api/batches/${id}/changes`)
+      } catch {
+        // keep the last notes
+      }
+    }
+    await loadExtras()
 
     const draw = () => {
       if (cancelButton) cancelButton.hidden = !['queued', 'running'].includes(current.status)
       P.clear(holder)
-      holder.append(
+      const sections = [
         ui.card({ title: 'Özet', actions: ui.statusChip(current.status) }, ui.kv([['Toplu iş', el('code', { textContent: current.id })], ['Oluşturulma', P.format.dateTime(current.createdAt)], ['Ajan sayısı', String(current.items.length)]])),
         el('section', { className: 'card' }, ui.table({
           columns: [
@@ -113,11 +138,16 @@
           rows: current.items,
           onRow: (i) => P.go(`#/calismalar/${i.runId}`),
         })),
-      )
+        current.summary ? ui.card({ title: 'Birleştirilmiş rapor', actions: ui.statusChip(current.summary.status) }, ui.code(current.summary.status === 'succeeded' ? current.summary.result || '(boş)' : current.summary.error || (current.summary.status === 'skipped' ? 'Birleştirilecek sonuç yoktu ya da iş iptal edildi.' : 'Bekleniyor…'))) : null,
+        current.talk ? ui.card({ title: 'Pano' }, notes.length === 0 ? el('p', { className: 'muted', textContent: 'Henüz not yok.' }) : el('div', { className: 'stack' }, notes.map((n) => el('div', {}, el('strong', { textContent: `${n.agent}: ` }), el('span', { textContent: n.text }))))) : null,
+        current.write ? ui.card({ title: 'Değişen dosyalar' }, changes.length === 0 ? el('p', { className: 'muted', textContent: 'Henüz değişiklik yok.' }) : el('div', { className: 'stack' }, changes.map((c) => el('div', {}, el('code', { textContent: c.path }), el('span', { className: 'muted', textContent: ` — ${c.agent}, ${c.kind === 'edit' ? 'düzenledi' : 'yazdı'}` }))))) : null,
+      ]
+      holder.append(...sections.filter(Boolean))
     }
     const poll = async () => {
       try {
         current = await P.api('GET', `/api/batches/${id}`)
+        await loadExtras()
         draw()
         if (['queued', 'running'].includes(current.status)) timer = setTimeout(poll, 2000)
       } catch {

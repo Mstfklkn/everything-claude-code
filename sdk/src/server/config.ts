@@ -25,6 +25,14 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): S
   return { token, port }
 }
 
+/** AGENT_ALLOW_WRITE: 1 lets a batch started with `write` change files of the repository. Off by default; anything but 0, 1 or empty is a mistake. */
+export function readAllowWrite(env: Readonly<Record<string, string | undefined>>): boolean {
+  const raw = env.AGENT_ALLOW_WRITE
+  if (raw === undefined || raw === '' || raw === '0') return false
+  if (raw === '1') return true
+  throw new Error(`Invalid AGENT_ALLOW_WRITE: ${raw} (use 1 to allow writing, or leave it unset)`)
+}
+
 export interface RunLimits {
   readonly maxConcurrent: number
   readonly maxQueued: number

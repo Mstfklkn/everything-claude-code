@@ -337,6 +337,62 @@ test('the new-run page offers parallel runs; the batch page shows each agent and
   await until(() => /Kısmen|Başarılı|Başarısız/.test(text(dom)) && /broke/.test(text(dom)), 'items')
   assert.ok(fixture.calls.some((c) => c.startsWith('startBatch ')))
   assert.equal(dom.window.document.querySelector('main i, main b'), null, 'results and errors are never markup')
+  assert.ok(!/null/.test(dom.window.document.querySelector('main')?.textContent ?? ''), 'no stray "null" text for a batch without board or changes')
+})
+
+test('parallel runs can talk and write; the batch page then shows the board and the changed files as text', async () => {
+  const dom = await page('#/calismalar/yeni')
+  await until(() => all(dom, 'input[name="parallel-agent"]').length >= 2, 'agent boxes')
+  const talk = query<HTMLInputElement>(dom, 'input[name="parallel-talk"]') as HTMLInputElement
+  const write = query<HTMLInputElement>(dom, 'input[name="parallel-write"]') as HTMLInputElement
+  assert.equal(write.disabled, true, 'writing needs talking')
+  talk.checked = true
+  talk.dispatchEvent(new dom.window.Event('change'))
+  assert.equal(write.disabled, false)
+  write.checked = true
+  write.dispatchEvent(new dom.window.Event('change'))
+
+  typeInto(dom, query<HTMLTextAreaElement>(dom, 'textarea[name="task"]') as HTMLTextAreaElement, 'plan it')
+  const boxes = all(dom, 'input[name="parallel-agent"]') as HTMLInputElement[]
+  for (const box of boxes.slice(0, 2)) {
+    box.checked = true
+    box.dispatchEvent(new dom.window.Event('change'))
+  }
+  const start = all(dom, 'main button').find((b) => /paralel/.test(b.textContent ?? '')) as HTMLButtonElement
+  assert.equal(start.disabled, false)
+  start.click()
+
+  await until(() => /toplu\/batch-0001/.test(dom.window.location.hash), 'batch page')
+  await until(() => /Pano/.test(text(dom)) && /api is <b>v2<\/b>/.test(text(dom)), 'board shown as text')
+  await until(() => /Değişen dosyalar/.test(text(dom)) && /src\/a\.ts/.test(text(dom)), 'changes')
+  assert.ok(fixture.calls.some((c) => c === 'startBatch planner,architect talk write' || /startBatch .* talk write/.test(c)))
+  assert.equal(dom.window.document.querySelector('main b'), null, 'notes are never markup')
+})
+
+test('a merging agent can be chosen; the batch page shows its report as text', async () => {
+  const dom = await page('#/calismalar/yeni')
+  await until(() => all(dom, 'input[name="parallel-agent"]').length >= 2, 'agent boxes')
+  const merge = query<HTMLSelectElement>(dom, 'select[name="parallel-merge"]') as HTMLSelectElement
+  assert.equal(merge.value, '', 'no merge by default')
+  merge.value = 'planner'
+  typeInto(dom, query<HTMLTextAreaElement>(dom, 'textarea[name="task"]') as HTMLTextAreaElement, 'plan it')
+  for (const box of (all(dom, 'input[name="parallel-agent"]') as HTMLInputElement[]).slice(0, 2)) {
+    box.checked = true
+    box.dispatchEvent(new dom.window.Event('change'))
+  }
+  ;(all(dom, 'main button').find((b) => /paralel/.test(b.textContent ?? '')) as HTMLButtonElement).click()
+  await until(() => /toplu\/batch-0001/.test(dom.window.location.hash), 'batch page')
+  await until(() => /Birleştirilmiş rapor/.test(text(dom)) && /ONE <i>REPORT<\/i>/.test(text(dom)), 'summary as text')
+  assert.ok(fixture.calls.some((c) => /startBatch .* merge:planner/.test(c)))
+  assert.equal(dom.window.document.querySelector('main i'), null)
+})
+
+test('talking is limited to five agents in the form', async () => {
+  const dom = await page('#/calismalar/yeni')
+  await until(() => all(dom, 'input[name="parallel-agent"]').length >= 2, 'agent boxes')
+  const talk = query<HTMLInputElement>(dom, 'input[name="parallel-talk"]') as HTMLInputElement
+  assert.match(text(dom), /en çok 5/)
+  assert.ok(talk)
 })
 
 test('the main menu has an MCP bridge page with state, tools, the command for other projects and the graphs', async () => {

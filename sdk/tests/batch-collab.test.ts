@@ -125,3 +125,12 @@ test('a finished batch sends its board notes before the final event', async () =
   assert.ok(lastNote >= 0, 'notes are replayed')
   assert.ok(final > lastNote, `final event (${final}) must come after the last note (${lastNote})`)
 })
+
+test('the batch says whether its runs talk and whether they write', async () => {
+  const { batches } = build()
+  assert.equal(batches.start(items('a')).talk, undefined)
+  const talking = batches.start(items('a', 'b'), { talk: true })
+  assert.equal(talking.talk, true)
+  assert.equal(batches.get(talking.id).talk, true)
+  assert.equal(talking.write, undefined)
+})

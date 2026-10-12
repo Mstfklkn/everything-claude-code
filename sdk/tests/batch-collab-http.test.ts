@@ -22,10 +22,10 @@ after(async () => {
   for (const close of closers) await close()
 })
 
-async function serve() {
-  const registry = createRegistry([spec('alpha'), spec('beta')])
+async function serve(writeRoot?: string) {
+  const registry = createRegistry([spec('alpha'), spec('beta'), spec('manager')])
   const runs = createRunService({ repo: createInMemoryRunRepository(), registry, stream, log: () => {}, maxConcurrent: 4 })
-  const server = createApiServer({ service: runs, registry, token: TOKEN, log: () => {}, batches: createBatchService({ runs }) })
+  const server = createApiServer({ service: runs, registry, token: TOKEN, log: () => {}, batches: createBatchService({ runs, ...(writeRoot && { writeRoot }) }) })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   closers.push(
     () =>
@@ -63,4 +63,27 @@ test('a batch that did not ask to talk has no board, and bad options are a 400',
   await assert.rejects(client.getBatchBoard(plain.id), /no board/)
   await assert.rejects(client.startBatch(['alpha'], 'x', { talk: 'yes' as never }), /talk/)
   await assert.rejects(client.startBatch(['alpha'], 'x', { goal: '   ' }), /goal/)
+})
+
+test('write and the list of changes over HTTP', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'http-w-')))
+  closers.push(async () => fs.rmSync(dir, { recursive: true, force: true }))
+  const client = await serve(dir)
+  await assert.rejects((await serve()).startBatch(['alpha'], 'x', { talk: true, write: true }), /AGENT_ALLOW_WRITE/)
+  const batch = await client.startBatch(['alpha'], 'x', { wait: true, talk: true, write: true })
+  assert.deepEqual(await client.getBatchChanges(batch.id), [])
+  const plain = await client.startBatch(['alpha'], 'x', { wait: true, talk: true })
+  await assert.rejects(client.getBatchChanges(plain.id), /does not write/)
+})
+
+test('merge over HTTP: the summary arrives with the finished batch, and a bad merge is a 400/404', async () => {
+  const client = await serve()
+  const batch = await client.startBatch(['alpha', 'beta'], 'look', { wait: true, merge: 'manager' })
+  assert.equal(batch.summary?.status, 'succeeded')
+  assert.match(batch.summary?.result ?? '', /answer manager:/)
+  await assert.rejects(client.startBatch(['alpha'], 'x', { merge: 'ghost' }), /Unknown agent/)
+  await assert.rejects(client.startBatch(['alpha'], 'x', { merge: 5 as never }), /merge/)
 })

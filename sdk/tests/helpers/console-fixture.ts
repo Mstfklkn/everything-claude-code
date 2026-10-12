@@ -155,6 +155,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   const apiState = { status: { url: 'http://127.0.0.1:8787', healthy: true, process: { state: 'running', pid: 4242, startedAt: Date.now() - 5000 }, managed: true, external: false } as ApiServiceStatus }
   const mcpState = { status: { available: true, registered: true, connected: true, pathMismatch: false, detail: '--prefix /repo run --silent sdk:mcp' } as McpStatus }
 
+  const talking = { talk: false, write: false, merge: false }
   const client: AgentClient & BatchClient & Partial<ConnectorClient> = {
     ...(options.runningConnectors && { listConnectors: async () => options.runningConnectors ?? [] }),
     listAgents: async () => [],
@@ -163,12 +164,13 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     getRun: async (id) => run({ id }),
     cancelRun: async (id) => (calls.push(`cancel ${id}`), run({ id, status: 'cancelled' })),
     streamEvents: async function* () { for (const event of EVENTS) yield event },
-    startBatch: async (agents, task) => (calls.push(`startBatch ${agents.join(',')}`), batch({ items: agents.map((agent, i) => ({ agent, task, runId: `run-batch-${i}`, status: 'running' as const })), status: 'running' })),
-    getBatch: async () => batch({}),
+    startBatch: async (agents, task, opts) => (talking.talk = opts?.talk === true, talking.write = opts?.write === true, calls.push(`startBatch ${agents.join(',')}${opts?.talk ? ' talk' : ''}${opts?.write ? ' write' : ''}${opts?.merge ? ` merge:${opts.merge}` : ''}`), (talking.merge = opts?.merge !== undefined), batch({ items: agents.map((agent, i) => ({ agent, task, runId: `run-batch-${i}`, status: 'running' as const })), status: 'running' })),
+    getBatch: async () => batch({ ...(talking.talk && { talk: true }), ...(talking.write && { write: true }), ...(talking.merge && { summary: { agent: 'planner', status: 'succeeded' as const, result: 'ONE <i>REPORT</i>' } }) }),
     cancelBatch: async () => (calls.push('cancelBatch'), batch({ status: 'cancelled' })),
     streamBatchEvents: async function* () {},
     startBatchItems: async () => { throw new Error('not used') },
-    getBatchBoard: async () => [],
+    getBatchBoard: async () => [{ seq: 1, agent: 'planner', text: 'api is <b>v2</b>', at: Date.now() }],
+    getBatchChanges: async () => [{ path: 'src/a.ts', agent: 'planner', kind: 'edit' as const, at: Date.now() }],
   }
 
   const apiService: ApiService = {

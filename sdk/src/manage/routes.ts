@@ -55,6 +55,7 @@ function itemRoutes({ store }: ManageDeps): readonly Route[] {
 }
 
 const MAX_BATCH_AGENTS = 8
+const MAX_TALKING_AGENTS = 5
 
 const canBatch = (client: AgentClient): client is AgentClient & BatchClient => 'startBatch' in client
 
@@ -72,7 +73,7 @@ function batchRoutes({ registry, client }: ManageDeps): readonly Route[] {
       handler: async ({ readBody }) => {
         const api = batchClient(client)
         const raw = await readBody()
-        const body = (typeof raw === 'object' && raw !== null ? raw : {}) as { agents?: unknown; task?: unknown }
+        const body = (typeof raw === 'object' && raw !== null ? raw : {}) as { agents?: unknown; task?: unknown; talk?: unknown; write?: unknown; merge?: unknown }
         const agents = Array.isArray(body.agents) ? body.agents : []
         if (agents.length < 2 || agents.length > MAX_BATCH_AGENTS || agents.some((a) => typeof a !== 'string') || new Set(agents).size !== agents.length) {
           throw new ApiError(400, `"agents" must list 2 to ${MAX_BATCH_AGENTS} different agents`)
@@ -80,13 +81,29 @@ function batchRoutes({ registry, client }: ManageDeps): readonly Route[] {
         if (agents.some((name) => !registry.get(name as string))) throw new ApiError(404, 'Unknown agent')
         const task = typeof body.task === 'string' ? body.task.trim() : ''
         if (task === '' || task.length > MAX_TASK_LENGTH) throw new ApiError(400, `"task" must be 1 to ${MAX_TASK_LENGTH} characters`)
-        return { status: 202, data: await viaClient(() => api.startBatch(agents as string[], task)) }
+        for (const flag of [body.talk, body.write]) if (flag !== undefined && typeof flag !== 'boolean') throw new ApiError(400, '"talk" and "write" must be true or false')
+        if (body.write === true && body.talk !== true) throw new ApiError(400, '"write" needs "talk"')
+        if (body.talk === true && agents.length > MAX_TALKING_AGENTS) throw new ApiError(400, `Agents that talk to each other: at most ${MAX_TALKING_AGENTS}`)
+        if (body.merge !== undefined && (typeof body.merge !== 'string' || body.merge === '')) throw new ApiError(400, '"merge" must be the name of an agent')
+        if (typeof body.merge === 'string' && !registry.get(body.merge)) throw new ApiError(404, 'Unknown agent')
+        const options = { ...(body.talk === true && { talk: true }), ...(body.write === true && { write: true }), ...(typeof body.merge === 'string' && { merge: body.merge }) }
+        return { status: 202, data: await viaClient(() => api.startBatch(agents as string[], task, options)) }
       },
     },
     {
       method: 'GET',
       pattern: /^\/api\/batches\/(?<id>[\w-]+)$/,
       handler: async ({ params }) => ({ status: 200, data: await viaClient(() => batchClient(client).getBatch(params.id)) }),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/api\/batches\/(?<id>[\w-]+)\/board$/,
+      handler: async ({ params }) => ({ status: 200, data: await viaClient(() => batchClient(client).getBatchBoard(params.id)) }),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/api\/batches\/(?<id>[\w-]+)\/changes$/,
+      handler: async ({ params }) => ({ status: 200, data: await viaClient(() => batchClient(client).getBatchChanges(params.id)) }),
     },
     {
       method: 'DELETE',

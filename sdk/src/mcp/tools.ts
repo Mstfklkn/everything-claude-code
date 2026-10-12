@@ -49,6 +49,8 @@ export const runAgentsShape = {
   task: runAgentShape.task.optional(),
   items: z.array(z.object({ agent: agentName, task: runAgentShape.task })).min(1).max(8).optional().describe('One task per agent. Use this or "agents" with "task".'),
   goal: z.string().max(2000).optional().describe('Optional. One goal for the whole batch; every agent gets it in front of its own task.'),
+  merge: agentName.optional().describe('Optional. An agent (for example project-manager) that combines all answers into one report once they are done. It costs one more run and the report is returned first.'),
+  write: z.boolean().optional().describe('Optional, needs "talk". Lets the agents change files of the repository with claim-based locks: one agent holds a file at a time, and secrets, .git, hooks, scripts and package.json stay off limits. The server must allow it. The changed files are listed after the answers.'),
   talk: z.boolean().optional().describe(`Optional. Lets the agents leave notes for each other while they work (at most ${MAX_TALKING_AGENTS} agents). The notes are returned after the answers.`),
   model: modelField,
 }
@@ -112,12 +114,24 @@ async function boardBlock(client: BatchClient, batchId: string): Promise<string>
   }
 }
 
+/** The files a writing batch changed, as one block. */
+async function changesBlock(client: BatchClient, batchId: string): Promise<string> {
+  try {
+    const changes = await client.getBatchChanges(batchId)
+    return `## Changed files\n${changes.length === 0 ? 'None.' : changes.map((change) => `${change.path} (${change.agent}, ${change.kind})`).join('\n')}`
+  } catch {
+    return '## Changed files\n(unavailable)'
+  }
+}
+
 export interface RunAgentsInput {
   readonly agents?: readonly string[]
   readonly task?: string
   readonly items?: readonly { readonly agent: string; readonly task: string }[]
   readonly goal?: string
   readonly talk?: boolean
+  readonly write?: boolean
+  readonly merge?: string
   readonly model?: string
 }
 
@@ -127,6 +141,7 @@ function batchInputProblem(input: RunAgentsInput): string | undefined {
   if (input.items !== undefined && shared) return 'Use either "items" or "agents" with "task", not both.'
   if (input.items === undefined && (input.agents === undefined || input.task === undefined)) return 'Give "items", or "agents" together with "task".'
   const count = input.items?.length ?? input.agents?.length ?? 0
+  if (input.write === true && input.talk !== true) return '"write" needs "talk": agents that change the same files must be able to tell each other.'
   if (input.talk === true && count > MAX_TALKING_AGENTS) return `At most ${MAX_TALKING_AGENTS} agents can talk to each other.`
   return undefined
 }
@@ -135,11 +150,13 @@ function batchInputProblem(input: RunAgentsInput): string | undefined {
 export async function runAgents(client: BatchClient, input: RunAgentsInput, signal?: AbortSignal): Promise<ToolResult> {
   const problem = batchInputProblem(input)
   if (problem) return text(problem, true)
-  const options = { wait: true, signal, ...(input.model !== undefined && { model: input.model }), ...(input.goal !== undefined && { goal: input.goal }), ...(input.talk !== undefined && { talk: input.talk }) }
+  const options = { wait: true, signal, ...(input.model !== undefined && { model: input.model }), ...(input.goal !== undefined && { goal: input.goal }), ...(input.talk !== undefined && { talk: input.talk }), ...(input.write !== undefined && { write: input.write }), ...(input.merge !== undefined && { merge: input.merge }) }
   try {
     const batch = input.items ? await client.startBatchItems(input.items, options) : await client.startBatch(input.agents ?? [], input.task ?? '', options)
     const answers = batch.items.map((item) => `## ${item.agent} (${item.status})\n${item.status === 'succeeded' ? item.result ?? '' : item.error ?? item.status}`)
-    const blocks = input.talk === true ? [...answers, await boardBlock(client, batch.id)] : answers
+    const summary = batch.summary ? [`## Summary (${batch.summary.agent}, ${batch.summary.status})\n${batch.summary.status === 'succeeded' ? batch.summary.result ?? '' : batch.summary.error ?? batch.summary.status}`] : []
+    const withBoard = input.talk === true ? [...summary, ...answers, await boardBlock(client, batch.id)] : [...summary, ...answers]
+    const blocks = input.write === true ? [...withBoard, await changesBlock(client, batch.id)] : withBoard
     return text(blocks.join('\n\n'), batch.status !== 'succeeded')
   } catch (error) {
     return failure(error)

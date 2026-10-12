@@ -1,6 +1,8 @@
 import type { LogFn } from '../lib/logger.ts'
 import type { AgentSpec } from '../registry/agents.ts'
-import { BOARD_PROMPT, type BoardAccess } from './board.ts'
+import { BOARD_PROMPT } from './board.ts'
+import type { Collaboration } from './collaboration.ts'
+import { FILES_PROMPT } from './workspace.ts'
 import { isTerminal, type Run, type RunRepository } from '../repositories/run-repo.ts'
 import type { RunEventBus } from './run-events.ts'
 import type { AgentStream } from './run-service.ts'
@@ -28,7 +30,7 @@ export type Transition = (
 
 export interface RunExecutor {
   /** Drives one run to a terminal state. Resolves with its final record. */
-  execute(run: Run, spec: AgentSpec, board?: BoardAccess): Promise<Run>
+  execute(run: Run, spec: AgentSpec, collab?: Collaboration): Promise<Run>
   /** Moves a run to a new status; transitions after a terminal state are ignored. */
   transition: Transition
   abort(id: string): void
@@ -62,10 +64,11 @@ async function consume(
   run: Run,
   spec: AgentSpec,
   signal: AbortSignal,
-  board?: BoardAccess,
+  collab: Collaboration = {},
 ): Promise<boolean> {
+  const { board, files } = collab
   const { repo, bus, stream } = deps
-  const messages = stream({ prompt: spec.buildPrompt(run.task) + (board ? BOARD_PROMPT : ''), ...(board && { board }), overrides: run.model ? { ...spec.overrides, model: run.model, subagentModel: run.model } : spec.overrides, signal })
+  const messages = stream({ prompt: spec.buildPrompt(run.task) + (board ? BOARD_PROMPT : '') + (files ? FILES_PROMPT : ''), ...(board && { board }), ...(files && { files }), overrides: run.model ? { ...spec.overrides, model: run.model, subagentModel: run.model } : spec.overrides, signal })
   let emitted = 0
 
   for await (const message of messages) {
@@ -91,7 +94,7 @@ export function createRunExecutor(deps: RunExecutorDeps): RunExecutor {
   const controllers = new Map<string, AbortController>()
   const transition = createTransition(deps)
 
-  const execute: RunExecutor['execute'] = async (run, spec, board) => {
+  const execute: RunExecutor['execute'] = async (run, spec, collab) => {
     const timeoutMs = spec.timeoutMs ?? deps.timeoutMs
     const controller = new AbortController()
     controllers.set(run.id, controller)
@@ -118,7 +121,7 @@ export function createRunExecutor(deps: RunExecutorDeps): RunExecutor {
 
     try {
       transition(run.id, { status: 'running', startedAt: now() })
-      if (!(await consume(deps, transition, run, spec, controller.signal, board))) fail()
+      if (!(await consume(deps, transition, run, spec, controller.signal, collab))) fail()
     } catch (error) {
       fail(error)
     } finally {

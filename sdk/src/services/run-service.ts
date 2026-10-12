@@ -9,15 +9,16 @@ import { isTerminal } from '../repositories/run-repo.ts'
 import { ApiError } from '../server/errors.ts'
 import { createRunEventBus, type RunEventBus } from './run-events.ts'
 import type { ModelCatalog } from '../config/model-catalog.ts'
-import type { BoardAccess } from './board.ts'
+import type { Collaboration } from './collaboration.ts'
 import { createRunExecutor, type RunExecutor } from './run-executor.ts'
 
 export interface AgentStreamInput {
   readonly prompt: string
   readonly overrides: Partial<AgentRunOptions>
   readonly signal: AbortSignal
-  /** Set when the run may talk to the other runs of its batch. */
-  readonly board?: BoardAccess
+  /** Set when the run may talk to the other runs of its batch, or change files. */
+  readonly board?: Collaboration['board']
+  readonly files?: Collaboration['files']
 }
 
 export type AgentStream = (input: AgentStreamInput) => AsyncIterable<AgentMessage>
@@ -40,7 +41,7 @@ export interface RunServiceDeps {
 
 export interface RunService {
   /** Starts a run for a registered agent, or queues it when all slots are busy. Throws ApiError (400/404/429). */
-  start(agentName: string, task: string, options?: { readonly model?: unknown; readonly board?: BoardAccess }): Run
+  start(agentName: string, task: string, options?: { readonly model?: unknown } & Collaboration): Run
   get(id: string): Run
   list(): readonly Run[]
   /** Checks that these runs could all be accepted right now (agents, tasks, queue room) without creating any. Throws ApiError (400/404/429). */
@@ -84,7 +85,7 @@ interface Pending {
   readonly run: Run
   readonly spec: AgentSpec
   readonly weight: number
-  readonly board?: BoardAccess
+  readonly collab: Collaboration
 }
 
 function queuedRun(id: string, spec: AgentSpec, task: string, createdAt: number, model?: string): Run {
@@ -150,10 +151,10 @@ export function createRunService(deps: RunServiceDeps): RunService {
   const weightOf = (spec: AgentSpec): number => Math.min(maxConcurrent, Math.max(1, Math.floor(spec.weight ?? 1)))
   const isWaiting = ({ run }: Pending): boolean => !isTerminal(requireRun(repo, run.id).status)
 
-  const begin = ({ run, spec, weight, board }: Pending): void => {
+  const begin = ({ run, spec, weight, collab }: Pending): void => {
     slots.set(run.id, weight)
     executor
-      .execute(run, spec, board)
+      .execute(run, spec, collab)
       .catch((error: unknown) => {
         log('error', 'run executor crashed', { runId: run.id, error: error instanceof Error ? error.message : String(error) })
       })
@@ -203,7 +204,7 @@ export function createRunService(deps: RunServiceDeps): RunService {
       // The task text is not logged (it may hold secrets); only its length.
       log('info', 'run queued', { runId: run.id, agent: spec.name, taskChars: validTask.length, ...(model && { model }) })
       bus.emit(run.id, 'status', { status: 'queued' })
-      queue = [...queue, { run, spec, weight, ...(options.board && { board: options.board }) }]
+      queue = [...queue, { run, spec, weight, collab: { ...(options.board && { board: options.board }), ...(options.files && { files: options.files }) } }]
       pump()
       return run
     },

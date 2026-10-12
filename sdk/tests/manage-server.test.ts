@@ -34,12 +34,13 @@ const fakeClient: AgentClient & BatchClient = {
   getRun: async (id) => ({ ...RUN, id, status: 'succeeded', result: 'done' }),
   cancelRun: async (id) => ({ ...RUN, id, status: 'cancelled' }),
   streamEvents: async function* () {},
-  startBatch: async (agents, task) => (clientCalls.push(`batch ${agents.join(',')} ${task}`), BATCH),
+  startBatch: async (agents, task, opts) => (clientCalls.push(`batch ${agents.join(',')} ${task}${opts?.talk ? ' talk' : ''}${opts?.write ? ' write' : ''}${opts?.merge ? ` merge:${opts.merge}` : ''}`), BATCH),
   getBatch: async () => BATCH,
   cancelBatch: async () => ({ ...BATCH, status: 'cancelled' as const }),
   streamBatchEvents: async function* () {},
   startBatchItems: async () => { throw new Error('not used') },
-  getBatchBoard: async () => [],
+  getBatchBoard: async () => [{ seq: 1, agent: 'planner', text: 'api is v2', at: 1 }],
+  getBatchChanges: async () => [{ path: 'src/a.ts', agent: 'planner', kind: 'edit' as const, at: 1 }],
 }
 
 function listen(client?: AgentClient, extra: object = {}): Promise<{ server: Server; base: string }> {
@@ -311,4 +312,34 @@ test('the capabilities follow what the panel was started with, and anything that
 
   const withoutAdmin = capabilitiesOf({ ...base, ai: async () => '', configEdit: true, teams: { writable: true } as never })
   assert.deepEqual([withoutAdmin.aiEnabled, withoutAdmin.configEditEnabled, withoutAdmin.teamsEnabled], [false, false, false])
+})
+
+test('batches: talk and write are passed on, checked, and the board and changes can be read', async () => {
+  clientCalls = []
+  assert.equal((await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'x', talk: true })).status, 202)
+  assert.equal((await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'x', talk: true, write: true })).status, 202)
+  assert.deepEqual(clientCalls, ['batch planner,architect x talk', 'batch planner,architect x talk write'])
+
+  clientCalls = []
+  for (const body of [
+    { agents: ['planner', 'architect'], task: 'x', talk: 'yes' },
+    { agents: ['planner', 'architect'], task: 'x', write: true },
+    { agents: ['planner', 'architect'], task: 'x', talk: true, write: 1 },
+  ]) assert.equal((await send('POST', '/api/batches', body)).status, 400, JSON.stringify(body))
+  assert.deepEqual(clientCalls, [])
+
+  const board = (await (await get('/api/batches/b-1/board')).json()) as { data: { text: string }[] }
+  assert.equal(board.data[0].text, 'api is v2')
+  const changes = (await (await get('/api/batches/b-1/changes')).json()) as { data: { path: string }[] }
+  assert.equal(changes.data[0].path, 'src/a.ts')
+})
+
+test('batches: merge is passed on after the agent is checked', async () => {
+  clientCalls = []
+  assert.equal((await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'x', merge: 'planner' })).status, 202)
+  assert.deepEqual(clientCalls, ['batch planner,architect x merge:planner'])
+  clientCalls = []
+  assert.equal((await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'x', merge: 'ghost' })).status, 404)
+  assert.equal((await send('POST', '/api/batches', { agents: ['planner', 'architect'], task: 'x', merge: 7 })).status, 400)
+  assert.deepEqual(clientCalls, [])
 })

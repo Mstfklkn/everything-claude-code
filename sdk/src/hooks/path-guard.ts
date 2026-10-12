@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
 
 import { BOARD_TOOL_NAMES } from '../lib/board-tools.ts'
+import { FILE_TOOL_NAMES } from '../lib/file-tool-names.ts'
 import { defaultLog, type LogFn } from '../lib/logger.ts'
 
 /** Tools that carry no file path. Every other tool is denied (fail closed). */
@@ -114,6 +115,37 @@ function checkGlob(realRoot: string, input: Input): string | undefined {
   return checkPath(realRoot, base, staticPrefix(pattern) || '.', false)
 }
 
+/** Folders no agent may write into: they run by themselves (git, CI, hooks, scripts) or hold code. */
+const WRITE_DENIED_DIRS: readonly string[] = ['.git', '.github', 'node_modules', 'hooks', 'scripts', '.claude', '.claude-plugin', 'agents', 'connectors', 'mcp-configs', 'commands', 'rules', 'contexts']
+/** Files that decide what `npm run` or the compiler does. */
+const WRITE_DENIED_FILES: readonly string[] = [
+  'package.json', 'package-lock.json', 'tsconfig.json', '.npmrc', 'project-settings.json', 'model-catalog.json', 'connector-settings.json', 'start.sh',
+  // The code that confines the agents: an agent must not be able to loosen its own limits.
+  'path-guard.ts', 'run-agent.ts', 'workspace.ts', 'file-tools.ts', 'file-tool-names.ts', 'file-locks.ts', 'board-tools.ts', 'batch-service.ts', 'config.ts',
+]
+/** Files that run by themselves wherever they are. */
+const WRITE_DENIED_SUFFIXES: readonly string[] = ['.sh', '.command']
+
+/**
+ * Returns a deny reason, or undefined when `raw` (relative to `root`) may be written: inside the root, not a secret, not
+ * in a folder or file that runs on its own. Symlinks are resolved first.
+ */
+export function checkWriteTarget(root: string, raw: unknown): string | undefined {
+  try {
+    const realRoot = fs.realpathSync(root)
+    const reason = checkPath(realRoot, realRoot, raw)
+    if (reason) return reason
+    const segments = path.relative(realRoot, realpathLoose(path.resolve(realRoot, raw as string))).split(path.sep).filter(Boolean).map(fold)
+    if (segments.length === 0) return 'Path must name a file'
+    if (segments.some((segment) => WRITE_DENIED_DIRS.includes(segment))) return `Writing is not allowed in: ${raw as string}`
+    const name = segments.at(-1) ?? ''
+    if (WRITE_DENIED_FILES.includes(name) || WRITE_DENIED_SUFFIXES.some((suffix) => name.endsWith(suffix))) return `Writing is not allowed to: ${name}`
+    return undefined
+  } catch {
+    return 'Path check failed'
+  }
+}
+
 /**
  * Decides whether a tool call may run. Returns a deny reason, or undefined
  * when allowed. Unknown tools and malformed input are denied.
@@ -129,6 +161,10 @@ export function checkToolAccess(root: string, toolName: string, toolInput: unkno
       case 'Read': return checkRead(realRoot, input)
       case 'Grep': return checkGrep(realRoot, input)
       case 'Glob': return checkGlob(realRoot, input)
+      case 'mcp__files__file_claim':
+      case 'mcp__files__file_edit':
+      case 'mcp__files__file_write':
+      case 'mcp__files__file_release': return checkWriteTarget(root, input.path)
       default: return `Tool not allowed: ${toolName}`
     }
   } catch {
