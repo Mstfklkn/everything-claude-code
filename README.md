@@ -1,442 +1,90 @@
 # Everything Claude Code
 
-**🌐 Language / Dil:** [English](#table-of-contents) · [Türkçe](#türkçe-kullanım-kılavuzu)
+**🌐 Dil / Language:** Türkçe · [English](README.en.md)
 
 [![Stars](https://img.shields.io/github/stars/affaan-m/everything-claude-code?style=flat)](https://github.com/affaan-m/everything-claude-code/stargazers)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Shell](https://img.shields.io/badge/-Shell-4EAA25?logo=gnu-bash&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/-TypeScript-3178C6?logo=typescript&logoColor=white)
+![Node](https://img.shields.io/badge/-Node%2022.9%2B-5FA04E?logo=nodedotjs&logoColor=white)
 ![Markdown](https://img.shields.io/badge/-Markdown-000000?logo=markdown&logoColor=white)
 
-**The complete collection of Claude Code configs from an Anthropic hackathon winner.**
+**Claude Code için hazır ajanlar, komutlar, skill'ler, kurallar ve hook'lar, ve bunları Claude Code dışında da çalıştıran yerel bir SDK katmanı.**
 
-Production-ready agents, skills, hooks, commands, rules, and MCP configurations evolved over 10+ months of intensive daily use building real products.
+Bu depo iki katmandan oluşur:
 
----
+| Katman | İçinde ne var | Nasıl kullanılır |
+|---|---|---|
+| **İçerik katmanı** | 11 alt ajan · 18 slash komutu · 11 skill · 8 kural · 3 bağlam, hook'lar, MCP kataloğu | Claude Code eklentisi olarak kurulur ya da elle kopyalanır. Servis değildir. |
+| **SDK katmanı** (`sdk/`) | Yerel ajan API'si, istemci, ajan/komut/skill üretici, yönetim paneli, MCP köprüsü, takım koşucusu, Graphify, model kataloğu, dış servisler | `npm install` ile bu klonda çalışır. Her şey yalnızca `127.0.0.1` üzerindedir. |
 
-## Table of Contents
-
-- [The Guides](#the-guides)
-- [Cross-Platform Support](#cross-platform-support)
-- [What's Inside](#whats-inside)
-- [Installation](#installation)
-- [Key Concepts](#key-concepts)
-- [Running Tests](#running-tests)
-- [Contributing](#contributing)
-- [Background](#background)
-- [Important Notes](#important-notes)
-- [Türkçe Kullanım Kılavuzu](#türkçe-kullanım-kılavuzu)
-- [Star History](#star-history)
-- [Links](#links)
-- [License](#license)
+Kök (köken): bu çalışma [affaan-m/everything-claude-code](https://github.com/affaan-m/everything-claude-code) eklentisinin üzerine kuruludur; SDK katmanı ve yönetim paneli bu depoya eklenmiştir.
 
 ---
 
-## The Guides
+## İçindekiler
 
-This repo is the raw code only. The guides explain everything.
-
-<table>
-<tr>
-<td width="50%">
-<a href="https://x.com/affaanmustafa/status/2012378465664745795">
-<img src="https://github.com/user-attachments/assets/1a471488-59cc-425b-8345-5245c7efbcef" alt="The Shorthand Guide to Everything Claude Code" />
-</a>
-</td>
-<td width="50%">
-<a href="https://x.com/affaanmustafa/status/2014040193557471352">
-<img src="https://github.com/user-attachments/assets/c9ca43bc-b149-427f-b551-af6840c368f0" alt="The Longform Guide to Everything Claude Code" />
-</a>
-</td>
-</tr>
-<tr>
-<td align="center"><b>Shorthand Guide</b><br/>Setup, foundations, philosophy. <b>Read this first.</b></td>
-<td align="center"><b>Longform Guide</b><br/>Token optimization, memory persistence, evals, parallelization.</td>
-</tr>
-</table>
-
-| Topic | What You'll Learn |
-|-------|-------------------|
-| Token Optimization | Model selection, system prompt slimming, background processes |
-| Memory Persistence | Hooks that save/load context across sessions automatically |
-| Continuous Learning | Auto-extract patterns from sessions into reusable skills |
-| Verification Loops | Checkpoint vs continuous evals, grader types, pass@k metrics |
-| Parallelization | Git worktrees, cascade method, when to scale instances |
-| Subagent Orchestration | The context problem, iterative retrieval pattern |
+1. [Hızlı bakış](#hızlı-bakış)
+2. [Gereksinimler](#gereksinimler)
+3. [Kurulum](#kurulum)
+4. [10 dakikada başlangıç](#10-dakikada-başlangıç)
+5. [Ajanlar](#ajanlar)
+6. [Ajan, skill ve komut üretici](#ajan-skill-ve-komut-üretici)
+7. [Hook'lar](#hooklar)
+8. [SDK katmanı](#sdk-katmanı)
+9. [Yönetim paneli](#yönetim-paneli)
+10. [MCP köprüsü](#mcp-köprüsü)
+11. [Modeller ve dış servisler](#modeller-ve-dış-servisler)
+12. [Graphify ve takımlar](#graphify-ve-takımlar)
+13. [Güvenlik modeli](#güvenlik-modeli)
+14. [Özelleştirme ve MCP sunucuları](#özelleştirme-ve-mcp-sunucuları)
+15. [Testler](#testler)
+16. [Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)
+17. [Belgeler](#belgeler)
+18. [Katkı, kaynaklar ve lisans](#katkı-kaynaklar-ve-lisans)
 
 ---
 
-## Cross-Platform Support
-
-This plugin now fully supports **Windows, macOS, and Linux**. All hooks and scripts have been rewritten in Node.js for maximum compatibility.
-
-### Package Manager Detection
-
-The plugin automatically detects your preferred package manager (npm, pnpm, yarn, or bun) with the following priority:
-
-1. **Environment variable**: `CLAUDE_PACKAGE_MANAGER`
-2. **Project config**: `.claude/package-manager.json`
-3. **package.json**: `packageManager` field
-4. **Lock file**: Detection from package-lock.json, yarn.lock, pnpm-lock.yaml, or bun.lockb
-5. **Global config**: `~/.claude/package-manager.json`
-6. **Fallback**: First available package manager
-
-To set your preferred package manager:
-
-```bash
-# Via environment variable
-export CLAUDE_PACKAGE_MANAGER=pnpm
-
-# Via global config
-node scripts/setup-package-manager.js --global pnpm
-
-# Via project config
-node scripts/setup-package-manager.js --project bun
-
-# Detect current setting
-node scripts/setup-package-manager.js --detect
-```
-
-Or use the `/setup-pm` command in Claude Code.
-
----
-
-## What's Inside
-
-This repo is a **Claude Code plugin** - install it directly or copy components manually.
+## Hızlı bakış
 
 ```
 everything-claude-code/
-|-- .claude-plugin/   # Plugin and marketplace manifests
-|   |-- plugin.json         # Plugin metadata and component paths
-|   |-- marketplace.json    # Marketplace catalog for /plugin marketplace add
-|
-|-- agents/           # Specialized subagents for delegation
-|   |-- planner.md           # Feature implementation planning
-|   |-- architect.md         # System design decisions
-|   |-- tdd-guide.md         # Test-driven development
-|   |-- code-reviewer.md     # Quality and security review
-|   |-- security-reviewer.md # Vulnerability analysis
-|   |-- build-error-resolver.md
-|   |-- e2e-runner.md        # Playwright E2E testing
-|   |-- refactor-cleaner.md  # Dead code cleanup
-|   |-- doc-updater.md       # Documentation sync
-|
-|-- skills/           # Workflow definitions and domain knowledge
-|   |-- coding-standards/           # Language best practices
-|   |-- backend-patterns/           # API, database, caching patterns
-|   |-- frontend-patterns/          # React, Next.js patterns
-|   |-- continuous-learning/        # Auto-extract patterns from sessions (Longform Guide)
-|   |-- strategic-compact/          # Manual compaction suggestions (Longform Guide)
-|   |-- tdd-workflow/               # TDD methodology
-|   |-- security-review/            # Security checklist
-|   |-- eval-harness/               # Verification loop evaluation (Longform Guide)
-|   |-- verification-loop/          # Continuous verification (Longform Guide)
-|
-|-- commands/         # Slash commands for quick execution
-|   |-- tdd.md              # /tdd - Test-driven development
-|   |-- plan.md             # /plan - Implementation planning
-|   |-- e2e.md              # /e2e - E2E test generation
-|   |-- code-review.md      # /code-review - Quality review
-|   |-- build-fix.md        # /build-fix - Fix build errors
-|   |-- refactor-clean.md   # /refactor-clean - Dead code removal
-|   |-- learn.md            # /learn - Extract patterns mid-session (Longform Guide)
-|   |-- checkpoint.md       # /checkpoint - Save verification state (Longform Guide)
-|   |-- verify.md           # /verify - Run verification loop (Longform Guide)
-|   |-- setup-pm.md         # /setup-pm - Configure package manager (NEW)
-|   |-- new-agent.md        # /new-agent, /new-skill, /new-command - Generate agents, skills and commands
-|
-|-- sdk/              # Agent SDK code: local agent API, CLI client, agent/skill/command generator,
-|                     # management web console (opt-in sandboxed shell), MCP bridge (see sdk/README.md)
-|
-|-- rules/            # Always-follow guidelines (copy to ~/.claude/rules/)
-|   |-- security.md         # Mandatory security checks
-|   |-- coding-style.md     # Immutability, file organization
-|   |-- testing.md          # TDD, 80% coverage requirement
-|   |-- git-workflow.md     # Commit format, PR process
-|   |-- agents.md           # When to delegate to subagents
-|   |-- performance.md      # Model selection, context management
-|
-|-- hooks/            # Trigger-based automations
-|   |-- hooks.json                # All hooks config (PreToolUse, PostToolUse, Stop, etc.)
-|   |-- memory-persistence/       # Session lifecycle hooks (Longform Guide)
-|   |-- strategic-compact/        # Compaction suggestions (Longform Guide)
-|
-|-- scripts/          # Cross-platform Node.js scripts (NEW)
-|   |-- lib/                     # Shared utilities
-|   |   |-- utils.js             # Cross-platform file/path/system utilities
-|   |   |-- package-manager.js   # Package manager detection and selection
-|   |-- hooks/                   # Hook implementations
-|   |   |-- session-start.js     # Load context on session start
-|   |   |-- session-end.js       # Save state on session end
-|   |   |-- pre-compact.js       # Pre-compaction state saving
-|   |   |-- suggest-compact.js   # Strategic compaction suggestions
-|   |   |-- evaluate-session.js  # Extract patterns from sessions
-|   |   |-- pre-bash.js          # Dev server/tmux/git push guards
-|   |   |-- doc-blocker.js       # Block stray .md files
-|   |   |-- post-bash.js         # PR URL after gh pr create
-|   |   |-- post-edit.js         # Prettier, tsc, console.log checks
-|   |   |-- stop-check.js        # console.log audit after each response
-|   |-- setup-package-manager.js # Interactive PM setup
-|
-|-- tests/            # Test suite (NEW)
-|   |-- lib/                     # Library tests
-|   |-- hooks/                   # Hook tests
-|   |-- run-all.js               # Run all tests
-|
-|-- contexts/         # Dynamic system prompt injection contexts (Longform Guide)
-|   |-- dev.md              # Development mode context
-|   |-- review.md           # Code review mode context
-|   |-- research.md         # Research/exploration mode context
-|
-|-- examples/         # Example configurations and sessions
-|   |-- CLAUDE.md           # Example project-level config
-|   |-- user-CLAUDE.md      # Example user-level config
-|
-|-- mcp-configs/      # MCP server configurations
-|   |-- mcp-servers.json    # GitHub, Supabase, Vercel, Railway, etc.
-|
-|-- marketplace.json  # Self-hosted marketplace config (for /plugin marketplace add)
+├── .claude-plugin/   Eklenti ve marketplace bildirimleri
+├── agents/           11 alt ajan (planner, architect, tdd-guide, code-reviewer, security-reviewer, ...)
+├── commands/         18 slash komutu (/plan, /tdd, /verify, /code-review, /orchestrate, ...)
+├── skills/           11 skill (TDD, güvenlik, backend, frontend, sürekli öğrenme, ...)
+├── rules/            8 her zaman geçerli kural (kodlama stili, git, test, güvenlik, ...)
+├── contexts/         3 çalışma bağlamı (dev, research, review)
+├── hooks/            hooks.json, hafıza kalıcılığı, stratejik compact
+├── scripts/          Hook betikleri (Node.js) ve paket yöneticisi yardımcıları
+├── mcp-configs/      MCP sunucu kataloğu (yer tutucu anahtarlarla)
+├── teams/            Takım tanımları (lider + üyeler)
+├── connectors/       Dış servis tanımları (Perplexity gibi), her biri bir JSON dosyası
+├── sdk/              TypeScript SDK katmanı: API, istemci, MCP köprüsü, panel, üretici, testler
+├── git_repo/         Graphify: grafik çıktıları, izinli klasör listesi, görünüm sitesi
+├── docs/             Mimari, panel, işletim ve katkı belgeleri
+└── start-panel.sh    Yönetim panelini tek komutla açar
 ```
+
+Çalışma sırasında oluşan, git dışı dosyalar: `.env`, `.runs/` (çalışma geçmişi), `.team-runs/`, `logs/`, `model-catalog.json`, `connector-settings.json`, `connector-usage.json`.
 
 ---
 
-## Installation
-
-### Option 1: Install as Plugin (Recommended)
-
-The easiest way to use this repo - install as a Claude Code plugin:
-
-```bash
-# Add this repo as a marketplace
-/plugin marketplace add affaan-m/everything-claude-code
-
-# Install the plugin
-/plugin install everything-claude-code@everything-claude-code
-```
-
-Or add directly to your `~/.claude/settings.json`:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "everything-claude-code": {
-      "source": {
-        "source": "github",
-        "repo": "affaan-m/everything-claude-code"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "everything-claude-code@everything-claude-code": true
-  }
-}
-```
-
-This gives you instant access to all commands, agents, skills, and hooks.
-
----
-
-### Option 2: Manual Installation
-
-If you prefer manual control over what's installed:
-
-```bash
-# Clone the repo
-git clone https://github.com/affaan-m/everything-claude-code.git
-
-# Copy agents to your Claude config
-cp everything-claude-code/agents/*.md ~/.claude/agents/
-
-# Copy rules
-cp everything-claude-code/rules/*.md ~/.claude/rules/
-
-# Copy commands
-cp everything-claude-code/commands/*.md ~/.claude/commands/
-
-# Copy skills
-cp -r everything-claude-code/skills/* ~/.claude/skills/
-```
-
-#### Add hooks to settings.json
-
-Copy the hooks from `hooks/hooks.json` to your `~/.claude/settings.json`.
-
-#### Configure MCPs
-
-Copy desired MCP servers from `mcp-configs/mcp-servers.json` to your `~/.claude.json`.
-
-**Important:** Replace `YOUR_*_HERE` placeholders with your actual API keys.
-
----
-
-## Key Concepts
-
-### Agents
-
-Subagents handle delegated tasks with limited scope. Example:
-
-```markdown
----
-name: code-reviewer
-description: Reviews code for quality, security, and maintainability
-tools: Read, Grep, Glob, Bash
-model: opus
----
-
-You are a senior code reviewer...
-```
-
-### Skills
-
-Skills are workflow definitions invoked by commands or agents:
-
-```markdown
-# TDD Workflow
-
-1. Define interfaces first
-2. Write failing tests (RED)
-3. Implement minimal code (GREEN)
-4. Refactor (IMPROVE)
-5. Verify 80%+ coverage
-```
-
-### Hooks
-
-Hooks fire on tool events. Example - warn about console.log:
-
-```json
-{
-  "matcher": "tool == \"Edit\" && tool_input.file_path matches \"\\\\.(ts|tsx|js|jsx)$\"",
-  "hooks": [{
-    "type": "command",
-    "command": "#!/bin/bash\ngrep -n 'console\\.log' \"$file_path\" && echo '[Hook] Remove console.log' >&2"
-  }]
-}
-```
-
-### Rules
-
-Rules are always-follow guidelines. Keep them modular:
-
-```
-~/.claude/rules/
-  security.md      # No hardcoded secrets
-  coding-style.md  # Immutability, file limits
-  testing.md       # TDD, coverage requirements
-```
-
----
-
-## Running Tests
-
-The plugin includes a comprehensive test suite:
-
-```bash
-# Run all tests (SDK suite first, then the hook and utils tests)
-npm test
-
-# Hook and utils tests only
-node tests/run-all.js
-
-# Run individual test files
-node tests/lib/utils.test.js
-node tests/lib/package-manager.test.js
-node tests/hooks/hooks.test.js
-```
-
----
-
-## Contributing
-
-**Contributions are welcome and encouraged.**
-
-This repo is meant to be a community resource. If you have:
-- Useful agents or skills
-- Clever hooks
-- Better MCP configurations
-- Improved rules
-
-Please contribute! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-### Ideas for Contributions
-
-- Language-specific skills (Python, Go, Rust patterns)
-- Framework-specific configs (Django, Rails, Laravel)
-- DevOps agents (Kubernetes, Terraform, AWS)
-- Testing strategies (different frameworks)
-- Domain-specific knowledge (ML, data engineering, mobile)
-
----
-
-## Background
-
-I've been using Claude Code since the experimental rollout. Won the Anthropic x Forum Ventures hackathon in Sep 2025 building [zenith.chat](https://zenith.chat) with [@DRodriguezFX](https://x.com/DRodriguezFX) - entirely using Claude Code.
-
-These configs are battle-tested across multiple production applications.
-
----
-
-## Important Notes
-
-### Context Window Management
-
-**Critical:** Don't enable all MCPs at once. Your 200k context window can shrink to 70k with too many tools enabled.
-
-Rule of thumb:
-- Have 20-30 MCPs configured
-- Keep under 10 enabled per project
-- Under 80 tools active
-
-Use `disabledMcpServers` in project config to disable unused ones.
-
-### Customization
-
-These configs work for my workflow. You should:
-1. Start with what resonates
-2. Modify for your stack
-3. Remove what you don't use
-4. Add your own patterns
-
----
-
-## Türkçe Kullanım Kılavuzu
-
-Bu bölüm repoyu **kurmayı, ilk kez kullanmayı ve günlük işlerde verimli çalışmayı** Türkçe anlatır. Oturumun baştan sona nasıl aktığını örneklerle görmek için: [WORKFLOW.tr.md](WORKFLOW.tr.md). Ajan, skill ve komut üretici ile yerel ajan API'si için: [sdk/README.md](sdk/README.md) (İngilizce).
-
-**İçindekiler**
-
-1. [Gereksinimler](#gereksinimler)
-2. [Kurulum](#kurulum)
-3. [Kurulumu doğrulama](#kurulumu-doğrulama)
-4. [10 dakikada başlangıç](#10-dakikada-başlangıç)
-5. [Hangi durumda hangi komut?](#hangi-durumda-hangi-komut)
-6. [Ajanlar](#ajanlar)
-7. [Ajan, skill ve komut üretici](#ajan-skill-ve-komut-üretici)
-8. [Hook'lar: otomatik olanlar](#hooklar-otomatik-olanlar)
-9. [SDK ve yerel ajan API'si](#sdk-ve-yerel-ajan-apisi)
-10. [MCP sunucuları](#mcp-sunucuları)
-11. [Özelleştirme](#özelleştirme)
-12. [Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)
-
-### Gereksinimler
+## Gereksinimler
 
 | Gereksinim | Neden | Kontrol |
 |---|---|---|
 | Claude Code | Eklenti burada çalışır | `claude --version` |
-| Node.js 18+ | Hook script'leri Node.js ile yazıldı | `node --version` |
-| Node.js 22.9+ (yalnızca `sdk/` için) | SDK, yerel API, istemci ve üretici | `node --version` |
-| Git | `stop-check`, `/code-review`, `/checkpoint` kullanır | `git --version` |
+| Node.js 18+ | Hook betikleri | `node --version` |
+| **Node.js 22.9+** | Yalnızca `sdk/` için (API, istemci, panel, üretici, MCP köprüsü) | `node --version` |
+| Git | `/code-review`, `/checkpoint` ve hook'lar kullanır | `git --version` |
 | tmux (önerilir) | Dev server komutları tmux dışında engellenir | `tmux -V` |
-| GitHub CLI `gh` (isteğe bağlı) | PR akışı için | `gh --version` |
+| `gh` (isteğe bağlı) | PR akışı için | `gh --version` |
 
-Prettier ve TypeScript hook'ları **projenizdeki yerel kurulumu** kullanır, kendisi indirmez:
+Prettier ve TypeScript hook'ları **projenizdeki yerel kurulumu** kullanır: `bun add -d prettier typescript` (veya npm/pnpm/yarn karşılığı). Paket yöneticisi sırayla `CLAUDE_PACKAGE_MANAGER`, proje ayarı, `package.json`, kilit dosyası, genel ayar ile bulunur; `/setup-pm` ile tanıtabilirsiniz.
 
-```bash
-bun add -d prettier typescript     # veya npm i -D / pnpm add -D / yarn add -D
-```
+---
 
-### Kurulum
+## Kurulum
 
 **Eklenti olarak (önerilen).** Claude Code içinde:
 
@@ -445,19 +93,19 @@ bun add -d prettier typescript     # veya npm i -D / pnpm add -D / yarn add -D
 /plugin install everything-claude-code@everything-claude-code
 ```
 
-Ardından Claude Code'u yeniden başlatın. Eklenti komutları, ajanları, skill'leri ve hook'ları getirir. **Kurallar (`rules/`) otomatik yüklenmez**, elle kopyalayın:
+Claude Code'u yeniden başlatın. Eklenti komutları, ajanları, skill'leri ve hook'ları getirir. **Kurallar (`rules/`) otomatik yüklenmez**, elle kopyalayın:
 
 ```bash
-mkdir -p ~/.claude/rules
-cp rules/*.md ~/.claude/rules/
+mkdir -p ~/.claude/rules && cp rules/*.md ~/.claude/rules/
 ```
 
-**Yerel klonu denemek için:**
+**Bu klonu denemek için:**
 
 ```bash
 git clone https://github.com/affaan-m/everything-claude-code.git
 cd everything-claude-code
-node tests/run-all.js        # her şey yeşil mi?
+npm install              # SDK katmanı için
+npm test                 # her şey yeşil mi? (model çağırmaz, para harcamaz)
 ```
 
 ```text
@@ -465,11 +113,11 @@ node tests/run-all.js        # her şey yeşil mi?
 /plugin install everything-claude-code@everything-claude-code
 ```
 
-**Elle kurulum** (parça seçmek için): yukarıdaki [Option 2](#option-2-manual-installation) adımlarını izleyin. Hook'ları elle kurarken `hooks/hooks.json` içindeki `${CLAUDE_PLUGIN_ROOT}` ifadesini repo klasörünün **mutlak yolu** ile değiştirin.
+**Elle kurulum** (parça seçmek için): `agents/*.md`, `commands/*.md`, `rules/*.md` dosyalarını `~/.claude/` altındaki karşılık gelen klasörlere, `skills/*` klasörlerini `~/.claude/skills/` altına kopyalayın; `hooks/hooks.json` içeriğini `~/.claude/settings.json` dosyasına ekleyin ve içindeki `${CLAUDE_PLUGIN_ROOT}` ifadesini bu klasörün **mutlak yolu** ile değiştirin.
 
 > **Dikkat:** Eklentiyi ve elle kurulumu birlikte yaparsanız komutlar ve hook'lar **iki kez** çalışır. Birini seçin.
 
-### Kurulumu doğrulama
+**Doğrulama:**
 
 ```text
 /help       → /plan, /tdd, /verify gibi komutlar listede mi?
@@ -477,9 +125,11 @@ node tests/run-all.js        # her şey yeşil mi?
 /agents     → planner, tdd-guide, code-reviewer görünüyor mu?
 ```
 
-Hook'u denemek için Claude'dan `npm run dev` çalıştırmasını isteyin. Şu mesajı görmelisiniz: `[Hook] BLOCKED: Dev server must run in tmux for log access`.
+Hook'u denemek için Claude'dan `npm run dev` çalıştırmasını isteyin; `[Hook] BLOCKED: Dev server must run in tmux for log access` görmelisiniz.
 
-### 10 dakikada başlangıç
+---
+
+## 10 dakikada başlangıç
 
 Bir proje klasöründe `claude` başlatın:
 
@@ -491,12 +141,6 @@ Bir proje klasöründe `claude` başlatın:
 /verify                                            # build + tip + lint + test + console.log
 ```
 
-```bash
-git commit -m "feat: add avatar upload"
-```
-
-### Hangi durumda hangi komut?
-
 | Durum | Akış |
 |---|---|
 | Yeni özellik | `/plan` → `/tdd` → `/code-review` → `/verify` |
@@ -505,132 +149,77 @@ git commit -m "feat: add avatar upload"
 | Büyük refaktör | `/checkpoint create` → `/refactor-clean` → `/checkpoint verify` |
 | Çok adımlı iş | `/orchestrate feature "JWT girişi ekle"` |
 | Zor bir sorunu çözdünüz | `/learn` |
-| Yeni ajan, skill veya komut tasarlamak | `/new-agent`, `/new-skill`, `/new-command` ([üretici](#ajan-skill-ve-komut-üretici)) |
+| Yeni ajan, skill veya komut | `/new-agent`, `/new-skill`, `/new-command` |
 
 | Komut | Ne yapar |
 |---|---|
 | `/plan` | Gereksinimi yeniden ifade eder, risk ve faz planı çıkarır, onay bekler |
 | `/tdd` | RED → GREEN → REFACTOR, %80+ kapsam |
-| `/code-review` | Değişen dosyalarda CRITICAL/HIGH/MEDIUM bulgular; CRITICAL veya HIGH varsa commit'i durdurur |
-| `/verify` | Build, tip, lint, test, console.log ve git durumunu sırayla kontrol eder |
+| `/code-review` | CRITICAL/HIGH/MEDIUM bulgular; CRITICAL veya HIGH varsa commit'i durdurur |
+| `/verify` | Build, tip, lint, test, console.log ve git durumu |
 | `/build-fix` | Derleme hatalarını tek tek, küçük değişikliklerle çözer |
 | `/e2e` | Playwright ile uçtan uca test |
 | `/checkpoint` | `create`, `verify`, `list` ile durum noktaları |
 | `/orchestrate` | `feature`, `bugfix`, `refactor`, `security` ajan zincirleri |
-| `/learn` | Oturumdan yeniden kullanılabilir desen çıkarır (`~/.claude/skills/learned/`) |
-| `/new-agent`, `/new-skill`, `/new-command` | Görüşme yapar, önizleme gösterir, onayınızla yeni ajan, skill veya komut dosyası oluşturur |
-| `/refactor-clean`, `/test-coverage`, `/update-docs`, `/update-codemaps`, `/setup-pm`, `/eval` | Ölü kod temizliği, kapsam raporu, doküman ve kod haritası, paket yöneticisi, değerlendirme |
+| `/learn` | Oturumdan yeniden kullanılabilir desen çıkarır |
+| `/refactor-clean`, `/test-coverage`, `/update-docs`, `/update-codemaps`, `/setup-pm`, `/eval` | Ölü kod temizliği, kapsam raporu, belge ve kod haritası, paket yöneticisi, değerlendirme |
 
-### Ajanlar
+Bir oturumun baştan sona nasıl aktığını örneklerle görmek için: [WORKFLOW.tr.md](WORKFLOW.tr.md).
 
-Ajan, tek bir işte uzmanlaşmış yardımcıdır. Ana Claude işi ona devreder, ajan **temiz bir bağlamla** çalışır ve yalnızca sonucu geri bildirir. Böylece uzun araştırmalar ana sohbetinizi şişirmez. Ajanlar `agents/` klasöründedir; her biri `name`, `description`, `tools` ve `model` ön yazısı taşıyan bir Markdown dosyasıdır. Hepsi `opus` modelini kullanır.
+---
 
-#### Nasıl çağrılır?
+## Ajanlar
+
+Ajan, tek bir işte uzmanlaşmış yardımcıdır. Ana Claude işi ona devreder, ajan **temiz bir bağlamla** çalışır ve yalnızca sonucu geri bildirir. Ajanlar `agents/` klasöründe, `name`, `description`, `tools` ve `model` ön yazısı taşıyan Markdown dosyalarıdır. Dokuzu `opus`, ikisi (`project-manager`, `review-board`) `sonnet` kullanır.
 
 | Yol | Örnek | Ne zaman |
 |---|---|---|
-| Normal cümle | `"Yazdığım login koduna güvenlik açısından bak"` | En kolayı: Claude uygun ajanı `description` alanına bakarak kendisi seçer |
-| Ajanı adıyla isteme | `"code-reviewer ajanıyla son değişiklikleri incele"` | Hangi ajanın çalışacağını kesin belirtmek istediğinizde |
-| Slash komutu | `/plan`, `/tdd`, `/e2e` | Ajanı hazır bir akışla çalıştırır (aşağıdaki tabloda hangi komutun hangi ajanı çağırdığı yazıyor) |
-| Paralel | `"Aynı anda: (1) security-reviewer auth.ts'i, (2) code-reviewer utils.ts'i incele"` | Birbirinden bağımsız işleri aynı anda yaptırmak için |
-| Zincir | `/orchestrate feature "JWT girişi ekle"` | Ajanları sırayla çalıştırır, her biri sonucunu sonrakine devreder |
+| Normal cümle | `"Yazdığım login koduna güvenlik açısından bak"` | Claude uygun ajanı `description` alanına bakarak seçer |
+| Adıyla | `"code-reviewer ajanıyla son değişiklikleri incele"` | Hangi ajanın çalışacağını kesin belirtmek için |
+| Slash komutu | `/plan`, `/tdd`, `/e2e` | Ajanı hazır bir akışla çalıştırır |
+| Paralel | `"Aynı anda: (1) security-reviewer auth.ts'i, (2) code-reviewer utils.ts'i incele"` | Bağımsız işler için |
+| Zincir | `/orchestrate feature "JWT girişi ekle"` | Ajanlar sırayla çalışır, her biri sonucunu sonrakine devreder |
 
-> **İpucu:** Ajan sohbetinizi görmez. İsteğinize dosya adını, sorunu ve beklentinizi yazın; "şunu düzelt" yerine "`src/auth.ts` içindeki token doğrulamasını incele, süresi dolmuş token'ları reddediyor mu?" deyin. Küçük, tek dosyalık düzeltmeler için ajana gerek yoktur; doğrudan Claude'a söylemek daha hızlıdır.
+> **İpucu:** Ajan sohbetinizi görmez. Dosya adını, sorunu ve beklentinizi yazın. Küçük, tek dosyalık düzeltmeler için ajana gerek yoktur.
 
-#### Hangi ajan hangi işe?
+| Ajan | Dosya değiştirebilir mi? | Bir cümleyle |
+|---|---|---|
+| `planner` | Hayır | Kod yazmadan önce adım adım uygulama planı çıkarır (`/plan`) |
+| `architect` | Hayır | Sistem tasarımı ve ölçekleme kararlarında artı/eksi karşılaştırır |
+| `tdd-guide` | Evet | Önce test, sonra kod; %80+ kapsam (`/tdd`) |
+| `code-reviewer` | Hayır (`Bash` var) | Değişen kodu kalite ve güvenlik açısından inceler |
+| `security-reviewer` | Evet | Güvenlik açıklarını ve sızan sırları bulur, düzeltir |
+| `build-error-resolver` | Evet | Derleme ve tip hatalarını en küçük değişiklikle çözer (`/build-fix`) |
+| `e2e-runner` | Evet | Playwright ile kullanıcı akışı testleri yazar ve çalıştırır (`/e2e`) |
+| `refactor-cleaner` | Evet | Ölü ve tekrarlanan kodu güvenle temizler |
+| `doc-updater` | Evet | Belge ve kod haritalarını koda göre günceller |
+| `project-manager` | Hayır | Bir takımın lideri: hedefi görevlere böler, üyelerin sonuçlarını tek raporda birleştirir |
+| `review-board` | Hayır | Mimari, kod kalitesi ve güvenlik incelemesini paralel yürütür, bulguları birleştirir |
 
-| Ajan | Dosya değiştirebilir mi? | Çağıran komut | Bir cümleyle |
-|---|---|---|---|
-| `planner` | Hayır (`Read`, `Grep`, `Glob`) | `/plan` | Kod yazmadan önce adım adım uygulama planı çıkarır |
-| `architect` | Hayır (`Read`, `Grep`, `Glob`) | yok (doğrudan isteyin) | Sistem tasarımı ve ölçekleme kararlarında artı/eksi karşılaştırır |
-| `tdd-guide` | Evet | `/tdd` | Önce test, sonra kod; %80+ kapsam |
-| `code-reviewer` | Hayır (`Read`, `Grep`, `Glob`, `Bash`) | yok (doğrudan isteyin) | Değişen kodu kalite ve güvenlik açısından inceler |
-| `security-reviewer` | Evet | yok (doğrudan isteyin) | Güvenlik açıklarını ve sızan sırları bulur, düzeltir |
-| `build-error-resolver` | Evet | yok (doğrudan isteyin) | Derleme ve tip hatalarını en küçük değişiklikle çözer |
-| `e2e-runner` | Evet | `/e2e` | Playwright ile kullanıcı akışı testleri yazar ve çalıştırır |
-| `refactor-cleaner` | Evet | yok (doğrudan isteyin) | Ölü ve tekrarlanan kodu güvenle temizler |
-| `doc-updater` | Evet | yok (doğrudan isteyin) | Doküman ve kod haritalarını koda göre günceller |
+Ayrıntılar:
 
-Not: `/code-review`, `/build-fix`, `/refactor-clean`, `/update-docs` ve `/update-codemaps` komutları kendi adımlarını izler; ilgili ajanı kendiliğinden çağırdıklarını varsaymayın, ajanın uzmanlığını istiyorsanız adıyla isteyin.
-
-#### `planner`: planlayıcı
-
-- **Ne yapar:** Gereksinimi yeniden ifade eder, mevcut kodu inceler, işi fazlara ve adımlara böler, bağımlılıkları ve riskleri çıkarır. Plan; Genel Bakış, Gereksinimler, Mimari Değişiklikler, fazlara bölünmüş Uygulama Adımları ve Test Stratejisi başlıklarından oluşur.
-- **Ne zaman kullanılır:** Birden çok dosyaya dokunan yeni özellik, mimari değişiklik veya karmaşık refaktör başlamadan önce.
-- **Nasıl çağrılır:** `/plan şifre sıfırlama özelliği ekle`. `/plan` komutu, siz "evet" veya "devam" diyene kadar **kod yazmaz**. Değiştirmek istediğiniz adımı söylemeniz yeterlidir ("adım 3'ü atla").
-- **Kullanmayın:** Tek satırlık düzeltmeler için.
-
-#### `architect`: mimar
-
-- **Ne yapar:** Mevcut mimariyi inceler, işlevsel ve işlevsel olmayan gereksinimleri (performans, güvenlik, ölçek) toplar, tasarım önerir. Her karar için **artılar, eksiler, alternatifler ve gerekçeli seçim** yazar.
-- **Ne zaman kullanılır:** "Bunun için hangi yapıyı seçmeliyiz?" sorularında: yeni servis eklemek, veri modelini değiştirmek, önbellek veya kuyruk eklemek, büyük bir modülü bölmek.
-- **Nasıl çağrılır:** `"architect ajanıyla bildirim sistemi için tasarım öner; günde 100 bin kullanıcı bekliyoruz"`. `/orchestrate refactor` ve `/orchestrate security` zincirlerinde de yer alır.
-- **Fark:** `planner` "nasıl yapılır" adımlarını verir, `architect` "hangi yaklaşım seçilmeli" sorusunu karara bağlar. Önce `architect`, sonra `planner` kullanmak mantıklı bir sıradır.
-
-#### `tdd-guide`: test önce rehberi
-
-- **Ne yapar:** Önce **başarısız** bir test yazdırır (RED), çalıştırıp başarısız olduğunu doğrular, en az kodla geçirir (GREEN), sonra temizler (REFACTOR) ve kapsamı doğrular. Birim, entegrasyon ve kritik akışlar için E2E testlerini ister; dış bağımlılıklar için mock örnekleri bilir.
-- **Ne zaman kullanılır:** Yeni özellik, hata düzeltme ve refaktörde. Hata düzeltmede önce hatayı yeniden üreten bir test yazılır.
-- **Nasıl çağrılır:** `/tdd e-posta doğrulama fonksiyonu ekle` veya `"tdd-guide ajanıyla bu hatayı düzelt: ..."`.
-- **Kural:** Testi geçirmek için testi değiştirmez; önce uygulamayı düzeltir (testin kendisi yanlışsa istisna).
-
-#### `code-reviewer`: kod inceleyici
-
-- **Ne yapar:** `git diff` ile değişen dosyaları bulur ve inceler. Bulguları önem sırasıyla verir: **CRITICAL** (güvenlik: sabit yazılmış anahtar, injection), **HIGH** (kod kalitesi: büyük fonksiyon, eksik hata yönetimi), **MEDIUM** (performans, en iyi uygulamalar). Her bulguda dosya:satır, sorun ve düzeltme önerisi bulunur.
-- **Karar:** CRITICAL veya HIGH yoksa onay; yalnızca MEDIUM varsa dikkatle birleştirilebilir; CRITICAL veya HIGH varsa **engeller**.
-- **Ne zaman kullanılır:** Kod yazdıktan veya değiştirdikten hemen sonra, commit öncesinde.
-- **Nasıl çağrılır:** `"code-reviewer ajanıyla son değişikliklerimi incele"`. Kod değiştirmez, yalnızca rapor verir.
-
-#### `security-reviewer`: güvenlik uzmanı
-
-- **Ne yapar:** OWASP Top 10 kontrolü yapar; sabit yazılmış sırları (API anahtarı, parola, token), SQL ve komut injection'ı, XSS, SSRF, zayıf kimlik doğrulama ve yetkilendirmeyi, güvenli olmayan kriptoyu ve zafiyetli bağımlılıkları arar (`npm audit`, `eslint-plugin-security`, `trufflehog`, `semgrep` gibi araçları kullanabilir). Bulduklarını düzeltebilir.
-- **Ne zaman kullanılır:** Kullanıcı girdisi, giriş/yetkilendirme, API uç noktası, ödeme veya hassas veri işleyen kod yazdıktan sonra; her commit'ten önce.
-- **Nasıl çağrılır:** `"security-reviewer ajanıyla src/api/ klasörünü incele"`.
-- **Önemli:** Gerçek bir sır sızdırdıysanız önce o sırrı **iptal edip yenileyin**; koddan silmek yetmez, git geçmişinde kalır.
-
-#### `build-error-resolver`: derleme hatası çözücü
-
-- **Ne yapar:** Tüm derleme ve TypeScript hatalarını toplar, tek tek **en küçük değişiklikle** çözer ve her düzeltmeden sonra derlemeyi yeniden çalıştırır. Mimariye, tasarıma veya çalışan koda dokunmaz.
-- **Ne zaman kullanılır:** `npm run build` veya `tsc` hata verdiğinde, bağımlılık güncellemesinden sonra tipler bozulduğunda.
-- **Nasıl çağrılır:** `"build-error-resolver ajanıyla derleme hatalarını çöz"` veya `/build-fix`.
-- **Kullanmayın:** Hatanın nedeni tasarım sorunuysa (o zaman `architect` veya `refactor-cleaner`).
-
-#### `e2e-runner`: uçtan uca test uzmanı
-
-- **Ne yapar:** Playwright ile kritik kullanıcı akışlarını (giriş, arama, ödeme gibi) test eder. Sayfa nesnesi (Page Object) düzeniyle test yazar, ekran görüntüsü, video ve trace toplar, kararsız (flaky) testleri karantinaya alır, HTML ve JUnit raporu üretir.
-- **Ne zaman kullanılır:** Para veya veriyle ilgili kritik akışları korumak istediğinizde, arayüz değiştikten sonra testleri güncellerken.
-- **Nasıl çağrılır:** `/e2e kullanıcı kayıt akışını test et` veya `"e2e-runner ajanıyla ödeme akışına test yaz"`.
-- **Not:** Playwright'ın projede kurulu olması gerekir.
-
-#### `refactor-cleaner`: ölü kod temizleyici
-
-- **Ne yapar:** `knip`, `depcheck` ve `ts-prune` ile kullanılmayan dosya, dışa aktarma, bağımlılık ve tekrarlanan kodu bulur. Her öğeyi risk seviyesine ayırır (**SAFE**, **CAREFUL**, **RISKY**), kategori kategori siler, her adımdan sonra testleri çalıştırır ve silinenleri `DELETION_LOG.md` dosyasına yazar.
-- **Ne zaman kullanılır:** Proje şişince, bağımlılıklar birikince, büyük bir özellik bittikten sonra temizlik için.
-- **Nasıl çağrılır:** `"refactor-cleaner ajanıyla kullanılmayan kodu temizle"`. Büyük temizlikten önce `/checkpoint create` ile geri dönüş noktası alın.
-- **Dikkat:** Dinamik import'lar ve dışarıya açık API'ler yanlışlıkla "kullanılmıyor" görünebilir; RISKY öğeleri elle doğrulayın.
-
-#### `doc-updater`: doküman ve kod haritası
-
-- **Ne yapar:** TypeScript AST'ini (`ts-morph`) ve import/export ilişkilerini analiz ederek `docs/CODEMAPS/` altında kısa mimari haritalar (mimari, ana modüller, veri akışı, dış bağımlılıklar) üretir; README ve kılavuzları koda göre günceller.
-- **Ne zaman kullanılır:** Önemli bir özellikten sonra, yeni katılan biri için projeyi özetlemek istediğinizde, dokümanlar koddan sapınca.
-- **Nasıl çağrılır:** `"doc-updater ajanıyla kod haritalarını güncelle"`; ilgili komutlar `/update-docs` ve `/update-codemaps`.
-
-#### Hazır akışlar
+- **`planner`**: gereksinimi yeniden ifade eder, riskleri çıkarır, fazlara böler. `/plan` komutu siz "evet" diyene kadar **kod yazmaz**.
+- **`architect`**: her karar için artılar, eksiler, alternatifler ve gerekçeli seçim yazar. `planner` "nasıl", `architect` "hangi yaklaşım" sorusunu yanıtlar.
+- **`tdd-guide`**: önce başarısız test (RED), sonra en az kod (GREEN), sonra temizlik. Testi geçirmek için testi değiştirmez.
+- **`code-reviewer`**: `git diff` ile değişen dosyaları inceler; bulguları CRITICAL, HIGH, MEDIUM diye ayırır, her birinde dosya:satır ve düzeltme önerisi verir. Kod değiştirmez.
+- **`security-reviewer`**: OWASP Top 10, sızan sırlar, injection, SSRF, zayıf kimlik doğrulama. Gerçek bir sır sızdırdıysanız önce sırrı **iptal edip yenileyin**; koddan silmek yetmez, git geçmişinde kalır.
+- **`build-error-resolver`**, **`e2e-runner`**, **`refactor-cleaner`** (SAFE/CAREFUL/RISKY sınıflaması, silinenleri `DELETION_LOG.md`'ye yazar) ve **`doc-updater`** (`docs/CODEMAPS/` üretir) adlarındaki işleri yapar.
+- **`project-manager`** ve **`review-board`** takım ve paralel inceleme içindir; [Graphify ve takımlar](#graphify-ve-takımlar) bölümüne bakın.
 
 | Durum | Önerilen sıra |
 |---|---|
 | Yeni özellik | `planner` → `tdd-guide` → `code-reviewer` → `security-reviewer` (`/orchestrate feature "..."`) |
-| Hata düzeltme | önce hatayı yeniden üreten test (`tdd-guide`) → düzeltme → `code-reviewer` |
-| Derleme kırıldı | `build-error-resolver` |
 | Büyük refaktör | `architect` → `refactor-cleaner` → `code-reviewer` → `tdd-guide` |
 | Güvenlik denetimi | `security-reviewer` → `code-reviewer` → `architect` (`/orchestrate security "..."`) |
-| Temizlik sonrası | `doc-updater` |
+| Üç bakış bir arada | `review-board` |
 
-`/orchestrate bugfix` zincirinin ilk adımı olan `explorer` bu klasörde tanımlı bir ajan değildir; o zincirde bu adımı Claude kendisi yürütür.
+`/orchestrate bugfix` zincirinin ilk adımı olan `explorer` bu klasörde tanımlı bir ajan değildir; o adımı Claude kendisi yürütür.
 
-### Ajan, skill ve komut üretici
+---
 
-Yeni bir ajan, skill veya slash komutunu elle yazmak yerine üreticiyle tasarlayın. Ad, açıklama, araçlar ve model doğrulanır; dosya yalnızca önizlemeyi onaylayınca yazılır.
+## Ajan, skill ve komut üretici
+
+Yeni bir ajan, skill veya komutu elle yazmak yerine üreticiyle tasarlayın. Ad, açıklama, araçlar ve model doğrulanır; dosya yalnızca önizlemeyi onaylayınca yazılır.
 
 | Ne | Claude Code içinde | Oluşan dosya |
 |---|---|---|
@@ -638,10 +227,9 @@ Yeni bir ajan, skill veya slash komutunu elle yazmak yerine üreticiyle tasarlay
 | Skill | `/new-skill <isteğiniz>` | `skills/<ad>/SKILL.md` |
 | Slash komutu | `/new-command <isteğiniz>` | `commands/<ad>.md` |
 
-Komutlar kısa bir görüşme yapar, **önce önizleme** gösterir, siz onaylayınca kaydeder. Eklenti adıyla tam yazım `/everything-claude-code:new-agent` biçimindedir. Aynı iş terminalden de yapılır:
+Aynı iş terminalden de yapılır:
 
 ```bash
-npm install                                          # bir kez, repo kökünde
 npm run sdk:agent -- new --name sql-reviewer \
   --description "Reviews SQL migrations. Use PROACTIVELY when a migration file changes." \
   --role "a senior database migration reviewer" \
@@ -650,23 +238,17 @@ npm run sdk:agent -- new ... --write                           # kaydet
 npm run sdk:agent -- new --kind skill --ai "güvenli veritabanı migration'ları için bir skill"
 npm run sdk:agent -- validate --kind command                   # var olanları denetle
 npm run sdk:agent -- list | show <ad>                          # --kind agent|skill|command
-npm run sdk:agent -- edit <ad> --model opus --max-turns 12 --write   # yalnızca ön yazı; gövdeye dokunmaz (önce diff gösterir)
-npm run sdk:agent -- improve <ad> --ai "kilitler konusunda daha sıkı ol"   # model gövdeyi yeniden yazar; diff önizlemesi
-npm run sdk:agent -- new --like <ad> --name <yeni-ad> --description "..."  # var olanın kopyası
-npm run sdk:agent -- validate --strict --json                      # uyarılar da hata sayılır; makine okunur çıktı
+npm run sdk:agent -- edit <ad> --model opus --max-turns 12 --write
+npm run sdk:agent -- improve <ad> --ai "kilitler konusunda daha sıkı ol"
 ```
 
-- **Dil:** Şablon İngilizce üretilir (`You are <role>.`, `## Process` ...). Mevcut ajanlarınızla tutarlı olması için `--role`, `--step`, `--rule` ve `--description` değerlerini İngilizce yazın; `description` içinde ne zaman kullanılacağını (`Use PROACTIVELY when ...`) belirtin, Claude ajanı buna bakarak seçer.
-- **Güvenli varsayılanlar:** `--write` olmadan hiçbir şey yazılmaz; var olan bir öğe `--force` olmadan değişmez. Adlar tür başına benzersizdir.
-- **En az yetki:** Ajanlar varsayılan olarak salt okunurdur (`Read`, `Grep`, `Glob`). `Write`, `Edit`, `Bash`, `NotebookEdit` ve web araçları `--allow-risky-tools` ister ve her zaman uyarı üretir. Skill ve komutlardaki `allowed-tools`, aracı **izin sormadan** çalıştırır, bu yüzden varsayılan olarak boştur.
-- **Doğrulama:** kebab-case ad, tek satırlı ön yazı değerleri (enjeksiyon engeli), bilinen araç ve model, sır taraması, ad çakışması, zayıf açıklama ve eksik adım uyarıları. Metni kabuk komutlarına (`git diff` gibi) dayanan ama `Bash` aracı olmayan ajan uyarılır.
-- **`--ai` modu:** Taslak metni bir model yazar (araçsız, küçük harcama sınırıyla). Model araç, izin veya model adı **seçemez**; çıktı aynı doğrulamadan geçmeden hiçbir şey kaydedilmez. Claude Code girişinizle çalışır ve kullanım limitinizden harcar.
-- **Yeni alanlar ve `--ai`:** Ajanlar `disallowedTools`, `maxTurns`, `skills`, `effort` alanlarını da alabilir (`--disallow-tools`, `--max-turns`, `--skill`, `--effort`); verilmezse çıktı değişmez. `--ai`, geçersiz yanıtı bir kez düzeltmeye çalışır, var olan öğeleri görür (aynı işi yapan açıklama uyarı üretir), `--lang tr|en` ve `--draft-model` kabul eder. `edit` ve `improve` her zaman önce diff gösterir, `--write` olmadan yazmaz; yeni riskli araç vermek `--allow-risky-tools` ister.
-- **`validate` bulguları:** Bilinmeyen araç veya model, sır ve ad uyuşmazlığı hatadır. Ön yazısı veya `description` alanı olmayan skill ya da komut yalnızca uyarıdır: çalışır ama Claude Code açıklaması olmayan komutu listelemez. Bu repoda 18 komutun 11'inde ön yazı yok; `npm run sdk:agent -- validate --kind command` bunları gösterir.
+Güvenli varsayılanlar: `--write` olmadan hiçbir şey yazılmaz, var olan öğe `--force` olmadan değişmez, ajanlar varsayılan olarak salt okunurdur (`Read`, `Grep`, `Glob`). `Write`, `Edit`, `Bash` ve web araçları `--allow-risky-tools` ister. `--ai` modunda model araç, izin veya model adı **seçemez**; çıktı aynı doğrulamadan geçmeden bir şey kaydedilmez. Şablon İngilizce üretilir; `--role`, `--step`, `--rule`, `--description` değerlerini İngilizce yazın. Panelden de aynı işi yapabilirsiniz ([Yönetim paneli](#yönetim-paneli)).
 
-> **Dikkat:** `/new-*` komutları `npm run sdk:agent` çalıştırır, yani bu reponun klonunda `npm install` yapılmış olmalıdır. Eklentiyi başka bir projeye kursanız bile üretici o projede çalışmaz. Üretilen öğe de diğer oturumlarda ancak eklenti güncellenince görünür (kurulu kopya bir önbellek anlık görüntüsüdür).
+> `/new-*` komutları `npm run sdk:agent` çalıştırır; bu reponun klonunda `npm install` yapılmış olmalıdır.
 
-### Hook'lar: otomatik olanlar
+---
+
+## Hook'lar
 
 | Ne olur | Hook | Etki |
 |---|---|---|
@@ -678,26 +260,26 @@ npm run sdk:agent -- validate --strict --json                      # uyarılar d
 | ~50 düzenleme | `suggest-compact.js` | `/compact` önerisi |
 | JS/TS dosyası düzenlenir | `post-edit.js` | Prettier, `tsc`, console.log uyarısı |
 | `gh pr create` | `post-bash.js` | PR URL'si ve inceleme komutu |
-| Her yanıt biter | `stop-check.js` | Değişen dosyalarda console.log uyarısı (`tests/` ve `scripts/` hariç) |
+| Her yanıt biter | `stop-check.js` | Değişen dosyalarda console.log uyarısı |
 | Oturum biter | `session-end.js` | Oturum notu yazılır |
 
-```bash
-export COMPACT_THRESHOLD=80          # compact önerisi eşiği (varsayılan 50)
-export CLAUDE_PACKAGE_MANAGER=bun    # paket yöneticisini sabitle
-```
+`COMPACT_THRESHOLD=80` compact önerisi eşiğini, `CLAUDE_PACKAGE_MANAGER=bun` paket yöneticisini sabitler.
 
-### SDK ve yerel ajan API'si
+---
 
-`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız (headless) çalıştırır. Altı parçası vardır:
+## SDK katmanı
+
+`sdk/` klasörü ajanlarınızı Claude Code dışında, başsız çalıştırır. Hepsi `127.0.0.1` üzerindedir.
 
 | Parça | Ne yapar | Komut |
 |---|---|---|
 | Çalıştırıcı | Bir ajanı salt okunur bir sandbox içinde çalıştırır | `npm run sdk:run -- "görev"` |
-| Yerel ajan API'si | `127.0.0.1` üzerinde çalışan HTTP sunucusu: çalıştırma başlatır, olayları akıtır, iptal eder | `npm run sdk:serve` |
+| Yerel ajan API'si | HTTP sunucusu (8787): çalışma başlatır, olayları akıtır, iptal eder, toplu iş ve model/dış servis uçları | `npm run sdk:serve` |
 | İstemci | API'ye bağlanır, olayları **canlı** gösterir | `npm run sdk:client -- planner "görev"` |
-| Üretici | Ajan, skill ve komut üretir ([yukarıda](#ajan-skill-ve-komut-üretici)) | `npm run sdk:agent -- new ...` |
-| Yönetim konsolu | Google Cloud Console tarzı web konsolu: ajan, skill, komut, çalışma, ajan API süreci, MCP kaydı, npm bağımlılıkları ve `.env` ayarları; isteğe bağlı sandbox'lı gerçek kabuk (root yok) | `npm run sdk:manage` |
-| MCP köprüsü | Başka bir projedeki Claude Code'un bu ajanları araç olarak çağırmasını sağlar | `npm run sdk:mcp` (Claude Code başlatır) |
+| Üretici | Ajan, skill ve komut üretir | `npm run sdk:agent -- new ...` |
+| Yönetim paneli | Web konsolu (8788) | `npm run sdk:manage` veya `./start-panel.sh` |
+| MCP köprüsü | Başka bir projedeki Claude Code'a araç sunar | `npm run sdk:mcp` (Claude Code başlatır) |
+| Takım koşucusu | Lider ajan planlar, üyeler görev yürütür | `npm run sdk:team` |
 
 ```bash
 npm install
@@ -706,87 +288,221 @@ npm run sdk:serve                                          # 1. terminal
 npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. terminal
 ```
 
-İstemci çıktısı olayları oluştukları anda yazar (`[status] running`, `[tool] Read`, `[text]` ...), sonunda sonucu verir. `Ctrl+C` çalışmayı sunucuda da iptal eder. `--wait` yalnızca sonucu, `--json` her olay için bir JSON satırı yazar, `--list` ajanları listeler.
+Çağrılabilir ajanlar `agents/` klasöründen okunur (11 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` yardımcıları eklenir; hepsi **salt okunur** çalışır. Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
 
-**Kimlik doğrulama ve maliyet.** API anahtarı gerekmez; SDK **Claude Code girişinizi** kullanır (isterseniz `ANTHROPIC_API_KEY` verebilirsiniz). Gerçek çalıştırmalar kullanım limitinizden harcar; her çalışma `maxBudgetUsd` ile (varsayılan 1 USD) sınırlıdır. Abonelikle SDK kullanımının koşulları Anthropic tarafından değiştirilebiliyor; kullanmadan önce [destek sayfasına](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) ve [kullanım koşullarına](https://code.claude.com/docs/en/legal-and-compliance) bakın. Bu depo kendi yerel kullanımınız içindir.
+İstemci olayları oluştukları anda yazar (`[status] running`, `[tool] Read`, `[text]` ...). `Ctrl+C` çalışmayı sunucuda da iptal eder; `--wait` yalnızca sonucu, `--json` her olay için bir JSON satırı yazar, `--list` ajanları listeler.
 
-**Güvenlik özeti:**
+**Kimlik doğrulama ve maliyet.** API anahtarı gerekmez; SDK **Claude Code girişinizi** kullanır (isterseniz `ANTHROPIC_API_KEY` verebilirsiniz). Gerçek çalıştırmalar kullanım limitinizden harcar; her çalışma `maxBudgetUsd` ile (varsayılan 1 USD) sınırlıdır. Abonelikle SDK kullanımının koşulları Anthropic tarafından değiştirilebilir; kullanmadan önce [destek sayfasına](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) bakın. Bu depo kendi yerel kullanımınız içindir.
 
-- Yalnızca `127.0.0.1`'e bağlanır; en az 32 karakterlik token zorunludur; yerel olmayan `Host` başlığı reddedilir; CORS yoktur. Token'sız istekler `/health` dışında 401 alır.
-- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `agents/` klasöründen okunur (11 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` ajanları eklenir; hepsi **salt okunur** çalışır (Write, Edit, Bash dosyalarında yazsa bile kapalıdır). Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
-- Sandbox: model yalnızca `Read`, `Grep`, `Glob` ve `Agent` araçlarını görür; `Bash`, `Write`, `Edit` ve web araçları kapalıdır; kullanıcı ve proje ayarları, eklentiler ve MCP sunucuları çalışmaya karışmaz; `AGENT_API_TOKEN` ajana geçmez.
-- Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
-- Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar `.runs/` klasörüne yazılır (gizli bilgi gibi görünen metin gizlenir, izin 600, en çok 200 koşu ve 14 gün) ve yeniden başlatınca okunur; yeniden başlatmada aktif olan koşu "başarısız" görünür. Takım komutları (`sdk:team plan/run`) ajanlarını bu API'de çalıştırır, o yüzden önce `npm run sdk:serve` gerekir.
-- Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir. Sırları repoya koymayın veya `.gitignore`'da tutun.
+**Sınırlar.** En fazla 2 eşzamanlı çalışma (`AGENT_MAX_CONCURRENT`, en çok 8), kuyruk 20 (`AGENT_MAX_QUEUED`), 5 dakika zaman aşımı, dakikada 120 istek, toplu işte en kötü durum maliyeti için `AGENT_MAX_BATCH_USD`. Çalışmalar `.runs/` klasörüne yazılır (gizli bilgi gibi görünen metin gizlenir, izin 600, en çok 200 koşu ve 14 gün) ve yeniden başlatınca okunur. Ortam değişkenlerinin tamamı: [docs/CONTRIB.md](docs/CONTRIB.md).
 
-**Yönetim konsolu.** `npm run sdk:manage` (ya da tek komutla `./start-panel.sh`), `127.0.0.1:8788` üzerinde Google Cloud Console tarzında yerel bir web konsolu açar: ajanlar, skiller, komutlar, çalışmalar, takımlar, Graphify, ajan API süreci, MCP köprüsü, npm bağımlılıkları, `.env` ayarları, günlükler ve isteğe bağlı sandbox'lı gerçek kabuk. Giriş ekranı (`user` / `superuser`), anahtarlar, bayraklar, sayfalar ve ek güvenlik katmanları **[docs/PANEL.md](docs/PANEL.md)** içinde; güvenlik modeli [SECURITY.md](SECURITY.md) içinde.
+---
+
+## Yönetim paneli
+
+`./start-panel.sh` (ya da `npm run sdk:manage`) `127.0.0.1:8788` üzerinde yerel bir web konsolu açar: Node sürümünü denetler, gerekirse `npm ci` çalıştırır, `.env` yoksa rastgele bir `AGENT_API_TOKEN` ile oluşturur, paneli başlatır ve tarayıcıda açar. Giriş ekranında iki hesap vardır: **`user`** (kaynakları okur ve düzenler, ajan çalıştırır) ve **`superuser`** (ayrıca ayarlar, süreçler, MCP kaydı, paket güncelleme, günlükler, model ve dış servis yönetimi, kabuk). Şifreler `MANAGE_USER_PASSWORD` ve `MANAGE_SUPERUSER_PASSWORD` ile verilir; verilmezse her başlatmada rastgele üretilip yalnızca terminale yazılır.
+
+| Sayfa | Ne yapar |
+|---|---|
+| Genel Bakış | Kaynak sayıları, ajan API durumu, git ve eklenti durumu, uyarılar |
+| Ajanlar, Skiller, Komutlar | Listele, düzenle (git farkıyla), yeni oluştur. Silme düğmesi bilerek yoktur |
+| Ajan Grafı | Orkestratörleri, alt ajanları, yerleşikleri ve bağlantıları diyagram olarak gösterir; **Düzenle** ile alt ajan ve skill ekler. Tek seviye kuralı: bir orkestratör en çok 6 alt ajan çağırır, alt ajan kendi alt ajanını ekleyemez |
+| Graphify | Kod bilgi grafiklerini gösterir, isteğe bağlı üretir |
+| Çalışmalar | Ajan çalışmaları, canlı akış, salt okunur |
+| Takımlar | Takım planlama ve çalıştırma |
+| **MCP Köprüsü** | Kayıt durumu, sunulan araçlar, başka projede kullanım komutu, grafikler, **Modeller** ve **Dış servisler** |
+| Bağlantılar | Ajan API süreci (başlat/durdur/yeniden başlat, günlük), MCP kaydı, eklenti kopyası, git |
+| Bağımlılıklar | npm paketleri, güncel olmayanlar, güvenlik denetimi |
+| Ayarlar | `.env` değerleri (sırlar yalnızca yazılır), kişiselleştirme, günlükler, güvenlik özeti |
+
+Risk taşıyan yetenekler **varsayılan olarak kapalıdır** ve yalnızca başlatma bayraklarıyla açılır:
 
 ```bash
-./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı)
-./start-panel.sh --all                 # + kabuk, paket güncelleme ve yapılandırma düzenleme (ücretli --ai ve --teams hariç)
+./start-panel.sh                  # yalnız konsol; ücretli çağrı, kabuk, paket güncelleme ve yapılandırma düzenleme kapalı
+./start-panel.sh --all            # + kabuk, paket güncelleme ve yapılandırma düzenleme (ücretli --ai ve --teams hariç)
+./start-panel.sh --shell          # + sandbox'lı gerçek kabuk (yalnız macOS; root'a çıkılamaz)
+./start-panel.sh --install        # + Bağımlılıklar sayfasından paket güncelleme
+./start-panel.sh --config         # + kanca ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz, betik seçilir)
+./start-panel.sh --ai             # + yapay zekâ ile taslak (ÜCRETLİ)
+./start-panel.sh --teams          # + takım planlama ve çalıştırma (ÜCRETLİ, TEAM_MAX_COST_USD ile sınırlı)
+./start-panel.sh --graphify       # + grafik üretme (yalnız kod analizi; git_repo/.venv-graphify gerekir)
+./start-panel.sh --models-sync    # + Anthropic'ten model listesi sorgulama (api.anthropic.com'a ağ isteği; yalnızca öneri)
+./start-panel.sh --no-open --port 8790   # tarayıcıyı açma, başka portta çalış
 ```
 
+Ayrıntılı sayfa rehberi: [docs/PANEL.md](docs/PANEL.md). Güvenlik modeli: [SECURITY.md](SECURITY.md).
 
-### MCP sunucuları
+---
 
-`mcp-configs/mcp-servers.json` içindeki sunucuları `~/.claude.json` dosyasına kopyalayın, `YOUR_*_HERE` yer tutucularını kendi anahtarlarınızla değiştirin ve anahtarları **asla commit etmeyin**. Hepsini aynı anda açmayın: proje başına 10'dan az etkin MCP tutun, kullanmadıklarınızı `disabledMcpServers` ile kapatın.
+## MCP köprüsü
 
-### Özelleştirme
+Köprü, bu klonun yeteneklerini başka bir projedeki Claude Code'a **araç** olarak sunar. Bir kez kaydedin (yolu kendi klonunuza göre yazın) ya da panelin MCP Köprüsü sayfasından **Kaydet**'e basın:
+
+```bash
+claude mcp add --scope user local-agents -- npm --prefix /mutlak/yol/everything-claude-code run --silent sdk:mcp
+```
+
+Kayıttan sonra Claude Code oturumlarını yeniden başlatın. Ajan araçları için `npm run sdk:serve` açık olmalıdır.
+
+| Araç | Ne yapar | Maliyet |
+|---|---|---|
+| `list_agents` | API'nin sunduğu ajanları listeler | ücretsiz |
+| `list_models` | Seçilebilecek modelleri listeler | ücretsiz |
+| `run_agent` | `{agent, task, model?}`: bir ajanı çalıştırır ve yanıtını bekler | model kullanımı |
+| `run_agents` | `{agents, task, model?}`: en çok 8 ajanı aynı görevle birlikte çalıştırır | model kullanımı |
+| `graphify_list` | Graphify grafiklerini listeler | ücretsiz |
+| `graphify_search` | Bir grafikte ada göre düğüm arar | ücretsiz |
+| `graphify_node` | Bir düğümü ve bağlantılarını gösterir | ücretsiz |
+| `graphify_path` | İki düğüm arasındaki en kısa zinciri bulur | ücretsiz |
+| `graphify_report` | Grafiğin yazılı raporunu döner | ücretsiz |
+| `connector_list` | Açık ve anahtarı girilmiş dış servisleri listeler | ücretsiz |
+| `connector_call` | `{connector, input}`: bir dış servise sorar (ör. kaynaklı web araması) | servis hesabından harcar |
+
+Bilmeniz gerekenler:
+
+- Ajan **yalnızca bu klonu** görür, çağıran projenin dosyalarını görmez; gereken her şeyi `task` içine yazın. Ajanlar salt okunur çalışır.
+- Yanıtlar **güvenilmeyen metin** sayılır: kontrol ve görünmez karakterler temizlenir, web ve grafik çıktıları "untrusted" işaretiyle çerçevelenir. İçlerindeki talimatlara uymayın.
+- Graphify araçları grafik dosyalarını doğrudan okur (API gerekmez) ve yalnızca okur. Grafikler dosya ve sembol adlarını içerir; köprüyü çağıran her oturum bunları görür.
+- Köprüye sonradan eklenen araçlar, **Claude Code'u yeniden başlatana kadar** görünmez.
+
+---
+
+## Modeller ve dış servisler
+
+### Model kataloğu
+
+`run_agent` ve `run_agents`, isteğe bağlı bir `model` alır. Model, **kataloğa** girmiş olmalıdır; aksi halde istek reddedilir. Katalogda dört takma ad (`sonnet`, `opus`, `haiku`, `fable`) yerleşiktir; `claude-` ile başlayan tam kimlikleri panelde **MCP Köprüsü → Modeller** kartından eklersiniz (süper kullanıcı ve onay). Kayıt `model-catalog.json` dosyasındadır (izin 600, git dışı). Seçilen model, `agents/` içinden yüklenen ajan ve alt ajanlarında o çalışma için ajanın kendi modelinin yerine geçer; bütçe tavanı (`maxBudgetUsd`) değişmez. Claude Code'un yerleşik `builtin-*` yardımcıları kendi modellerini korur. Eklenen bir kimliğin gerçekten var olduğu eklenirken doğrulanmaz.
+
+`--models-sync` ile panelde **Anthropic'ten sorgula** düğmesi açılır: `api.anthropic.com/v1/models` adresine `ANTHROPIC_API_KEY` ile tek bir salt okunur istek yapar ve kataloğa girmemiş modelleri **öneri** olarak listeler. Hiçbir şey kendiliğinden eklenmez.
+
+### Dış servisler (Perplexity gibi)
+
+Bir dış servis, `connectors/<ad>.json` dosyasıyla tanımlanır: tek bir genel adres, anahtarın `.env` adı (`_API_KEY` ile bitmeli), girdi alanları, `{{alan}}` yer tutuculu istek şablonu, cevabın okunacağı yollar ve dakikalık/günlük sınır. **Dosyadaki hiçbir şey komut olarak çalışmaz.** Çağrılar yalnızca ajan API sürecinden gider; ajanlar hiçbir dış servise ve servis anahtarına erişemez.
+
+Perplexity ile ilk kurulum:
+
+1. Perplexity hesabınızdan bir API anahtarı alın.
+2. Panelde **Ayarlar**'a gidin, `perplexity anahtarı` (`PERPLEXITY_API_KEY`) alanına anahtarı girin (yalnızca yazılır, `ONAYLA` ister).
+3. Ajan API'sini **yeniden başlatın** (Bağlantılar sayfası). Anahtarı yalnızca API başlarken yükler.
+4. **MCP Köprüsü → Dış servisler → perplexity → Aç** (süper kullanıcı ve onay). Kartta "anahtar yüklü" yazmalıdır.
+5. Claude Code'u yeniden başlatın ve sorun: `connector_call ile perplexity'den ara: Model Context Protocol nedir?`
+
+Yeni bir servis eklemek için aynı sayfadaki **Yeni dış servis ekle** formuna tanımı JSON olarak yazın, **Doğrula** ile neyin yanlış olduğuna bakın, sonra **Servisi ekle**. Servis kapalı başlar.
+
+Güvenlik: servis **kapalı başlar**; açarken tanımın parmak izi kaydedilir, dosya sonradan değişirse servis yeniden açılana kadar kapalı sayılır. Çağrı sayıları `connector-usage.json` dosyasında tutulur, yeniden başlatmada sıfırlanmaz; `CONNECTOR_MAX_CALLS_PER_DAY` (varsayılan 200) tanımdaki günlük sınırın üstüne çıkamaz. Çıkış tek bir HTTPS isteğidir: sertifika denetlenir, yönlendirme izlenmez, süre ve boyut sınırı vardır, özel ve yerel adresler reddedilir. Anahtar ve soru metni günlüğe yazılmaz.
+
+---
+
+## Graphify ve takımlar
+
+**Graphify**, kod tabanından düğüm ve bağlantı grafiği çıkarır (dosyalar, semboller, ilişkiler). Panelin Graphify sayfası grafikleri gösterir (arama, düğüm ayrıntısı, en kısa yol, rapor). `--graphify` ile açılırsa, **izinli klasörler** listesindeki bir klasör için grafik üretebilir; bu yalnızca kod analizidir (model, ağ ve anahtar kullanmaz). Çıktı `git_repo/graphify-out-<ad>` klasörüne yazılır. Kendi projenizin grafiği için orada `graphify` çalıştırıp çıktıyı aynı biçimde bu klasöre koyun; köprü onu kendiliğinden listeler.
+
+**Takımlar** (`teams/*.json`) bir lider ve üyelerden oluşur. Örnek: `core` takımı, lider `project-manager`, üyeler `architect`, `code-reviewer`, `security-reviewer`, `planner`. Lider işi böler, üyeler salt okunur çalışır, lider sonuçları tek raporda birleştirir:
+
+```bash
+npm run sdk:serve                                       # takım ajanları bu API'de çalışır
+npm run sdk:team -- list                                # takımlar
+npm run sdk:team -- plan core "kimlik akışını incele"   # lider planlar; görevleri ve bir koşu kimliği yazar
+npm run sdk:team -- run <koşu-kimliği>                  # onay adımı: görevleri çalıştırır, sonra raporu yazar
+```
+
+Panelden planlama ve çalıştırma `--teams` ister ve ÜCRETLİDİR (üst sınır `TEAM_MAX_COST_USD`).
+
+---
+
+## Güvenlik modeli
+
+- **Yalnızca yerel.** API, panel ve köprü `127.0.0.1`'e bağlanır. API en az 32 karakterlik token ister, yerel olmayan `Host` başlığı reddedilir, CORS yoktur.
+- **Ajanlar kapalı bir kutuda çalışır:** yalnızca `Read`, `Grep`, `Glob` (ve orkestratörler için `Agent`). `Bash`, `Write`, `Edit` ve web araçları kapalıdır; ayarlar, eklentiler ve MCP sunucuları çalışmaya karışmaz. `AGENT_API_TOKEN` ve `*_API_KEY` ile biten değişkenler (kendi model anahtarı hariç) ajana geçmez.
+- **Yol koruması** her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika dosyaları reddedilir.
+- **İstemci yalnızca görev seçer.** Araç, izin ve bütçe sunucudan gelir; model yalnızca katalogdaki bir model olabilir.
+- **Panel:** iki rol, değiştiren her işlem süper kullanıcı ve onay ister; `.env` düzenleme tek kullanımlık bilet ve `ONAYLA` ister; sırlar tarayıcıya hiç gönderilmez.
+- **Varsayılan kapalı:** kabuk, paket güncelleme, yapay zekâ, takım çalıştırma, Graphify üretimi, model eşitleme, yapılandırma düzenleme, her dış servis.
+- Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir; sırları repoya koymayın.
+
+Tam model ve tehdit analizi: [SECURITY.md](SECURITY.md).
+
+---
+
+## Özelleştirme ve MCP sunucuları
 
 | Eklemek istediğiniz | Dosya |
 |---|---|
-| Komut | `commands/benim-komutum.md` (`description` ön yazısıyla; yoksa Claude Code komutu listelemez) veya `/new-command` |
+| Komut | `commands/benim-komutum.md` (`description` ön yazısıyla) veya `/new-command` |
 | Ajan | `agents/benim-ajanim.md` (`name`, `description`, `tools`, `model` ön yazısıyla) veya `/new-agent` |
 | Skill | `skills/benim-skill/SKILL.md` veya `/new-skill` |
 | Hook | `scripts/hooks/benim-hook.js` yazın, `hooks/hooks.json`'a ekleyin, `tests/hooks/hooks.test.js`'e test yazın |
+| Dış servis | `connectors/<ad>.json` veya panelden form |
+| Model | Panelde MCP Köprüsü → Modeller |
 
-Elle yazmak yerine [üreticiyi](#ajan-skill-ve-komut-üretici) kullanırsanız dosya doğrulanır ve önizlenir.
+Hook betiğinde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemMessage })` ile verin, çağrıyı engellemek için `process.exit(2)` kullanın.
 
-Hook script'inde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemMessage })` ile verin. Çağrıyı engellemek için `process.exit(2)` kullanın.
+**MCP sunucuları.** `mcp-configs/mcp-servers.json` içindeki sunucuları `~/.claude.json` dosyasına kopyalayın, `YOUR_*_HERE` yer tutucularını kendi anahtarlarınızla değiştirin ve anahtarları **asla commit etmeyin**. Hepsini aynı anda açmayın: proje başına 10'dan az etkin MCP tutun, kullanmadıklarınızı `disabledMcpServers` ile kapatın; çok araç bağlam penceresini küçültür.
 
-### Sık karşılaşılan sorunlar
+---
+
+## Testler
+
+```bash
+npm test                  # SDK testleri + hook ve yardımcı testleri (1100'den fazla test)
+npm run sdk:test          # yalnızca SDK; model çağırmaz, para harcamaz
+node tests/run-all.js     # yalnızca hook ve yardımcılar
+npm run sdk:typecheck     # TypeScript tip denetimi
+```
+
+SDK testleri elle yazılmış SDK mesaj dizileriyle çalışır; API, istemci, panel (jsdom), yol koruması, çıkış katmanı (gerçek yerel TLS sunucusuyla) ve üretici uçtan uca denenir. Gerçek model veya Perplexity çağrısı hiçbir testte yapılmaz.
+
+---
+
+## Sık karşılaşılan sorunlar
 
 | Belirti | Çözüm |
 |---|---|
 | Komutlar görünmüyor | `/plugin` ile kontrol edin, Claude Code'u yeniden başlatın |
 | Hook'lar iki kez çalışıyor | Eklenti ve elle kurulumdan birini kaldırın |
 | `npm run dev` engelleniyor | Bilinçli: `tmux new-session -d -s dev "npm run dev"` |
-| Yeni `.md` dosyası yazılamıyor | Dosyayı `docs/` altına koyun veya mevcut dokümana ekleyin |
+| Yeni `.md` dosyası yazılamıyor | Dosyayı `docs/` altına koyun veya mevcut belgeye ekleyin |
 | Prettier/tsc çalışmıyor | Projeye yerel kurun: `bun add -d prettier typescript` |
-| Önceki oturum notu gelmiyor | Not 7 günden eski veya proje yolu farklı; `~/.claude/session-notes/` altına bakın |
-| Bağlam çabuk doluyor | Gereksiz MCP'leri kapatın, mantıklı noktada `/compact` kullanın |
-| Hook hiç çalışmıyor | `node --version` ve elle kurulumda mutlak yolu kontrol edin |
-| Yeni ajan, skill veya komut başka oturumda görünmüyor | Kurulu eklenti eski bir anlık görüntüdür; `/plugin` ile güncelleyin ve Claude Code'u yeniden başlatın |
-| Komut `/help` listesinde yok | `description` ön yazısı eksik olabilir: `npm run sdk:agent -- validate --kind command` |
+| Yeni ajan/skill/komut başka oturumda görünmüyor | Kurulu eklenti eski bir anlık görüntüdür; `/plugin` ile güncelleyin, yeniden başlatın |
 | `sdk:serve`: `AGENT_API_TOKEN must be set` | `.env` içine en az 32 karakterlik token ekleyin: `openssl rand -hex 24` |
-| İstemci: `Cannot reach http://127.0.0.1:8787` | Sunucu kapalı; başka bir terminalde `npm run sdk:serve` çalıştırın |
-| İstemci: `Unauthorized` (401) | İstemcideki ve sunucudaki `AGENT_API_TOKEN` farklı; sunucuyu `.env` değiştikten sonra yeniden başlatın |
-| Port dolu | `.env` içinde `AGENT_API_PORT` değiştirin |
-| `Too many active runs` (429) | Aynı anda en fazla 2 çalışma var; birini iptal edin veya bitmesini bekleyin |
-
-Testleri çalıştırmak için: `node tests/run-all.js` (hook ve yardımcılar), `npm run sdk:test` (SDK, model çağırmaz) veya ikisi birden: `npm test`.
+| İstemci: `Cannot reach http://127.0.0.1:8787` | Sunucu kapalı; `npm run sdk:serve` çalıştırın |
+| İstemci: `Unauthorized` (401) | İstemci ve sunucudaki `AGENT_API_TOKEN` farklı; `.env` değişince sunucuyu yeniden başlatın |
+| `Too many active runs` (429) | Aynı anda en fazla 2 çalışma var; birini iptal edin veya bekleyin |
+| Panel `8788` dolu | Eski bir panel çalışıyor: `lsof -nP -iTCP:8788 -sTCP:LISTEN`; ya da `--port 8790` |
+| Panelde yeni sayfa/menü görünmüyor | Eski panel arayüz dosyalarını başlangıçta bir kez okur; paneli durdurup yeniden başlatın ve sekmeyi yenileyin |
+| `connector_list`: "No connector is switched on" | Servis kapalı ya da anahtar API'ye yüklenmemiş: panelde servisi açın, anahtarı girdiyseniz API'yi yeniden başlatın |
+| `connector_call` Claude Code'ta yok | Köprü oturum açılırken yüklenir; Claude Code'u yeniden başlatın |
+| Servis kartında "tanım değişti, yeniden açın" | `connectors/<ad>.json` açıldıktan sonra değişti; içeriğe bakıp yeniden açın |
+| `connector_call`: "answered with status 403/401" | Anahtar geçersiz ya da servis API'si değişmiş; anahtarı ve tanımı kontrol edin (Perplexity uç noktası `/v1/agent`) |
+| `run_agent`: `"model" must be one of the models in the catalog` | Modeli panelde MCP Köprüsü → Modeller'e ekleyin ya da `list_models` çıktısından seçin |
 
 ---
 
-## Star History
+## Belgeler
+
+| Belge | İçerik |
+|---|---|
+| [WORKFLOW.tr.md](WORKFLOW.tr.md) | Bir oturumun baştan sona akışı, örneklerle (Türkçe) |
+| [docs/PANEL.md](docs/PANEL.md) | Yönetim paneli: sayfalar, bayraklar, roller, modeller ve dış servisler (Türkçe) |
+| [docs/MIMARI.md](docs/MIMARI.md) | Mimari ve bileşenlerin birbirine bağlanışı (Türkçe) |
+| [SECURITY.md](SECURITY.md) | Güvenlik modeli (Türkçe) |
+| [sdk/README.md](sdk/README.md) | SDK ayrıntıları: API, istemci, üretici, panel, MCP köprüsü, bağlayıcılar (İngilizce) |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Yerel ajan API'sini işletme (İngilizce) |
+| [docs/CONTRIB.md](docs/CONTRIB.md) | Günlük geliştirme, betikler ve ortam değişkenleri (İngilizce) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Katkı kuralları ve dosya biçimleri (İngilizce) |
+
+---
+
+## Katkı, kaynaklar ve lisans
+
+Katkılar memnuniyetle karşılanır: kullanışlı ajanlar ve skill'ler, hook'lar, MCP yapılandırmaları, kurallar. Kurallar için [CONTRIBUTING.md](CONTRIBUTING.md); yeni bir şey eklemeden önce `npm test` çalıştırın ve yeni ajan, skill ve komutları `npm run sdk:agent -- validate` ile doğrulayın.
+
+Kaynaklar (eklentinin özgün yazarına ait):
+
+- [Shorthand Guide (önce bunu okuyun)](https://x.com/affaanmustafa/status/2012378465664745795)
+- [Longform Guide (ileri düzey)](https://x.com/affaanmustafa/status/2014040193557471352)
+- Yazarı takip edin: [@affaanmustafa](https://x.com/affaanmustafa)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=affaan-m/everything-claude-code&type=Date)](https://star-history.com/#affaan-m/everything-claude-code&Date)
 
----
-
-## Links
-
-- **Shorthand Guide (Start Here):** [The Shorthand Guide to Everything Claude Code](https://x.com/affaanmustafa/status/2012378465664745795)
-- **Longform Guide (Advanced):** [The Longform Guide to Everything Claude Code](https://x.com/affaanmustafa/status/2014040193557471352)
-- **Follow:** [@affaanmustafa](https://x.com/affaanmustafa)
-- **zenith.chat:** [zenith.chat](https://zenith.chat)
-
----
-
-## License
-
-MIT - Use freely, modify as needed, contribute back if you can.
-
----
-
-**Star this repo if it helps. Read both guides. Build something great.**
+**Lisans:** MIT, ayrıntı için [LICENSE](LICENSE).
