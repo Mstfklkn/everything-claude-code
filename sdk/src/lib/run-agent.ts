@@ -3,6 +3,8 @@ import { query, type AgentDefinition, type Options, type SDKMessage } from '@ant
 
 import { DEFAULT_OPTIONS, type AgentRunOptions } from '../config/defaults.ts'
 import { createPathGuard } from '../hooks/path-guard.ts'
+import type { BoardAccess } from '../services/board.ts'
+import { BOARD_SERVER_NAME, BOARD_TOOL_NAMES, boardServer } from './board-tools.ts'
 import { loadAgentDefinition } from '../subagents/load-md.ts'
 import { summarizeMessage, type AgentMessage } from './messages.ts'
 
@@ -76,11 +78,13 @@ export function selectSubagents(names: readonly string[], dir: string = AGENTS_D
 export function buildOptions(
   overrides: Partial<AgentRunOptions> = {},
   abortController?: AbortController,
+  board?: BoardAccess,
 ): Options {
   const merged = { ...DEFAULT_OPTIONS, ...overrides }
+  const allowed = [...merged.allowedTools, ...(board ? BOARD_TOOL_NAMES : [])]
   return {
-    tools: [...merged.allowedTools],
-    allowedTools: [...merged.allowedTools],
+    tools: allowed,
+    allowedTools: allowed,
     disallowedTools: DENIED_TOOLS,
     permissionMode: merged.permissionMode,
     maxTurns: merged.maxTurns,
@@ -91,7 +95,7 @@ export function buildOptions(
     env: agentEnv(),
     settingSources: [],
     strictMcpConfig: true,
-    mcpServers: {},
+    mcpServers: board ? { [BOARD_SERVER_NAME]: boardServer(board) } : {},
     plugins: [],
     agents: selectSubagents(merged.subagents, AGENTS_DIR, merged.subagentModel),
     hooks: {
@@ -111,6 +115,8 @@ export interface StreamAgentInput {
   readonly prompt: string
   readonly overrides?: Partial<AgentRunOptions>
   readonly signal?: AbortSignal
+  /** The notice board of the batch this run belongs to, when it may talk to the other runs. */
+  readonly board?: BoardAccess
 }
 
 /** Runs one agent session and yields client-safe messages as they arrive. */
@@ -129,7 +135,7 @@ export async function* streamAgent(
     const run = deps.query ?? query
     for await (const message of run({
       prompt,
-      options: buildOptions(input.overrides, controller),
+      options: buildOptions(input.overrides, controller, input.board),
     })) {
       yield* summarizeMessage(message)
     }

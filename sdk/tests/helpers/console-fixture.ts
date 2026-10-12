@@ -167,6 +167,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     getBatch: async () => batch({}),
     cancelBatch: async () => (calls.push('cancelBatch'), batch({ status: 'cancelled' })),
     streamBatchEvents: async function* () {},
+    startBatchItems: async () => { throw new Error('not used') },
+    getBatchBoard: async () => [],
   }
 
   const apiService: ApiService = {

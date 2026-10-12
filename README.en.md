@@ -349,7 +349,7 @@ After registering, restart your Claude Code sessions. For the agent tools `npm r
 | `list_agents` | Lists the agents the API offers | free |
 | `list_models` | Lists the models a run may use | free |
 | `run_agent` | `{agent, task, model?}`: runs an agent and waits for its answer | model usage |
-| `run_agents` | `{agents, task, model?}`: runs up to 8 agents on the same task at once | model usage |
+| `run_agents` | `{agents, task}` or `{items: [{agent, task}]}`, plus `goal?`, `talk?`, `model?`: runs up to 8 agents at once, on one task or one each; `talk` lets up to 5 of them leave notes for each other | model usage |
 | `graphify_list` | Lists the Graphify graphs | free |
 | `graphify_search` | Finds nodes of a graph by name | free |
 | `graphify_node` | Shows one node and its connections | free |

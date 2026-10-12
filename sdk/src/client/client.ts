@@ -1,5 +1,6 @@
 import type { Run, RunSummary } from '../repositories/run-repo.ts'
 import type { Batch } from '../services/batch-service.ts'
+import type { BoardMessage } from '../services/board.ts'
 import type { ClientEvent } from './format.ts'
 import { parseSse } from './sse.ts'
 
@@ -19,6 +20,19 @@ export interface StartRunOptions {
   /** A model of the catalog to use instead of the agent's own (see ModelClient.listModels). */
   readonly model?: string
   readonly signal?: AbortSignal
+}
+
+export interface StartBatchOptions extends StartRunOptions {
+  /** One goal for the whole batch; every item gets it in front of its own task. */
+  readonly goal?: string
+  /** Lets the runs leave notes for each other on a shared board (at most 5 items). */
+  readonly talk?: boolean
+}
+
+export interface BatchItemInput {
+  readonly agent: string
+  readonly task: string
+  readonly model?: string
 }
 
 export interface ModelInfo {
@@ -66,7 +80,11 @@ export interface AgentClient {
 /** The batch calls, kept apart so that clients that only run single agents need not provide them. */
 export interface BatchClient {
   /** Starts the same task on several agents at once. */
-  startBatch(agents: readonly string[], task: string, options?: StartRunOptions): Promise<Batch>
+  startBatch(agents: readonly string[], task: string, options?: StartBatchOptions): Promise<Batch>
+  /** Starts several agents at once, each with its own task. */
+  startBatchItems(items: readonly BatchItemInput[], options?: StartBatchOptions): Promise<Batch>
+  /** The notes the runs of a batch started with `talk` left for each other. */
+  getBatchBoard(id: string): Promise<readonly BoardMessage[]>
   getBatch(id: string): Promise<Batch>
   /** Cancels every run of the batch that is still active. */
   cancelBatch(id: string): Promise<Batch>
@@ -162,6 +180,16 @@ async function* streamEventsAt(
 }
 
 /** HTTP client for the local agent API. Throws ClientError on any failure. */
+function postBatch(transport: Transport, shape: Readonly<Record<string, unknown>>, opts: StartBatchOptions): Promise<Batch> {
+  const extras = { ...(opts.model !== undefined && { model: opts.model }), ...(opts.goal !== undefined && { goal: opts.goal }), ...(opts.talk !== undefined && { talk: opts.talk }) }
+  return transport.call<Batch>('/batches', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...shape, wait: opts.wait === true, ...extras }),
+    signal: opts.signal,
+  })
+}
+
 export function createClient(options: ClientOptions): FullClient {
   const transport = createTransport(options)
   const runPath = (id: string) => `/runs/${encodeURIComponent(id)}`
@@ -179,13 +207,9 @@ export function createClient(options: ClientOptions): FullClient {
         body: JSON.stringify({ task, wait: opts.wait === true, ...(opts.model !== undefined && { model: opts.model }) }),
         signal: opts.signal,
       }),
-    startBatch: (agents, task, opts = {}) =>
-      transport.call<Batch>('/batches', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ agents, task, wait: opts.wait === true, ...(opts.model !== undefined && { model: opts.model }) }),
-        signal: opts.signal,
-      }),
+    startBatch: (agents, task, opts = {}) => postBatch(transport, { agents, task }, opts),
+    startBatchItems: (items, opts = {}) => postBatch(transport, { items }, opts),
+    getBatchBoard: (id) => transport.call<readonly BoardMessage[]>(`/batches/${encodeURIComponent(id)}/board`),
     getBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`),
     cancelBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     streamBatchEvents: (id, signal) => streamEventsAt(transport, `/batches/${encodeURIComponent(id)}/events`, signal),

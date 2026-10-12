@@ -156,6 +156,8 @@ test('run_agents appears only for a client that can run batches, and returns one
     getBatch: async () => batch,
     cancelBatch: async () => batch,
     streamBatchEvents: async function* () {},
+    startBatchItems: async () => batch,
+    getBatchBoard: async () => [],
   }
 
   const plain = await connect(fakeClient())
@@ -171,4 +173,50 @@ test('run_agents appears only for a client that can run batches, and returns one
 
   const tooMany = await mcp.callTool({ name: 'run_agents', arguments: { agents: Array.from({ length: 9 }, (_, i) => `a-${i}`), task: 'x' } }).catch((e) => e)
   assert.ok(tooMany instanceof Error || (tooMany as { isError?: boolean }).isError === true)
+})
+
+test('run_agents takes a different task per agent, a shared goal and talk, and shows the board', async () => {
+  const batch = { id: 'b2', createdAt: 1, status: 'succeeded' as const, items: [{ agent: 'planner', task: 't', runId: 'r1', status: 'succeeded' as const, result: 'done' }] }
+  const calls: unknown[][] = []
+  const batchClient = {
+    ...fakeClient(),
+    startBatch: async () => batch,
+    startBatchItems: async (...args: unknown[]) => (calls.push(args), batch),
+    getBatch: async () => batch,
+    cancelBatch: async () => batch,
+    streamBatchEvents: async function* () {},
+    getBatchBoard: async () => [{ seq: 1, agent: 'planner', text: 'api is v2', at: 1 }],
+  }
+  const mcp = await connect(batchClient)
+  const result = await mcp.callTool({ name: 'run_agents', arguments: { items: [{ agent: 'planner', task: 'one' }, { agent: 'architect', task: 'two' }], goal: 'G', talk: true } })
+  assert.equal((result as { isError?: boolean }).isError, undefined)
+  assert.deepEqual(calls[0][0], [{ agent: 'planner', task: 'one' }, { agent: 'architect', task: 'two' }])
+  assert.match(JSON.stringify(calls[0][1]), /"goal":"G"/)
+  assert.match(textOf(result), /## Board/)
+  assert.match(textOf(result), /"agent":"planner","text":"api is v2"/)
+
+  const neither = await mcp.callTool({ name: 'run_agents', arguments: { talk: true } })
+  assert.equal((neither as { isError?: boolean }).isError, true)
+  const both = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', items: [{ agent: 'planner', task: 'y' }] } })
+  assert.equal((both as { isError?: boolean }).isError, true)
+  const tooManyTalking = await mcp.callTool({ name: 'run_agents', arguments: { items: Array.from({ length: 6 }, (_, i) => ({ agent: `a-${i}`, task: 't' })), talk: true } })
+  assert.equal((tooManyTalking as { isError?: boolean }).isError, true)
+})
+
+test('run_agents still returns the answers when the board cannot be read', async () => {
+  const batch = { id: 'b3', createdAt: 1, status: 'succeeded' as const, items: [{ agent: 'planner', task: 't', runId: 'r1', status: 'succeeded' as const, result: 'done' }] }
+  const failingBoardClient = {
+    ...fakeClient(),
+    startBatch: async () => batch,
+    startBatchItems: async () => batch,
+    getBatch: async () => batch,
+    cancelBatch: async () => batch,
+    streamBatchEvents: async function* () {},
+    getBatchBoard: async () => { throw new Error('gone') },
+  }
+  const mcp = await connect(failingBoardClient)
+  const result = await mcp.callTool({ name: 'run_agents', arguments: { agents: ['planner'], task: 'x', talk: true } })
+  assert.equal((result as { isError?: boolean }).isError, undefined)
+  assert.match(textOf(result), /## planner \(succeeded\)\ndone/)
+  assert.match(textOf(result), /## Board\n\(unavailable\)/)
 })

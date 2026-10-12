@@ -11,7 +11,7 @@ export const MCP_TOOLS: readonly McpToolInfo[] = [
   { name: 'list_agents', group: 'agents', summary: 'API\'nin sunduğu ajanları listeler.', cost: 'free' },
   { name: 'list_models', group: 'agents', summary: 'Bir çalıştırmada seçilebilecek modelleri listeler (takma adlar ve panelden eklenenler).', cost: 'free' },
   { name: 'run_agent', group: 'agents', summary: 'Bir ajanı görevle çalıştırır ve yanıtını bekler; isteğe bağlı model seçilebilir (salt okunur, birkaç dakika sürebilir).', cost: 'model' },
-  { name: 'run_agents', group: 'agents', summary: 'En çok 8 ajanı aynı görevle birlikte çalıştırır, her ajan için bir blok döner.', cost: 'model' },
+  { name: 'run_agents', group: 'agents', summary: 'En çok 8 ajanı birlikte çalıştırır (ortak görev ya da her ajana ayrı görev); isteğe bağlı ortak hedef ve ajanlar arası not panosu. Her ajan için bir blok döner.', cost: 'model' },
   { name: 'connector_list', group: 'connectors', summary: 'Açık ve anahtarı girilmiş dış servisleri (web araması gibi) ve her birinin girdisini listeler.', cost: 'free' },
   { name: 'connector_call', group: 'connectors', summary: 'Bir dış servise sorar (ör. kaynaklı web araması). Servisin hesabından harcar; dakikada ve günde sınırlıdır.', cost: 'service' },
   { name: 'graphify_list', group: 'graphify', summary: 'Graphify grafiklerini listeler.', cost: 'free' },

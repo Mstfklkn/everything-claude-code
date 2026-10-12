@@ -349,7 +349,7 @@ Kayıttan sonra Claude Code oturumlarını yeniden başlatın. Ajan araçları i
 | `list_agents` | API'nin sunduğu ajanları listeler | ücretsiz |
 | `list_models` | Seçilebilecek modelleri listeler | ücretsiz |
 | `run_agent` | `{agent, task, model?}`: bir ajanı çalıştırır ve yanıtını bekler | model kullanımı |
-| `run_agents` | `{agents, task, model?}`: en çok 8 ajanı aynı görevle birlikte çalıştırır | model kullanımı |
+| `run_agents` | `{agents, task}` ya da `{items: [{agent, task}]}`, ayrıca `goal?`, `talk?`, `model?`: en çok 8 ajanı birlikte çalıştırır, ya ortak görevle ya da her birine ayrı görevle; `talk` ile en çok 5 ajan birbirine not bırakabilir | model kullanımı |
 | `graphify_list` | Graphify grafiklerini listeler | ücretsiz |
 | `graphify_search` | Bir grafikte ada göre düğüm arar | ücretsiz |
 | `graphify_node` | Bir düğümü ve bağlantılarını gösterir | ücretsiz |

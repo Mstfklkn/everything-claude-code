@@ -2,10 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
 
+import { BOARD_TOOL_NAMES } from '../lib/board-tools.ts'
 import { defaultLog, type LogFn } from '../lib/logger.ts'
 
 /** Tools that carry no file path. Every other tool is denied (fail closed). */
-const PATHLESS_TOOLS: readonly string[] = ['Agent', 'Task']
+const PATHLESS_TOOLS: readonly string[] = ['Agent', 'Task', ...BOARD_TOOL_NAMES]
 
 const SENSITIVE_NAMES: readonly RegExp[] = [
   /^\.env/, // .env, .env.local, .env-local, .env~, .envrc

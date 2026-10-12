@@ -38,6 +38,8 @@ const fakeClient: AgentClient & BatchClient = {
   getBatch: async () => BATCH,
   cancelBatch: async () => ({ ...BATCH, status: 'cancelled' as const }),
   streamBatchEvents: async function* () {},
+  startBatchItems: async () => { throw new Error('not used') },
+  getBatchBoard: async () => [],
 }
 
 function listen(client?: AgentClient, extra: object = {}): Promise<{ server: Server; base: string }> {
