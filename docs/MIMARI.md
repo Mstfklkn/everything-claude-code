@@ -13,12 +13,15 @@ Bu belge projenin mimarisini, bileşenlerin birbirine nasıl bağlandığını v
 
 ```
 everything-claude-code/
-├── agents/        10 alt ajan (planner, architect, tdd-guide, code-reviewer, ...)
+├── agents/        11 alt ajan (planner, architect, tdd-guide, code-reviewer, project-manager, review-board, ...)
 ├── commands/      18 slash komutu (/plan, /tdd, /verify, /code-review, ...)
 ├── skills/        11 beceri (backend, frontend, güvenlik, TDD, sürekli öğrenme, ...)
 ├── rules/         8 her zaman geçerli kural (kodlama stili, git, test, güvenlik, ...)
 ├── contexts/      3 çalışma bağlamı (dev, research, review)
 ├── hooks/         hooks.json + hafıza kalıcılığı + stratejik compact
+├── teams/         Takım tanımları (JSON): lider ve üyeler; koşular .team-runs/ içine yazılır
+├── logs/          SDK süreçlerinin JSON satır günlükleri (git dışı, çalışırken oluşur)
+├── git_repo/      Graphify: graphify-web sitesi, üretilmiş grafikler, izinli klasör listesi
 ├── mcp-configs/   MCP sunucu kataloğu
 ├── scripts/       Hook betikleri (Node.js) ve paket yöneticisi yardımcıları
 ├── sdk/           TypeScript SDK katmanı (aşağıya bakın)
@@ -43,16 +46,19 @@ Akış kabaca şöyledir: komut bir ajanı çağırır, ajan gerekirse bir becer
 
 ```
 sdk/src/
-├── lib/         Ortak ajan çalıştırma döngüsü (run-agent), mesaj ve log yardımcıları
+├── lib/         Ortak ajan çalıştırma döngüsü (run-agent), mesaj yardımcıları ve log sistemi (logger, log-file, log-redact, secret-patterns)
 ├── registry/    Yerleşik ve diskten okunan ajan kayıtları
-├── repositories/ Çalıştırma kayıtlarının saklanması (repository deseni)
+├── repositories/ Çalıştırma kayıtlarının saklanması (repository deseni): bellekte ve diskte (.runs/, yeniden başlatmada okunur)
+├── services/    Çalıştırma ve toplu iş servisleri (kuyruk, eşzamanlılık, iptal)
+├── subagents/   Ajan Markdown dosyalarını okuma ve alt ajan tanımları
+├── teams/       Takım koşucusu: lider planlar, üyeler görev yürütür (salt okunur); ajanlar API üzerinde çalışır (remote-runs.ts)
 ├── config/      Varsayılanlar ve proje ayarları
 ├── hooks/       Path guard (araçları depo içine hapseder, gizli dosyaları reddeder)
 ├── server/      Agent API (Bearer token, hız sınırı, SSE akışı)
 ├── client/      API istemcisi ve CLI
 ├── mcp/         MCP sunucusu (ajanları araç olarak sunar)
 ├── generator/   Ajan/komut/beceri üretici: şema, lint, diff, güvenli yazma
-└── manage/      Yönetim paneli: ayarlar, öğeler, bağımlılıklar, terminal, yönetici rotaları
+└── manage/      Yönetim paneli: auth/ (giriş), admin/ (yönetici rotaları), settings/, deps/, terminal/, graphify/, teams/, logs/ (günlük yazma ve okuma), ui/ (düz JS arayüzü)
 ```
 
 ### 4.1 Giriş noktaları

@@ -42,17 +42,21 @@ Every script, the dependencies and common npm problems are described in [npm ref
 | `src/hooks/` | `path-guard.ts`, the `PreToolUse` hook that confines file tools to the repo |
 | `src/registry/` | Server-side allow-list of agents the API may run |
 | `src/server/` | HTTP server: router, middleware (auth, host check, rate limit, body), routes, SSE |
-| `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus) and the in-memory run store |
+| `src/services/`, `src/repositories/` | Run lifecycle (service, executor, event bus, batches and their event stream) and the run stores: in memory, and on disk (`run-file-repo.ts`, `from-env.ts`) |
 | `src/client/` | API client library and CLI |
 | `src/generator/` | Spec validation, rendering, lint, safe file writer, AI drafting, CLI |
 | `src/manage/` | Management console: item store, edit validation, server and routes |
+| `src/lib/log-*.ts`, `logger.ts` | The log system: `createLogger` (stderr and `logs/<source>-<day>.jsonl`), secret cleaning, rotation and pruning |
+| `src/manage/logs/` | `POST /api/log` (terminal events) and `GET /api/logs` (reading the files) |
+| `src/manage/auth/` | Sign-in: the two fixed accounts (`user`, `superuser`) and the rate-limited `POST /api/login` |
+| `src/manage/graphify/` | Graphify catalog, allowed folders, `browse.ts` (the folder picker's listing: folders of the project only), `assets.ts` + `web-pins.json` (the view's scripts are served only while their SHA-256 matches; `npm run sdk:graphify-pin` records new ones) and the generate routes |
 | `src/manage/admin/` | Administrator routes (settings, services, MCP, packages, overview), guard, alerts, wiring |
 | `src/manage/settings/` | `.env` schema, parser that keeps comments, atomic private writes |
 | `src/manage/services/` | Process manager, agent API service, MCP registration, git and plugin status, log redaction |
 | `src/manage/deps/` | npm facts (`outdated`, `audit`), job runner |
 | `src/manage/ui/` | The page: `index.html`, `css/` (tokens, layout, components), `js/` (core, ui kit, chrome, drawer, `views/`) as plain classic scripts |
-| `src/manage/terminal/` | Opt-in real shell: sandbox profile and self test, tickets, pseudo-terminal sessions, WebSocket gateway |
-| `src/teams/` | Team runner: plan validation, task scheduling, file store, prompts, runner, CLI |
+| `src/manage/terminal/` | Opt-in real shell: sandbox profile (privilege gateways, Apple Events, startup files, launch folders, the repository `.env`) and self test, tickets, pseudo-terminal sessions, WebSocket gateway |
+| `src/teams/` | Team runner: plan validation, task scheduling, file store, prompts, `runner.ts` (planning), `execution.ts` (running a plan: tasks, retries, report), `agent-run.ts` (one agent run), `remote-runs.ts` (runs on the agent API), CLI |
 | `src/mcp/` | MCP bridge: tool definitions, server, stdio entry point |
 | `src/agents/` | Example agent used by `npm run sdk:run` |
 | `tests/` | `node:test` suites; `tests/helpers/` holds the replay fixtures |
@@ -127,13 +131,15 @@ Run any script with `npm run <name>`. `npm test` is the one shortcut (no `run`).
 | Script | Runs | Notes |
 |---|---|---|
 | `npm test` | `npm run sdk:test && node tests/run-all.js` | SDK suite first, then the hook and utils tests. Stops at the first failing part |
+| `sdk:graphify-pin` | `tsx sdk/src/manage/graphify/pin-cli.ts` | Records the SHA-256 of the Graphify view's files (`git_repo/graphify-web/ui`) in `web-pins.json`. Run it after reading a change to them; the panel serves none of the files until the pins match |
+| `sdk:coverage` | `node scripts/sdk-coverage.js` | Line coverage of `sdk/src`: runs each test file alone with Node's native TypeScript support and adds the line hits up (`--min 80` fails below 80%, `--list N` shows the N lowest files). Node's own merged report and tsx both read far too low; see the comment at the top of the script |
 | `sdk:test` | `node --import tsx --test --test-timeout=30000 sdk/tests/*.test.ts` | Offline; each test times out after 30 s |
 | `sdk:typecheck` | `tsc -p tsconfig.json` | Type-checks `sdk/` (`noEmit`, nothing is written) |
 | `sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Local agent API, `127.0.0.1:8787` |
 | `sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Command-line client |
 | `sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generator (`new`, `edit`, `improve`, `validate`, `list`, `show`) |
 | `sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Management console, `127.0.0.1:8788`. Flags after `--`: `--allow-shell` (real shell, macOS), `--allow-install` (package updates) |
-| `sdk:team` | `tsx --env-file-if-exists=.env sdk/src/teams/main.ts` | Team runner CLI (in-process, no API server needed) |
+| `sdk:team` | `tsx --env-file-if-exists=.env sdk/src/teams/main.ts` | Team runner CLI. `plan` and `run` run their agents on the agent API (`npm run sdk:serve`, `AGENT_API_TOKEN` in `.env`), so the limits and the history of runs are in one place; `list`, `show`, `create` and `status` need no API |
 | `sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio; started by Claude Code |
 | `sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Example planner agent without the server |
 
@@ -146,7 +152,7 @@ Useful options:
 | `npm run --silent <name>` (or `-s`) | Suppresses npm's own `> package@1.0.0 script` banner. Required when stdout carries data, as for the MCP bridge |
 | `npm --prefix <dir> run <name>` | Runs a script of the project in `<dir>` from anywhere. The script runs with `<dir>` as its working directory, so `.env` is found there. The MCP registration uses it |
 | `node --import tsx --test sdk/tests/<name>.test.ts` | Runs one test file |
-| `node --import tsx --test --experimental-test-coverage sdk/tests/*.test.ts` | Test run with a coverage table |
+| `npm run sdk:coverage` | Reliable line coverage (about 98% today). Do not trust `--experimental-test-coverage` over all test files: it merges the processes wrongly and reads about 75% |
 
 ### Environment files
 
@@ -241,11 +247,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<id>/events
 ```
 
-Callable agents come from `src/registry/disk-registry.ts`, which reads the `agents/` folder on every request, so a new agent file appears in the API and the panel without a restart. Today that is 12 agents:
+Callable agents come from `src/registry/disk-registry.ts`, which reads the `agents/` folder on every request, so a new agent file appears in the API and the panel without a restart. Today that is 14 agents (11 repository agents and 3 Claude Code built-ins):
 
 | Group | Agents | How they run |
 |---|---|---|
-| Repository agents (`agents/*.md`) | architect, build-error-resolver, code-reviewer, doc-updater, e2e-runner, planner, refactor-cleaner, security-reviewer, tdd-guide | The agent's own file is loaded as a subagent. **Always with the read-only tool set**, whatever its file declares: Write, Edit and Bash are not available and the path guard denies them (7 of the 9 declare such tools, and the list shows a note for them). `planner` and `architect` keep hand-written prompts in `src/registry/agents.ts` |
+| Repository agents (`agents/*.md`) | architect, build-error-resolver, code-reviewer, doc-updater, e2e-runner, planner, project-manager, refactor-cleaner, review-board, security-reviewer, tdd-guide | The agent's own file is loaded as a subagent. **Always with the read-only tool set**, whatever its file declares: Write, Edit and Bash are not available and the path guard denies them (7 of the 9 declare such tools, and the list shows a note for them). `planner` and `architect` keep hand-written prompts in `src/registry/agents.ts` |
 | Claude Code built-ins | `builtin-explore`, `builtin-plan`, `builtin-general-purpose` | Claude Code's own Explore, Plan and general-purpose subagents, read-only. Checked live: they run inside the sandbox and the general-purpose agent has no shell |
 | Not offered | web-fetch, claude-code-guide, statusline-setup | They need web access, a shell or settings edits, which the sandbox removes, so the panel lists them as unavailable instead |
 
@@ -266,7 +272,7 @@ Runs are independent, so several can go at once. `AGENT_MAX_CONCURRENT` (1 to 8,
 - 64 KB body limit (the connection is closed on overflow). Rate limits: 120 req/min authenticated, plus a separate 20 req/min bucket for requests without a valid token.
 - At most `AGENT_MAX_CONCURRENT` (default 2) concurrent run slots and `AGENT_MAX_QUEUED` waiting runs, a 5 minute run timeout (10 for orchestrators) (the run fails at the deadline; its slot is freed once the agent actually stops), `wait: true` requests cancel their run if the client disconnects, at most 500 message events and 100k result characters per run, and the newest 200 runs are kept in memory.
 - Clients cannot choose tools, permission modes or models; they only send a task. Errors from the agent are logged on the server and clients see a generic message.
-- Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs live in memory and are lost on restart.
+- Known limits: a recursive `Grep` over the repo can still match inside secret files that are not git-ignored, so keep secrets out of the repo or git-ignored. Runs are written to `.runs/` (task texts and results with secret-looking text hidden, mode 600, 200 runs / 14 days) and read again after a restart; one that was active at the restart is shown as failed. The queue and batches are not kept.
 
 ## Command-line client
 
@@ -308,13 +314,20 @@ npm run sdk:manage -- --allow-install     # also package updates from the Depend
 
 To skip copying the address, `./start-panel.sh` (repo root; macOS and Linux) does what the README describes and opens the address for you: it checks for Node 22.9 or newer, runs `npm ci` only when `node_modules` is missing, creates `.env` from `.env.example` with a random `AGENT_API_TOKEN` only when there is none (mode 600, and only where git ignores it; an existing `.env` is never changed and no secret is printed), starts the panel and opens the address it prints. `--shell`, `--install`, `--ai`, `--teams` and `--config` map to `--allow-shell`, `--allow-install`, `--allow-ai`, `--allow-teams` and `--allow-config-edit` and are all off by default (`--all` turns on shell, install and config, never the paid `--ai` and `--teams`); `--no-open` leaves the browser alone; `--port N` sets `MANAGE_PORT`. If the port is taken it names the process (usually an old panel, which keeps serving its old page files until it is restarted) and stops without killing anything. Ctrl+C stops the panel and everything it started. The address (with its keys) is held in a mode 600 temporary file while the panel runs, and is passed to `open` as an argument, so it is briefly visible in `ps` on a shared machine; use `--no-open` there. Tests: `sdk/tests/start-script.test.ts` (fake `npm`, `node` and `open` under the system bash 3.2, plus one run of the real panel).
 
-It prints one address that carries up to three keys in the fragment (`#token=...&admin=...&shell=...`). Open that exact address. The page stores the keys in session storage and removes them from the address bar. Stopping the panel invalidates all of them.
+It prints a plain address (`http://127.0.0.1:8788/`, no key in it). Open it and sign in. The two accounts, `user` and `superuser`, take their password from `MANAGE_USER_PASSWORD` and `MANAGE_SUPERUSER_PASSWORD`; an account without one gets a random password for this start, printed once in the terminal that started the panel. The server keeps the session and sets an `HttpOnly`, `SameSite=Strict` cookie (8 hours); the page stores nothing secret. Stopping the panel ends every session.
 
-| Key | What it allows |
+| Role | What it allows |
 |---|---|
-| `token` | Everything that reads or edits agents, skills and commands, and runs |
-| `admin` | Reading and changing settings, starting and stopping the agent API, registering the MCP bridge, updating packages |
-| `shell` | Asking for a real shell (only exists with `--allow-shell`) |
+| `user` | Reading and editing agents, skills and commands, and running agents; the pages that only read |
+| `superuser` | Everything of `user`, and: reading and changing settings, starting and stopping the agent API, registering the MCP bridge, updating packages, the server log, Graphify folders and generation, running teams, and the real shell (only with `--allow-shell`) |
+
+The server checks the role on every request (403 for a `user` on an administrator route; a write on a session also needs the page's own `Origin`). A random bearer token and administrator key made at each start stay inside the process for direct calls and tests; they are never printed.
+
+### Sign-in and personal settings
+
+Before the page loads, it asks the server whether this browser has a session (`GET /api/session`); without one it shows the sign-in form. `POST /api/login` is a public route, compares in constant time, and allows 10 **failed** tries a minute (right passwords do not use the budget up). A right password ends any older session of that browser and starts a new one: the id is 32 random bytes, kept in memory as its SHA-256, at most 20 sessions live at once. `POST /api/logout` ends it. The role is on the server (`sdk/src/manage/auth/`), the guards read it (`admin/guard.ts`, `terminal/routes.ts`), and the page only shows or hides (`Panel.isAdmin()`); a session that ended while the page was open sends it back to the sign-in.
+
+The account button at the top right shows the role and opens a menu with the theme, accent colour, density, text size, a link to Ayarlar and the sign-out. The same choices are on the Ayarlar > Kişiselleştirme tab. They are stored in this browser only (`panel-prefs`, `panel-theme`). Code: `ui/js/login.js`, `prefs.js`, `account-menu.js`, `views/personalize.js`, `ui/css/account.css`.
 
 ### Pages
 
@@ -323,12 +336,12 @@ It prints one address that carries up to three keys in the fragment (`#token=...
 | **Genel Bakış** (overview) | Counts of resources, agent API status, git and plugin state, recent runs, quick actions, and alerts (missing token, `.env` not ignored by git, outdated plugin copy, API down) |
 | **Ajanlar / Skiller / Komutlar** | Filterable table. A detail page has Overview, Edit and Git diff tabs. Edit description, tools (or pre-approved tools), model, color, turn limit, effort, skills, blocked tools, delegates (orchestrators) and the instruction text. Create new items in the generator (live preview with lint, copy an existing item, orchestrator delegates; with `--allow-ai` also a model draft) and, with `--allow-ai`, rewrite an item's text with a diff to approve |
 | **Takımlar** | Teams from `teams/`, their runs and task states, polled while something runs. Planning and running need `--allow-teams` (see below). **Ayarlar → Güvenlik** also shows `SECURITY.md` read-only (`GET /api/project/security-doc`) |
-| **Graphify** | Graphify knowledge graphs (`git_repo/graphify-out-*` and the bundled examples): search, node details, shortest path, report. The view is the standalone `git_repo/graphify-web` site, served from its own folder. Reading needs the panel token only; generating a graph needs `--allow-graphify` (see below) |
+| **Graphify** | Graphify knowledge graphs (`git_repo/graphify-out-*` and the bundled examples): search, node details, shortest path, report. The view is the standalone `git_repo/graphify-web` site, served from its own folder. Reading needs the panel token only; generating a graph needs `--allow-graphify` (see below). "Klasörleri düzenle" opens a Finder-like folder picker (path bar, folder list, check boxes, chosen folders as chips) that browses this project only |
 | **Ajan Grafı** (agent graph) | Every agent the panel manages as an interactive diagram: repository agents, the subagents each orchestrator calls (`delegates:`), Claude Code's built-in subagents (`builtin-explore`, `builtin-general-purpose`, `builtin-plan`; the three that cannot run in the sandbox are shown faded), and, with the toggles, commands that name an agent and the skills agents were given. Hover to trace links, click for details, drag nodes, scroll to zoom. With **Düzenle** you can add or remove subagents, give or remove skills, and create an agent (optionally under an orchestrator); writes go through the same item routes and checks as the edit page. Delegation is one level deep: an agent called by an orchestrator cannot have subagents. Built-ins can be delegates without a file; the orchestrator is told their real `subagent_type`. API: `GET /api/graph/agents` (`?commands=1`, `?skills=1`) |
 | **Çalışmalar** (runs) | The runs in the agent API's memory with status, task and duration; a run page with summary, task and result; start a new run with any of the 12 agents (repository agents and Claude Code built-ins, grouped, with a note when an agent declares tools it cannot use here). Each run opens in the terminal drawer and streams live |
 | **Bağlantılar** (connections) | The agent API: status, start, stop, restart and its log. The MCP bridge: status, register, remove. The Claude Code plugin copy compared with this checkout. Git: branch, remote, ahead/behind, changed files |
 | **Bağımlılıklar** (dependencies) | Every npm package with its range, installed version and purpose; "check for updates" (`npm outdated` and `npm audit`, read only) with the result per package; with `--allow-install`, update buttons and a type-check-and-tests job |
-| **Ayarlar** (settings) | One tab bar over the whole project: **Ortam** (the editable `.env` values, each with what it affects and which service needs a restart), **Koşu limitleri** and **Üretici** (`project-settings.json`: run, orchestrator and AI-draft time, turn and budget limits, each inside a hard range), **Kurallar** and **Bağlamlar** (the Markdown files of `rules/` and `contexts/`), **Kancalar** (`hooks/hooks.json`), **MCP kataloğu** (`mcp-configs/mcp-servers.json`) and **Güvenlik** (what is switched on and what the sandbox always enforces; read only) |
+| **Ayarlar** (settings) | One tab bar over the whole project: **Ortam** (the editable `.env` values, each with what it affects and which service needs a restart), **Koşu limitleri** and **Üretici** (`project-settings.json`: run, orchestrator and AI-draft time, turn and budget limits, each inside a hard range), **Kurallar** and **Bağlamlar** (the Markdown files of `rules/` and `contexts/`), **Kancalar** (`hooks/hooks.json`), **MCP kataloğu** (`mcp-configs/mcp-servers.json`) and **Güvenlik** (what is switched on and what the sandbox always enforces; read only) and **Kişiselleştirme** (theme, accent colour, density and text size of this browser; no administrator key needed) |
 
 **Opt-in switches.** Six things are off unless the panel is started with their flag (`start-panel.sh` has the short names): `--allow-shell` (`--shell`), `--allow-install` (`--install`), `--allow-ai` (`--ai`), `--allow-teams` (`--teams`), `--allow-graphify` (`--graphify`) and `--allow-config-edit` (`--config`). With none of them the panel never spends model usage and never edits files that start programs.
 
@@ -387,13 +400,13 @@ Known limits: any program on your machine that can read the terminal output or y
 
 ### Real shell (opt-in, macOS)
 
-The Çıktı pane's command line is a small command language (`help` lists it); `ls`, `git` or `npm` typed there are answered with a hint, not run. If you want a real terminal, start the panel with a flag (without it the Kabuk tab is still shown, but only explains this):
+The Günlük pane (the drawer's output, formerly Çıktı) lists every line as a row with a time and a level (Hata, Araç, Bilgi, Komut, Sonuç, Çıktı), with level filters, a search box and a copy that takes only the visible rows (`ui/js/dock-log.js`; at most 2000 rows). With the **Sunucu** switch it shows the server log files (`ui/js/dock-server.js`; administrator key) instead. Its command line is a small command language (`help` lists it); `ls`, `git` or `npm` typed there are answered with a hint, not run. If you want a real terminal, start the panel with a flag (without it the Kabuk tab is still shown, but only explains this):
 
 ```bash
 npm run sdk:manage -- --allow-shell
 ```
 
-The printed address then carries a second key (`#token=...&shell=...`). Open it, and the dock gets a **Kabuk** tab: a real login shell (`zsh -l`, your `~/.zprofile` and `~/.zshrc` run, starting in your home folder like Terminal.app), drawn by xterm.js. Colors, cursor keys, Tab completion, history, `vim`, `less`, `git`, `npm`, Ctrl+C, resizing and copy/paste work because it is a real pseudo-terminal.
+Signed in as `superuser`, the dock gets a working **Kabuk** tab (the ticket route refuses every other session): a real login shell (`zsh -l`, your `~/.zprofile` and `~/.zshrc` run, starting in your home folder like Terminal.app), drawn by xterm.js. Colors, cursor keys, Tab completion, history, `vim`, `less`, `git`, `npm`, Ctrl+C, resizing and copy/paste work because it is a real pseudo-terminal.
 
 **This lets whoever holds the address run commands as you.** The safeguards, all on by default and none of them optional:
 

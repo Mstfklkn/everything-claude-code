@@ -713,70 +713,19 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 **Güvenlik özeti:**
 
 - Yalnızca `127.0.0.1`'e bağlanır; en az 32 karakterlik token zorunludur; yerel olmayan `Host` başlığı reddedilir; CORS yoktur. Token'sız istekler `/health` dışında 401 alır.
-- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `agents/` klasöründen okunur (9 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` ajanları eklenir; hepsi **salt okunur** çalışır (Write, Edit, Bash dosyalarında yazsa bile kapalıdır). Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
+- İstemciler araç, izin veya model **seçemez**, yalnızca görev gönderir. Çağrılabilir ajanlar `agents/` klasöründen okunur (11 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` ajanları eklenir; hepsi **salt okunur** çalışır (Write, Edit, Bash dosyalarında yazsa bile kapalıdır). Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
 - Sandbox: model yalnızca `Read`, `Grep`, `Glob` ve `Agent` araçlarını görür; `Bash`, `Write`, `Edit` ve web araçları kapalıdır; kullanıcı ve proje ayarları, eklentiler ve MCP sunucuları çalışmaya karışmaz; `AGENT_API_TOKEN` ajana geçmez.
 - Yol koruması her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika gibi hassas dosyalar reddedilir; her ret loglanır.
-- Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar bellekte tutulur, sunucu kapanınca silinir.
+- Sınırlar: en fazla 2 eşzamanlı çalışma, 5 dakika zaman aşımı, dakikada 120 istek (token'sızlar için ayrıca 20). Çalışmalar `.runs/` klasörüne yazılır (gizli bilgi gibi görünen metin gizlenir, izin 600, en çok 200 koşu ve 14 gün) ve yeniden başlatınca okunur; yeniden başlatmada aktif olan koşu "başarısız" görünür. Takım komutları (`sdk:team plan/run`) ajanlarını bu API'de çalıştırır, o yüzden önce `npm run sdk:serve` gerekir.
 - Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir. Sırları repoya koymayın veya `.gitignore`'da tutun.
 
-**Yönetim konsolu.** `npm run sdk:manage`, Google Cloud Console tarzında yerel bir web konsolu açar (`127.0.0.1:8788`): üst çubukta arama ve durum, solda gezinti, liste ve ayrıntı sayfaları, iletişim kutuları, açık/koyu tema ve altta Cloud Shell benzeri bir terminal çekmecesi. Ajanlar, skiller, komutlar, çalışmalar, ajan API süreci, MCP köprüsü, npm bağımlılıkları ve `.env` ayarları tek yerden yönetilir.
+**Yönetim konsolu.** `npm run sdk:manage` (ya da tek komutla `./start-panel.sh`), `127.0.0.1:8788` üzerinde Google Cloud Console tarzında yerel bir web konsolu açar: ajanlar, skiller, komutlar, çalışmalar, takımlar, Graphify, ajan API süreci, MCP köprüsü, npm bağımlılıkları, `.env` ayarları, günlükler ve isteğe bağlı sandbox'lı gerçek kabuk. Giriş ekranı (`user` / `superuser`), anahtarlar, bayraklar, sayfalar ve ek güvenlik katmanları **[docs/PANEL.md](docs/PANEL.md)** içinde; güvenlik modeli [SECURITY.md](SECURITY.md) içinde.
 
 ```bash
-npm run sdk:manage                       # konsol
-npm run sdk:manage -- --allow-shell      # + sandbox'lı gerçek kabuk (macOS)
-npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından paket güncelleme
+./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı)
+./start-panel.sh --all                 # + kabuk, paket güncelleme ve yapılandırma düzenleme (ücretli --ai ve --teams hariç)
 ```
 
-**Tek komutla aç.** Adresi elle kopyalamak istemezseniz kökteki [`start-panel.sh`](start-panel.sh) bu README'deki adımları sizin yerinize yapar: Node sürümünü denetler (22.9 ve üstü), `node_modules` yoksa `npm ci` çalıştırır, `.env` yoksa `.env.example`'dan rastgele bir `AGENT_API_TOKEN` ile oluşturur (izin 600; yalnızca git `.env`'i yok sayıyorsa, var olan `.env`'e asla dokunmaz), paneli başlatır ve anahtarlı adresi tarayıcıda açar. `Ctrl+C` paneli ve başlattığı her şeyi durdurur.
-
-```bash
-./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı; hiç ücretli çağrı yapmaz)
-./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
-./start-panel.sh --teams               # + Takımlar sayfasından takım planlama ve çalıştırma (ÜCRETLİ: model kullanımı harcar)
-./start-panel.sh --graphify            # + Graphify sayfasından grafik üretme (yalnız kod analizi: model, ağ ve anahtar kullanmaz; git_repo/.venv-graphify kurulu olmalı)
-./start-panel.sh --ai                  # + yapay zekâ ile taslak ve yeniden yazma (ÜCRETLİ: her istek model kullanımı harcar)
-./start-panel.sh --config              # + kanca (hooks) ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz; betik seçilir, anahtar yer tutucudur)
-./start-panel.sh --all                # + kabuk, paket güncelleme ve yapılandırma düzenleme birlikte (yapay zekâ hariç, çünkü ücretli)
-./start-panel.sh --no-open --port 8790 # tarayıcıyı açma, başka bir portta çalış
-```
-
-Bilmeniz gerekenler: 8788 doluysa (çoğu zaman eski bir panel) betik PID'yi yazıp durur, hiçbir süreci kendisi öldürmez; eski panel arayüz dosyalarını başlangıçta bir kez okuduğu için güncellemeleri görmez, önce onu durdurun. Adres, `open` komutuna argüman olarak verildiği için kısa bir an `ps` çıktısında görünür; tek kullanıcılı bir Mac'te sorun değildir, ortak bir makinede `--no-open` ile adresi elle açın. Betik macOS ve Linux içindir (Windows'ta `npm run sdk:manage`).
-
-Terminalde yazılan adres en fazla üç anahtar taşır: `#token=...&admin=...&shell=...`. Adresin tamamını tarayıcıda açın; sayfa anahtarları oturum belleğine alır ve adres çubuğundan siler. Paneli durdurunca hepsi geçersiz olur. `token` kaynakları düzenlemeye ve çalıştırmaya, **`admin`** ayarlara, süreç denetimine, MCP kaydına ve paket güncellemeye, `shell` kabuğa izin verir.
-
-- **Genel Bakış:** kaynak sayıları, ajan API durumu, git ve eklenti durumu, son çalışmalar, hızlı eylemler ve uyarılar (token yok, `.env` git tarafından yok sayılmıyor, eklenti kopyası eski, API çalışmıyor).
-- **Ajanlar / Skiller / Komutlar:** süzülebilir tablo; ayrıntıda Genel, Düzenle ve Git farkı sekmeleri. Açıklama, araçlar, model, renk ve talimat metni düzenlenir; yeni öğe oluşturulur. Silme düğmesi bilerek yoktur (git kullanın).
-- **Çalışmalar:** ajan API'sindeki çalışmalar; 12 ajanın (9 depo ajanı ve Claude'un `builtin-explore`, `builtin-plan`, `builtin-general-purpose` ajanları) hepsiyle yeni çalışma başlatılır, hepsi **salt okunur** çalışır. Çalışma terminal çekmecesinde canlı akar. web-fetch, claude-code-guide ve statusline-setup burada çalışmaz, sayfa nedenini yazar.
-- **Bağlantılar:** ajan API'si (durum, **başlat / durdur / yeniden başlat**, günlük), MCP köprüsü (durum, **kaydet / kaldır**), Claude Code eklenti kopyasının depoyla karşılaştırması ve git durumu.
-- **Bağımlılıklar:** her npm paketi, aralığı, kurulu sürümü ve ne işe yaradığı; "Güncellemeleri denetle" (`npm outdated` ve `npm audit`, yalnızca okur). `--allow-install` ile paket başına "Güncelle" ve bir "tip denetimi ve testler" işi.
-- **Ayarlar:** `.env` içindeki beş değer (`AGENT_API_TOKEN`, `AGENT_API_PORT`, `AGENT_API_URL`, `MANAGE_PORT`, `ANTHROPIC_API_KEY`); her birinin hangi servisi etkilediği yazılıdır.
-- **Terminal çekmecesi:** çalışma çıktısı canlı akar. Altında küçük bir **komut satırı** vardır (`help`, `agents`, `run <ajan> <görev>`, `cancel`, `list [tür]`, `show <tür> <ad>`, `clear`). Bu bir kabuk **değildir**: başka her giriş reddedilir, işletim sistemine hiçbir şey gönderilmez. Ok tuşları geçmişte gezer, Tab tamamlar; sayfa değişince çekmece açık kalır, sekmeyi kapatmak çalışmayı iptal etmez.
-
-**Ayarlar ve yönetici işlemleri için ek güvenlik katmanları.** Bunlar makineyi değiştirdiği için `admin` anahtarı gerekir, tehlikeli olanlar daha fazlasını ister:
-
-- **`.env` düzenleme:** yalnızca bilinen beş anahtar değişir, dosyadaki yorumlar ve diğer satırlar korunur, değerler doğrulanır. **Gizli değerler yalnızca yazılır**: token ve API anahtarı tarayıcıya hiç gönderilmez, maskelenmiş halde bile; yalnızca "ayarlı / ayarlı değil" görünür. Yeni değeri yazarsınız ya da "Üret" ile sunucudan çıkmayan rastgele bir token üretirsiniz. Kaydetmek için sırayla şunlar gerekir: yönetici anahtarı, **60 saniyelik tek kullanımlık bilet** (her denemede harcanır, yakalanan bir istek yeniden gönderilemez), onay bayrağı ve listelenen değişikliklerin yanında **`ONAYLA` yazılan** bir iletişim kutusu. Dosya atomik olarak 600 izniyle yazılır (sembolik bağ reddedilir), önceki sürüm `.env.bak` (600) olarak kalır, log yalnızca anahtar adlarını ve eylemi yazar, değer yazmaz.
-- **Yeniden başlatma:** değişiklik çalışan süreçlere kendiliğinden yansımaz; sayfa hangi servisin yeniden başlatılması gerektiğini söyler. Panelin başlattığı ajan API'si `.env`'i taze okur (panel, düzenlenebilir anahtarları alt sürece geçirmez).
-- **Ajan API süreci:** sabit tek komut çalışır, tarayıcıdan gelen hiçbir şey argüman olmaz. Panel yalnızca kendi başlattığını durdurur (terminalde başlatılmış API "panel dışında" diye gösterilir ve dokunulmaz), günlük son 500 satırdır ve anahtar benzeri metinler `••••` olarak gizlenir, panel kapanınca süreç de kapanır. Durdurma ve yeniden başlatma onay ister.
-- **MCP kaydı:** `claude mcp add/remove` sabit argümanlarla, kullanıcı kapsamında; depo yolu sunucuda hesaplanır, onay ister.
-- **Paket güncelleme:** `--allow-install`, yönetici anahtarı ve onay gerekir; yalnızca `package.json` içinde tanımlı paketler, `npm update <ad> --ignore-scripts --no-audit --no-fund` ile (betik çalışmaz) tek seferde bir iş olarak güncellenir. Geri alma düğmesi yoktur (`git checkout -- package.json package-lock.json && npm ci` sizin kendi değişikliklerinizi de silerdi); sayfa komutu gösterir.
-- Her şey mevcut kapılarla gelir: `Host`/`Origin` denetimi, JSON içerik türü, hız sınırları, sıkı içerik güvenlik ilkesi, metinlerin yalnızca `textContent` ile eklenmesi. Anahtarlar çerezde değil başlıkta gider, bu yüzden başka bir site tarayıcınıza işlem yaptıramaz.
-
-**Gerçek kabuk (isteğe bağlı, macOS).** `--allow-shell` ile başlatırsanız terminal çekmecesindeki **Kabuk** sekmesi çalışır (bayraksız başlatılırsa sekme görünür ama yalnızca nasıl açılacağını anlatır; **Çıktı** sekmesi ise kabuk değil, `help` ile listelenen küçük bir komut dilidir ve `ls`/`git` gibi komutlara bunu söyler): gerçek bir `zsh -l` oturumu (`~/.zshrc` çalışır, ev dizininde başlar), xterm.js ile çizilir. **Adresi bilen herkes bu Mac'te sizin adınıza komut çalıştırabilir**; bu yüzden: varsayılan kapalıdır, iki anahtar ve tek kullanımlık bilet ister, `Host` ve `Origin` kontrol edilir, en fazla 2 oturum açılır, 30 dakika işlem olmazsa kapanır, bağlantı kopunca kabuk ve arka plan işleri sonlandırılır, tuş vuruşları loglanmaz.
-
-- **Kabuktan root'a çıkılamaz.** Kabuk bir macOS sandbox profili içinde çalışır: `sudo`, `su`, `login`, yetkilendirme yardımcıları ve `osascript` çalıştırılamaz; macOS sandbox içinde setuid-root hiçbir programı da çalıştırmaz (bu yüzden `ps`, `top`, `crontab` çalışmaz; `pgrep`, `lsof`, `htop` kullanın). Kabuk açılmadan önce otomatik bir sınama yapılır, herhangi biri başarısız olursa kabuk **açılmaz**. Bu Mac'te doğrulandı: `id -u` 501 kalır, `sudo`, `su`, `login`, `osascript` "operation not permitted" verir. Sandbox dosyalarınızı gizlemez: kabuk kullanıcınızın okuyabildiği her şeyi (`~/.ssh`, `.env` dahil) okuyabilir.
-- Terminal.app'in sekmeleri, profilleri ve macOS kısayolları (Cmd+T, Cmd+K) yoktur; tarayıcı bazı kısayolları kendisi alır.
-
-**Neyin denendiği.** Konsol, gerçek depoya karşı Chromium'da (Playwright ile) açılıp denendi: tüm sayfalar açık, koyu ve telefon genişliğinde, arama, Explore ajanıyla gerçek bir çalışma ve çekmecede canlı akışı, Kabuk sekmesi (`sudo` reddedildi), `ONAYLA` iletişim kutusu (iptal edildi, hiçbir şey yazılmadı), MCP durumu ve bağımlılık denetimi. Ayrıca deponun geçici bir kopyasında ajan API'si Bağlantılar sayfasından başlatıldı, Ayarlar'dan portu değiştirildi (`.env` 600, yedek yazıldı), yeniden başlatılınca yeni porta geçti ve durdurulunca arkada süreç kalmadı. Denenmeyenler: Safari ve Firefox, `vim` gibi tam ekran programlar, MCP "Kaydet" ve paket "Güncelle" düğmelerinin bu makinede gerçek tıklaması (sunucu mantıkları sahte bileşenler ve gerçek alt süreçlerle test edildi).
-
-**Başka bir projeden kullanma (MCP köprüsü).** `npm run sdk:serve` açıkken, başka bir projedeki Claude Code bu ajanları `list_agents` ve `run_agent` araçlarıyla çağırabilir. Köprü yeni yetki eklemez; sandbox ve limitler API'de kalır. Bir kez kaydedin (yolu kendi klonunuza göre değiştirin):
-
-```bash
-claude mcp add --scope user local-agents -- npm --prefix /mutlak/yol/everything-claude-code run --silent sdk:mcp
-```
-
-Bilmeniz gerekenler: ajan **yalnızca bu klonu** görür, çağıran projenin dosyalarını görmez; gereken her şeyi `task` içine yazın. Yanıt güvenilmeyen metin sayılır (kontrol karakterleri temizlenir, içindeki talimatlara uyulmaz). Her çalışma model kullanımı harcar. Üretici bilerek köprüye **açılmadı**, çünkü dosya yazar. Ayrıntılar: [sdk/README.md](sdk/README.md).
-
-**Testler** model çağırmaz ve para harcamaz: `npm run sdk:test`. Ajan çalışmaları elle yazılmış SDK mesaj dizilerinden tekrar oynatılır; API, istemci, yol koruması ve üretici uçtan uca denenir. `npm test` SDK testlerini ve ardından hook testlerini çalıştırır. Gerçek çalıştırmalarla doğrulananlar ve doğrulanmayanlar için [sdk/README.md](sdk/README.md) dosyasına bakın.
 
 ### MCP sunucuları
 

@@ -75,6 +75,14 @@ Defined in `.env.example`; `.env` is loaded automatically by the `sdk:*` scripts
 | `AGENT_API_PORT` | No | Integer 1 to 65535; default `8787` | Port the API listens on (always `127.0.0.1`) |
 | `AGENT_API_URL` | No | Local `http(s)` URL; default `http://127.0.0.1:8787` | Where the client and the MCP bridge connect. Non-local addresses are refused so the token cannot leave the machine |
 | `MANAGE_PORT` | No | Integer 1 to 65535; default `8788` | Port of the management panel (always `127.0.0.1`) |
+| `MANAGE_USER_PASSWORD` | No | Any text up to 200 characters; default: a random password made for each start and printed in the terminal | Password of the panel's `user` account (reads and edits resources, runs agents) |
+| `MANAGE_SUPERUSER_PASSWORD` | No | Any text up to 200 characters; default: a random password made for each start and printed in the terminal | Password of the panel's `superuser` account: settings, processes, MCP, packages, logs, teams, Graphify and the shell |
+| `RUNS_DIR` | No | Folder, relative to the repository or absolute; default `.runs` | Where the API keeps its run history (`<id>.json`, `<id>.events.jsonl`; git-ignored, mode 600) |
+| `RUNS_KEEP_DAYS` | No | Integer 1 to 365; default `14` | Finished runs older than this are dropped when the API starts |
+| `RUNS_TO_FILE` | No | `0` keeps the history in memory only; default on | Switches the run history files off |
+| `LOG_DIR` | No | Folder, relative to the repository or absolute; default `logs` | Where the log files go (`<source>-<day>.jsonl`, git-ignored, mode 600) |
+| `LOG_LEVEL` | No | `debug`, `info`, `warn` or `error`; default `info` | Entries below this level are dropped |
+| `LOG_TO_FILE` | No | `0` switches the files off; default on | Without files the log stays on stderr only |
 | `AGENT_MAX_CONCURRENT` | No | Integer 1 to 8; default `2` | How many runs go at once. Each run uses model usage |
 | `AGENT_MAX_QUEUED` | No | Integer 0 to 100; default `20` | How many runs may wait in line |
 | `AGENT_MAX_BATCH_USD` | No | Number of US dollars; default `8` | Worst-case cost of one batch (the sum of its runs' budget caps; a run is capped at 1 USD, an orchestrator at 3) |
@@ -97,7 +105,7 @@ Variables read by the hook scripts (not in `.env.example`; set them in your shel
 | Hooks and utils | `tests/hooks`, `tests/lib` (plain Node scripts) | The hook scripts and shared helpers |
 
 - The SDK suite replays recorded-style agent runs from `sdk/tests/helpers/fixtures.ts`, so it costs nothing and needs no login. If the SDK's message format changes, update the fixtures.
-- Coverage: `node --import tsx --test --experimental-test-coverage sdk/tests/*.test.ts`.
+- Coverage: `npm run sdk:coverage` (each test file runs alone and the line hits are added up; `-- --min 80` fails below 80%). Node's own report over all files at once, and any report run through tsx, read far too low. The UI scripts in `sdk/src/manage/ui/js` are covered by jsdom tests but not measured.
 - Run one file: `node --import tsx --test sdk/tests/<name>.test.ts`.
 - Behaviour that needs a real model (for example that a model never tries a blocked tool) cannot be tested offline. Check it by hand: run `npm run sdk:serve`, run a task with `npm run sdk:client`, and read the server log for `tool call denied` entries. This spends usage, so do it deliberately.
 - Tests that start servers use port 0 and close their servers; if a run hangs, a test left a handle open.

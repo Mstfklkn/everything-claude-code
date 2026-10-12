@@ -33,13 +33,33 @@ Sunucuların bir ağa açılması amaçlanmamıştır. Bir tünel veya ters veki
 
 ### Yönetim paneli (`npm run sdk:manage`, `./start-panel.sh`)
 
-- Her rota için bir panel token'ı; durumu değiştiren veya iş çıktısını ve günlükleri okuyan her şey için ikinci bir **yönetici anahtarı**. Durum değişiklikleri ayrıca açık onay ister.
-- Yazma istekleri `Origin` başlığını denetler. Sayfa dış betik yüklemez ve sıkı bir Content-Security-Policy ile sunulur; sayfayı `innerHTML` ile değil metin düğümleriyle oluşturur.
+- **Oturum:** panele kullanıcı adı ve şifreyle girilir. Sunucu bir oturum tutar; tarayıcıya yalnızca bir **çerez** (`panel_session`, `HttpOnly`, `SameSite=Strict`, 8 saat) verilir, sayfanın betikleri onu okuyamaz. Rol (`user` ya da `superuser`) sunucuda durur ve her istekte sunucu tarafından denetlenir. Oturum kimliği bellekte yalnızca özetiyle (SHA-256) tutulur, her girişte yenilenir, en çok 20 oturum yaşar. Adres artık hiçbir anahtar taşımaz ve `sessionStorage`'da hiçbir şey saklanmaz.
+- **Yetki:** `user` kaynakları okur ve düzenler, ajan çalıştırır; durumu değiştiren yönetici işlemleri (ayarlar, süreç denetimi, MCP kaydı, paket güncelleme, günlükler, Graphify klasörleri ve üretimi, takım çalıştırma) ve kabuk **yalnızca `superuser` oturumuna** açıktır (403). Durum değişiklikleri ayrıca açık onay ister. Her başlatmada rastgele üretilen bir bearer token ve bir yönetici anahtarı sunucuda durur; hiçbir yerde yazılmaz, yalnızca testler ve doğrudan çağrılar içindir.
+- Yazma istekleri `Origin` başlığını denetler; oturum çerezi ile gelen bir yazma **Origin başlığı olmadan reddedilir** (aynı makinedeki başka bir port bile başka bir origin'dir). Sayfa dış betik yüklemez ve sıkı bir Content-Security-Policy ile sunulur; sayfayı `innerHTML` ile değil metin düğümleriyle oluşturur.
+- **Giriş:** iki sabit hesap vardır, `user` ve `superuser`. Şifre `MANAGE_USER_PASSWORD` / `MANAGE_SUPERUSER_PASSWORD` ile verilir; verilmezse **her başlatmada rastgele bir şifre üretilir** ve yalnızca başlatan terminale yazılır (önceden bilinen bir şifre yoktur: aynı makinedeki herhangi bir süreç `superuser/superuser` deneyemez). `POST /api/login` şifreyi sabit zamanlı karşılaştırır, dakikada 10 **başarısız** denemeyle sınırlıdır (doğru şifreler hakkı tüketmez), yanlış girişte hesap adının var olup olmadığını belli etmez ve eski oturumu öldürüp yenisini açar. `POST /api/logout` oturumu sunucuda sonlandırır.
+- **Girişin sınırı:** şifreler yalnızca parola kadar güçlüdür: `.env` içinde `user` gibi kısa bir şifre belirlerseniz yerel bir süreç onu deneyebilir (deneme sınırı yalnızca hızını düşürür). Oturum çerezi HTTP üzerinde (loopback) `Secure` işaretsizdir; panel bir ağa ya da tünele açılmamalıdır.
 - Anahtarlar URL parçasında (fragment) taşınır; tarayıcı bunu sunucuya göndermez ve yüklemeden sonra adres çubuğundan silinir.
 - Ayarlar `.env` dosyasına atomik olarak ve `0600` izniyle yazılır; değerler satır ekleyemez; önceki sürüm `.env.bak` olarak saklanır (oraya konmuş bir symlink izlenmez, değiştirilir). Gizli değerler asla döndürülmez veya günlüğe yazılmaz.
 - Kurallar, bağlamlar, hook'lar ve MCP kataloğu aynı denetimlerle düzenlenir: atomik yazma, gizli bilgi taraması, yol geçişi (path traversal) engeli ve daha yeni değişikliklerin ezilmemesi için etag.
 - Alt süreçler kabuk üzerinden değil, argüman listesiyle başlatılır. `npm update` yalnızca `package.json` içinde tanımlı paketleri kabul eder ve `--ignore-scripts` ile çalışır.
 - Süreç ve iş çıktısı gösterilmeden önce satır satır maskelenir.
+- **Graphify görünümünün betikleri sabitlenmiştir.** `git_repo/graphify-web` içindeki betikler panelin kendi adresinde çalışır (oturum çerezi okunamaz ama aynı yetkiyle API çağrılabilir). Bu yüzden panel bu dosyaları yalnızca her birinin SHA-256 özeti `sdk/src/manage/graphify/web-pins.json` içindekiyle aynıysa sunar: değişmiş, yeni eklenmiş ya da eksik tek bir dosya varsa **hiçbiri sunulmaz** (eski ve yeni dosya karışımı daha kötüdür), olay `error` olarak loglanır ve Graphify sayfası nedenini yazar. Bağımsız sayfanın kendi betikleri (`main.js`, `api.js`) hiç sunulmaz. Dosyaları gözden geçirdikten sonra `npm run sdk:graphify-pin` yeni özetleri yazar; değişiklik git'te görünür.
+- Graphify klasör seçicisi (`GET /api/graphify/browse`) yalnızca proje klasörlerini listeler; gizli (`.` ile başlayan) bir klasörü adıyla istemek de reddedilir ve yönetici anahtarı ister. Dosyalar, gizli klasörler (`.` ile başlayanlar), `node_modules` ve proje dışına çıkan bağlar listelenmez; her yol, izinli klasörlerle aynı denetimden (`resolveSource`) geçer, bir klasörde en çok 500 giriş gösterilir. Seçici yalnızca kolaylıktır: kaydedilen liste sunucuda yeniden doğrulanır.
+
+### Günlükler
+
+- Her SDK süreci (`api`, `panel`, `team`, `mcp`, `cli`) JSON satırlarını `logs/<kaynak>-<gün>.jsonl` dosyasına yazar. Klasör `0700`, dosyalar `0600` izniyle açılır, dosya adına konmuş sembolik bağ izlenmez (`O_NOFOLLOW`), `logs/` git tarafından yok sayılır. Bir kaynak için en çok 14 gün ve 50 dosya tutulur; eskileri yalnızca kendi ad kalıbıyla eşleşenler olmak üzere silinir.
+- Yazmadan önce her girdi temizlenir: `token`, `password`, `secret`, `apiKey`, `authorization`, `cookie`, `ticket`, yönetici ve kabuk anahtarı alan adları gizlenir; her metinde 32+ karakterlik onaltılık diziler, `Bearer` değerleri, JWT'ler, URL içindeki `kullanıcı:parola@` ve gizli bilgi tarayıcısının tanıdığı tüm biçimler (`sk-`, `ghp_`, `AKIA…`, `xox…`, `glpat-`, `npm_`, özel anahtar blokları) `••••` olur. Kalıp listesi tek yerdedir (`sdk/src/lib/secret-patterns.ts`). Sabit alanlar (`timestamp`, `level`, `source`, `message`) bir bağlam tarafından ezilemez; aynı adlı bağlam anahtarı `ctx_<ad>` olarak yazılır. Var olan `logs/` klasörü ve dosyaları açılışta 0700/0600'e çekilir.
+- **Hiç yazılmayanlar:** parolalar (hatalı girişte kullanıcı adı da yazılmaz), görev metinleri (`run` için yalnızca uzunluk), kabuğa yazılan tuşlar ve kabuk çıktısı. Tarayıcı terminalinden gelen olaylar (`POST /api/log`) yalnızca sabit bir listeden olabilir; yazılan komutun ilk iki kelimesi, diğer ayrıntı 200 karakterle sınırlıdır; dakikada 120 olay.
+- Panelden okuma (`GET /api/logs`) yönetici anahtarı ister, yalnızca bilinen kaynak adlarını ve `logs/` içindeki ad kalıbına uyan düz dosyaları okur, dosyaları asla değiştirmez.
+- Bir disk hatası uygulamayı durdurmaz; bir kez stderr'e uyarı yazılır. Günlükler kalıcıdır: paylaşmadan önce gözden geçirin.
+
+### Koşu geçmişi
+
+- API süreci koşuları ve olaylarını `.runs/` klasörüne yazar (`RUNS_DIR`): klasör `0700`, dosyalar `0600`, `O_NOFOLLOW`, atomik yazım, `.gitignore`'da. Dosya adı olarak yalnızca `[A-Za-z0-9_-]` kimlikleri kabul edilir (yol kaçışı yok).
+- **Diskte ne var:** ajan adı, görev metni, sonuç, hata ve olay satırları. Bunlar yazılmadan önce gizli bilgi kalıplarından geçirilir (günlükteki liste), 1 MB'tan uzun metin kesilir. Tanınmayan biçimdeki bir sır yine de yazılabilir; bu bilgiyi hassas sayın. En çok 200 koşu ve `RUNS_KEEP_DAYS` (14) gün tutulur, eskileri ve fazlası silinir. `RUNS_TO_FILE=0` geçmişi yalnızca bellekte tutar; `.runs/` silinebilir.
+- Başlangıçta yarım kalan koşular "başarısız" olarak işaretlenir ve yazılır; hiçbiri sessizce "çalışıyor" görünmez. Bozuk dosyalar atlanır; disk yazılamıyorsa bir kez uyarı verilir ve koşular bellekte sürer.
+- Takım komutları ajanlarını API üzerinde çalıştırır: eşzamanlılık ve kuyruk sınırları tek yerde (`AGENT_MAX_CONCURRENT`), ve `sdk:team` API token'ını yalnızca yerel bir adrese gönderir.
 
 ### Gizli bilgi taraması
 
@@ -60,11 +80,20 @@ Bunlar panel başlatılırken bir bayrak gerektirir. Her biri sayfanın yapabild
 
 ## Tarayıcı kabuğu
 
-Kabuk, sizin kullanıcınızla, `sudo`, `su`, `login`, `osascript`, `launchctl` ve `open` komutlarını ve LaunchServices servisini engelleyen bir macOS sandbox profili içinde çalışır. Ayrıca `sudo` parolasız çalışıyorsa veya bir sudoers kuralı bazı komutlara parolasız izin veriyorsa başlamayı reddeder. Bu, root'a giden doğrudan yolu zorlaştırır; garanti değildir: kabuk yine de dosyalarınıza ve kullanıcı haklarınıza sahiptir ve `ANTHROPIC_API_KEY` ortamında kalır. Panel adresine bir parola gibi davranın ve işiniz bitince paneli durdurun.
+Kabuk yalnızca **`superuser` oturumuna** açıktır (bilet rotası başka her oturuma 403 verir). Sizin kullanıcınızla, bir macOS sandbox profili içinde çalışır; profil `(allow default)` ile başlar ve şunları **engeller**:
+
+- `sudo`, `su`, `login`, `osascript`, `launchctl`, `open` ve yetki yükselten diğer programların çalıştırılması; LaunchServices ve **Apple Events** servislerine erişim (sandbox dışında program başlatmanın ve başka uygulamaları sürmenin yolları).
+- Bir sonraki girişte ya da kabuk açılışında kod çalıştıracak yerlere **yazma**: `~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.zlogout`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, `~/.ssh/authorized_keys`, `~/Library/LaunchAgents`, `/Library/LaunchAgents`, `/Library/LaunchDaemons` (sembolik bağsa hedefi de). Bu dosyalar **okunabilir**; ev klasörünün geri kalanına (örneğin `.zsh_history`) yazılabilir.
+- Deponun `.env` ve `.env.bak` dosyalarını **okuma ve yazma**: ayarlar sayfasındaki "gizli değerler yalnızca yazılır" kuralını kabuk da çiğnemez. `.env.example` okunabilir.
+
+Kabuğun ortamından `ANTHROPIC_*` ile adında `KEY`, `TOKEN`, `SECRET`, `PASSWORD` ya da `CREDENTIAL` geçen değişkenler, `AGENT_API_*`, `MANAGE_*` ve `npm_*` çıkarılır (giriş kabuğu sonra kendi başlangıç dosyalarınızı okur; orada tanımladığınız değişkenler yine görünür). Kabuk, açılmadan önce bir **kendi kendine testten** geçer: sandbox sudo'yu, bir başlangıç dosyasına yazmayı ve `.env` okumayı gerçekten reddetmiyorsa, `sudo` parolasız çalışıyorsa ya da bir sudoers kuralı bazı komutlara parolasız izin veriyorsa kabuk açılmaz.
+
+Bu, root'a ve kalıcılığa giden doğrudan yolları zorlaştırır; **garanti değildir**: kabuk yine de ev klasörünüzdeki dosyaları okuyabilir, başka dosyalara yazabilir, ağa çıkabilir ve kullanıcı haklarınıza sahiptir. Başlangıç dosyalarını koruması bazı kurulum betiklerini (örneğin `.zshrc`'ye satır ekleyen kurucular) kabukta başarısız kılar; onları normal Terminal'den çalıştırın. Sınama notu: `/usr/bin/osascript`'in kopyasını başka bir yere koyup çalıştırmak bu macOS sürümünde işe yaramıyor (kopya sistem tarafından hemen öldürülüyor), Apple Events engeli ek savunmadır. `superuser` şifresine bir parola gibi davranın ve işiniz bitince paneli durdurun.
 
 ## Çalıştırma önerileri
 
-- Panel adresini gizli tutun. Üç anahtarın hepsini içerir; adrese sahip olan panele tam erişir.
+- Başlatma çıktısındaki şifreleri paylaşmayın; kalıcı şifre istiyorsanız `.env` içinde güçlü bir `MANAGE_SUPERUSER_PASSWORD` verin. `superuser` oturumu kabuğu açabilir (`--allow-shell`).
+- Panel adresi artık bir sır değildir (anahtar taşımaz); sır, giriş şifreleridir. Paylaşılan bir makinede yine de `--no-open` ile başlatıp şifreleri yalnızca kendi terminalinizde tutun.
 - Paylaşımlı bir makinede `--no-open` ile başlatın. Tarayıcıyı açmak, adresi `ps` ile görülebilen bir komut satırına koyar.
 - `.env` dosyasını commit etmeyin. Başlatma betiği, git yok sayana kadar dosyayı oluşturmayı reddeder.
 - Hook ve MCP kataloğu değişikliklerini kendi Claude Code yapılandırmanıza kopyalamadan önce gözden geçirin.
@@ -75,6 +104,10 @@ Kabuk, sizin kullanıcınızla, `sudo`, `su`, `login`, `osascript`, `launchctl` 
 - Yolsuz bir `Grep` çağrısı depo kökünde arama yapar. `.env` gibi yok sayılan dosyalardan satır döndürüp döndüremeyeceği arama aracının yok sayma kurallarına bağlıdır ve path guard tarafından zorlanmaz.
 - Gizli bilgi tarayıcısı ve MCP katalog denetimi incelemenin yerini tutmaz. Katalog bir sandbox değildir: girdiler kendi yapılandırmanıza kopyalanır ve orada kod çalıştırabilir.
 - Sandbox profili ve kendi kendine test yalnızca macOS'ta denendi. Diğer sistemlerde kabuk kapalı kalır.
+- Kabuk profili bir **izin listesi değil, engel listesidir** (`allow default`): yalnızca sayılan yollar engellenir. Sayılmayan başka kalıcılık yolları (örneğin diğer uygulamaların yapılandırma dosyaları, `~/.config`, git hook'ları, bir depodaki `package.json` betikleri) açıktır. Tam bir izin listesi, kabuğu gerçek bir Terminal olmaktan çıkarırdı; yapılmadı.
+- Çerez, aynı makinedeki başka bir kullanıcının tarayıcı profiline erişimine karşı koruma sağlamaz; oturumu kapatmak (Çıkış) sunucuda oturumu da siler.
+- Sabitleme, kötü niyetli bir değişikliği *fark ettirir ve sunmaz*; gözden geçirmeden `sdk:graphify-pin` çalıştıran biri onu kabul etmiş olur. Betikleri ayrı bir origin'de ya da sandbox'lı bir iframe'de çalıştırmak (parent'ta bir postMessage köprüsüyle) bu riski ortadan kaldırırdı; gerçek bir tarayıcıda doğrulanamadığı için yapılmadı.
+- Günlük temizleme kalıp tabanlıdır, bir garanti değildir: tanınmayan biçimdeki bir sır (ör. kısa bir parola) bir hata iletisinin içinde yazılabilir. `LOG_TO_FILE=0` dosyaları kapatır.
 - `POST /api/deps/check` yalnızca panel token'ını ister. Salt okunur npm ağ çağrıları yapar.
 
 ## Belgeyi güncel tutma

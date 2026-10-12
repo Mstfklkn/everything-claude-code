@@ -11,9 +11,10 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Server | `npm run sdk:serve`, foreground process, `127.0.0.1:8787` (`AGENT_API_PORT`) |
 | Health check | `curl -s http://127.0.0.1:8787/health` returns `{"success":true,"data":{"status":"ok"}}` (no token needed) |
 | Logs | JSON lines on stderr, one object per line |
-| State | In memory only; lost on restart (nothing to back up or restore) |
+| State | Runs and their events are written to `.runs/` (`RUNS_DIR`; mode 700/600, secrets hidden, at most 200 runs and `RUNS_KEEP_DAYS` days, default 14) and read again after a restart; a run that was active at the restart is shown as failed ("The API restarted while this run was active"). `RUNS_TO_FILE=0` keeps it in memory only. Batches and the queue are not kept |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates, `--allow-ai` AI drafts (spends model usage) `--allow-graphify` generating Graphify graphs from the Graphify page (code analysis only, no model usage; needs `git_repo/.venv-graphify` or `GRAPHIFY_BIN`), `--allow-teams` planning and running teams from the Takımlar page (spends model usage, capped by `TEAM_MAX_COST_USD`) and `--allow-config-edit` editing of hooks and the MCP catalog |
+| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints a plain address (no key in it) and, for an account without a password in `.env`, a password made up for this start. `--allow-install` turns on package updates, `--allow-ai` AI drafts (spends model usage) `--allow-graphify` generating Graphify graphs from the Graphify page (code analysis only, no model usage; needs `git_repo/.venv-graphify` or `GRAPHIFY_BIN`), `--allow-teams` planning and running teams from the Takımlar page (spends model usage, capped by `TEAM_MAX_COST_USD`) and `--allow-config-edit` editing of hooks and the MCP catalog |
+| Panel sign-in | Accounts `user` and `superuser`. A password comes from `MANAGE_USER_PASSWORD` / `MANAGE_SUPERUSER_PASSWORD`; without one a random password is made for each start and printed in the terminal only. The server keeps the session (cookie `panel_session`, HttpOnly, SameSite=Strict, 8 hours); `superuser` is the administrator and the only one that may use the shell. 10 failed tries a minute, then 429 |
 | Limits | 2 concurrent runs (`AGENT_MAX_CONCURRENT`, 1 to 8), 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating
@@ -54,6 +55,9 @@ pkill -f "sdk/src/server/main.ts"
 
 There is no metrics endpoint and no alerting. What exists:
 
+- **Log files:** every SDK process writes JSON lines to `logs/<source>-<day>.jsonl` (`source` is `api`, `panel`, `team`, `mcp` or `cli`), as well as to stderr for `api` and `panel`. Files are mode 600, a day's file moves on to `.1`, `.2`... past 10 MB, and each source keeps at most 14 days and 50 files. `LOG_DIR`, `LOG_LEVEL` (`debug`, `info`, `warn`, `error`) and `LOG_TO_FILE=0` change this. Secret-looking keys and tokens are hidden before anything is written; task texts, passwords and shell contents are never written.
+- **In the panel:** the drawer's **Günlük** tab has a **Sunucu** switch (administrator key) that shows these files, newest last, with a source list and the same level filters and search. Events of the browser terminal (typed commands without their task text, run start and cancel, errors) are logged with `channel":"terminal"`; sign-in attempts with `channel":"auth"`. Successful reads are logged at `debug`, refused requests (401, 403, 429) at `warn`.
+
 - **Liveness:** `GET /health`.
 - **Request log:** one `request` entry per request with `requestId`, `method`, `path`, `status` and `durationMs`.
 - **Security log:** a `tool call denied` entry (tool name and reason, never tool input) whenever the path guard blocks a call.
@@ -62,6 +66,9 @@ There is no metrics endpoint and no alerting. What exists:
 Useful checks (replace the log path as needed):
 
 ```bash
+jq -c 'select(.level=="warn" or .level=="error")' logs/panel-$(date +%F).jsonl   # today's problems in the panel
+jq -c 'select(.channel=="terminal")' logs/panel-*.jsonl                           # what happened in the browser terminal
+jq -c 'select(.channel=="auth")' logs/panel-*.jsonl                               # sign-ins
 grep '"level":"error"' ~/agent-api.log                     # failures
 grep 'tool call denied' ~/agent-api.log                    # blocked tool calls
 grep -c '"status":401' ~/agent-api.log                     # requests without a valid token
@@ -93,8 +100,8 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | A new agent, skill or command is missing in other sessions | The installed plugin is an older snapshot | Update the plugin (see above) and restart Claude Code |
 | MCP tool in another project says `Cannot reach ...` | The API is not running | `npm run sdk:serve` in this clone |
 | MCP server fails to start in the other project (`/mcp` shows it as failed) | Missing `AGENT_API_TOKEN` in this clone's `.env`, a wrong `--prefix` path, or npm printing to stdout | Check `.env`, the absolute path, and that the registration uses `run --silent` |
-| Panel page says "Oturum anahtarı yok" or requests return 401 | The key is per start and lives in the address | Open the address printed in the terminal again (it changes on every start) |
-| The page says `Ayarlar kilitli`, or Connections buttons are disabled | The address was opened without the administrator key (`&admin=...`) | Open the full address printed in the terminal again |
+| The page shows the sign-in again, or requests return 401 | The session ended (8 hours, Çıkış, or the panel was restarted: sessions live in memory) | Sign in again. After a restart a password that was made up is new: read it in the terminal, or set `MANAGE_*_PASSWORD` in `.env` |
+| The page says `Ayarlar kilitli`, or Connections buttons are disabled | You signed in as `user` | Sign out (top right) and sign in as `superuser` |
 | Saving settings says the ticket expired or was used | Each save spends a 60 second single-use ticket, also when the values are rejected | Reload the page and save again |
 | Saving settings says the value is invalid | The value failed validation (token under 32 characters, port outside 1024-65535, URL not pointing at this machine) | Fix the value; nothing was written |
 | Saved settings do not seem to apply | Running processes do not re-read `.env` | Restart what the notice lists: the agent API (Connections page), this panel (Ctrl+C and start again) and Claude Code sessions for the MCP bridge |
@@ -114,7 +121,8 @@ grep -c '"status":429' ~/agent-api.log                     # limits hit
 | The terminal answers `Bilinmeyen komut` | Only `help`, `agents`, `run`, `cancel`, `list`, `show`, `clear` exist; it is not a shell | Type `help` |
 | The log says `shell not enabled` and gives a reason | A safety check failed: not macOS, `sandbox-exec` unusable, the sandbox did not block `sudo`, `sudo` works without a password, or `node-pty` could not load | Read the reason. The shell never starts when a check fails; fix the cause or do without the shell |
 | `ls`, `git` or `npm` typed in the Çıktı pane answers "Bilinmeyen komut", or the Kabuk tab only shows an explanation | The Çıktı pane is a small command language, not a shell, and the panel was not started with `--allow-shell` (or the safety checks failed) | Restart with `npm run sdk:manage -- --allow-shell` and open the new address (it ends in `&shell=...`) |
-| Kabuk says `Kabuk anahtarı yok` | The address was opened without `&shell=...`, or the session was reset | Open the full address from the terminal again |
+| The Graphify page says "Graphify görünümü sunulmuyor: … değişmiş ya da yeni" | A file in `git_repo/graphify-web/ui` no longer matches `sdk/src/manage/graphify/web-pins.json` (for example after a `git pull` in a nested clone), or one was added or removed. None of the view's files is served until they match | Read what changed (`git diff git_repo/graphify-web`), then run `npm run sdk:graphify-pin` and restart the panel |
+| Kabuk says it is only for the superuser | You signed in as `user` | Sign in as `superuser` (the panel must also be started with `--allow-shell`) |
 | `ps` or `top` say `operation not permitted` in the Kabuk | macOS refuses setuid-root programs in the sandbox (on purpose) | Use `pgrep`, `lsof` or `htop` |
 | Shell fails with `posix_spawnp failed` | `node-pty`'s helper lost its executable bit | The panel repairs it at start; if it persists run `chmod +x node_modules/node-pty/prebuilds/*/spawn-helper` |
 | Panel Run tab is disabled or answers 502 | No `AGENT_API_TOKEN` in `.env`, or the agent API is not running | Add the token and run `npm run sdk:serve` |
@@ -154,7 +162,7 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/runs/<
 | A panel edit went wrong | `git restore <path>` (not yet committed) or `git revert <sha>` |
 | A generated agent, skill or command is wrong | Not yet committed: `git restore <path>` for a changed file, or delete the new file. Committed: `git revert <sha>` |
 | The plugin update broke Claude Code behaviour (hooks, commands) | Check out the last good commit in this clone, update the plugin from `/plugin`, restart Claude Code. `~/.claude/plugins/installed_plugins.json` shows what is installed |
-| Corrupt or lost run history | Nothing to restore: runs are in memory only |
+| Corrupt or lost run history | Nothing to restore, and nothing to repair: a file that does not read is skipped. To start clean, stop the API and delete `.runs/` (it only holds history). It is git-ignored, so it is not in backups of the repository either |
 | A secret reached the repository | Rotate it first; removing it from the code does not remove it from history |
 
 ## What this runbook does not cover
