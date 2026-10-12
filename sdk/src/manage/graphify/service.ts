@@ -8,7 +8,7 @@ import { ApiError } from '../../server/errors.ts'
 import type { Spawn } from '../services/process-manager.ts'
 import { redact } from '../services/redact.ts'
 import { browseFolder, type BrowseResult } from './browse.ts'
-import { createCommandTracker, type GraphifyActivity } from './command-tracker.ts'
+import { createCommandTracker, type CommandActivity } from '../services/command-tracker.ts'
 import type { FolderStore } from './folders.ts'
 import { createGraphCache } from './graph-cache.ts'
 import type { Graph } from './model.ts'
@@ -21,7 +21,8 @@ const RUN_TIMEOUT_MS = 15 * 60_000
 // The command gets only these variables, so no API key or panel token can reach it.
 const PASSED_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR']
 
-export type { GraphifyActivity }
+/** The one `graphify update` command: its name, the folder it analyses, its output and how it ended. */
+export type GraphifyActivity = CommandActivity<{ readonly name: string; readonly source: string }>
 
 export interface GraphifyService {
   /** Generating graphs is switched on (--allow-graphify). Reading is always possible. */
@@ -85,7 +86,7 @@ function notFound(): ApiError {
 export function createGraphifyService(options: GraphifyServiceOptions): GraphifyService {
   const { repoRoot, home, binary, writable, log, folders } = options
   const spawn = options.spawn ?? nodeSpawn
-  const tracker = createCommandTracker({ log, signal: options.signal ?? signalGroup, graceMs: options.graceMs ?? STOP_GRACE_MS, timeoutMs: options.timeoutMs ?? RUN_TIMEOUT_MS })
+  const tracker = createCommandTracker<{ readonly name: string; readonly source: string }>({ label: 'graphify', log, signal: options.signal ?? signalGroup, graceMs: options.graceMs ?? STOP_GRACE_MS, timeoutMs: options.timeoutMs ?? RUN_TIMEOUT_MS })
   const graphs = createGraphCache(MAX_CACHED_GRAPHS)
 
   const requireWritable = (): void => {

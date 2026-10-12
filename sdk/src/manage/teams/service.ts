@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
+import { spawn as nodeSpawn } from 'node:child_process'
 
 import { DEFAULT_OPTIONS } from '../../config/defaults.ts'
 import type { LogFn } from '../../lib/logger.ts'
@@ -7,30 +7,18 @@ import { ApiError } from '../../server/errors.ts'
 import { MAX_GOAL_CHARS } from '../../teams/prompts.ts'
 import type { TeamStore } from '../../teams/store.ts'
 import type { Team, TeamRun } from '../../teams/types.ts'
+import { createCommandTracker, type CommandActivity } from '../services/command-tracker.ts'
 import { redact } from '../services/redact.ts'
 import type { Spawn } from '../services/process-manager.ts'
 
 const TASK_TRIES = 2
 const TEAM_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const MAX_LOG_LINES = 300
 const STOP_GRACE_MS = 15_000
-const MAX_PARTIAL_CHARS = 8192
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 
-export interface TeamActivity {
-  readonly state: 'idle' | 'running' | 'exited'
-  readonly kind?: 'plan' | 'run'
-  readonly team?: string
-  readonly runId?: string
-  readonly startedAt?: number
-  readonly exitedAt?: number
-  readonly exitCode?: number | null
-  /** A cancel was sent; asking again would interrupt the runner a second time, which kills it half-way. */
-  readonly cancelRequested?: boolean
-  /** The tail of the command's output, with key-like text hidden. */
-  readonly lines: readonly string[]
-}
+/** The one `sdk:team` command: what it does (plan or run), for which team and run, its output and how it ended. */
+export type TeamActivity = CommandActivity<{ readonly kind: 'plan' | 'run'; readonly team: string; readonly runId?: string }>
 
 export interface TeamsService {
   /** Planning and running are switched on (--allow-teams). Reading is always possible. */
@@ -99,20 +87,14 @@ export function createTeamsService(options: TeamsServiceOptions): TeamsService {
   const signal = options.signal ?? sendSignal
   const graceMs = options.graceMs ?? STOP_GRACE_MS
 
-  let activity: TeamActivity = { state: 'idle', lines: [] }
-  let child: ChildProcess | undefined
+  const tracker = createCommandTracker<{ readonly kind: 'plan' | 'run'; readonly team: string; readonly runId?: string }>({ label: 'team', log, signal, graceMs, endEvent: 'exit' })
 
   const worstCase = (run: TeamRun, team: Team): number =>
     ceilingUsd(registry, team.leader) + run.tasks.reduce((sum, task) => sum + ceilingUsd(registry, task.agent) * TASK_TRIES, 0)
 
-  const addLines = (text: string): void => {
-    const fresh = text.split('\n').filter((line) => line.trim() !== '').map(redact)
-    activity = { ...activity, lines: [...activity.lines, ...fresh].slice(-MAX_LOG_LINES) }
-  }
-
   function requireWritable(): void {
     if (!writable) throw new ApiError(404, 'Takım planlama ve çalıştırma kapalı. Paneli --allow-teams ile başlatın.')
-    if (activity.state === 'running') throw new ApiError(409, 'Başka bir takım işlemi çalışıyor; bitmesini ya da iptal edilmesini bekleyin.')
+    if (tracker.running()) throw new ApiError(409, 'Başka bir takım işlemi çalışıyor; bitmesini ya da iptal edilmesini bekleyin.')
   }
 
   function start(kind: 'plan' | 'run', team: string, args: readonly string[], runId?: string): TeamActivity {
@@ -124,35 +106,7 @@ export function createTeamsService(options: TeamsServiceOptions): TeamsService {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    child = proc
-    activity = { state: 'running', kind, team, runId, startedAt: Date.now(), lines: [] }
-    for (const stream of [proc.stdout, proc.stderr]) {
-      let partial = ''
-      stream?.setEncoding('utf8')
-      stream?.on('data', (chunk: string) => {
-        const parts = (partial + chunk).split('\n')
-        partial = parts.pop() ?? ''
-        if (partial.length > MAX_PARTIAL_CHARS) {
-          parts.push(partial)
-          partial = ''
-        }
-        addLines(parts.join('\n'))
-      })
-      stream?.on('end', () => partial && addLines(partial))
-    }
-    const finish = (exitCode: number | null): void => {
-      if (child !== proc) return
-      child = undefined
-      activity = { ...activity, state: 'exited', exitedAt: Date.now(), exitCode }
-      log('info', 'team command exited', { kind, team, exitCode })
-    }
-    proc.once('error', (error) => {
-      addLines(`[başlatılamadı] ${error.message}`)
-      finish(null)
-    })
-    proc.once('exit', (code) => finish(code))
-    log('info', 'team command started', { kind, team })
-    return activity
+    return tracker.start(proc, { kind, team, runId })
   }
 
   return {
@@ -168,7 +122,7 @@ export function createTeamsService(options: TeamsServiceOptions): TeamsService {
       const team = store.getTeam(run.team)
       return { run: hide(run), worstCaseUsd: team ? worstCase(run, team) : 0 }
     },
-    activity: () => activity,
+    activity: () => tracker.activity(),
 
     plan(teamName, rawGoal) {
       requireWritable()
@@ -195,22 +149,12 @@ export function createTeamsService(options: TeamsServiceOptions): TeamsService {
     },
 
     cancel() {
-      const proc = child
       if (!writable) throw new ApiError(404, 'Takım planlama ve çalıştırma kapalı. Paneli --allow-teams ile başlatın.')
-      if (!proc || proc.pid === undefined || activity.state !== 'running') throw new ApiError(409, 'Çalışan bir takım işlemi yok')
-      // The command treats the first interrupt as "cancel the run"; a second one would kill it half-way.
-      if (activity.cancelRequested) return activity
-      activity = { ...activity, cancelRequested: true }
-      signal(proc.pid, 'SIGINT')
-      const force = setTimeout(() => child === proc && proc.pid !== undefined && signal(proc.pid, 'SIGKILL'), graceMs)
-      force.unref()
-      proc.once('exit', () => clearTimeout(force))
-      log('info', 'team command cancel requested', { team: activity.team })
-      return activity
+      // The command treats the first interrupt as "cancel the run"; the tracker signals once, however often this is asked.
+      if (!tracker.cancel()) throw new ApiError(409, 'Çalışan bir takım işlemi yok')
+      return tracker.activity()
     },
 
-    shutdown() {
-      if (child?.pid !== undefined && activity.state === 'running' && !activity.cancelRequested) signal(child.pid, 'SIGINT')
-    },
+    shutdown: () => tracker.interruptForShutdown(),
   }
 }
