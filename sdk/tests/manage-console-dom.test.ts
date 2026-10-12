@@ -35,24 +35,29 @@ const confirmDialog = async (dom: JSDOM, word?: string): Promise<void> => {
   query<HTMLButtonElement>(dom, '.modal-foot .btn.primary')?.click()
 }
 
-test('without a key the page explains how to get one and loads nothing else', async () => {
-  const dom = await openPage(fixture.base, '')
-  await until(() => query(dom, '.gate') !== null, 'gate')
-  assert.match(text(dom), /Oturum anahtarı yok/)
+test('without a session the page shows the sign-in and loads nothing else', async () => {
+  const dom = await openPage(fixture.base, '', { signedIn: null })
+  await until(() => query(dom, 'form.login') !== null, 'sign-in')
   assert.equal(query(dom, '#nav a'), null)
 })
 
-test('the keys leave the address bar and stay in session storage', async () => {
-  const dom = await page('')
-  assert.equal(dom.window.location.hash, '')
-  assert.equal(dom.window.sessionStorage.getItem('panel-token'), TOKEN)
-  assert.equal(dom.window.sessionStorage.getItem('panel-admin'), ADMIN)
+test('nothing secret is kept in the page: no key and no role in the storage, and a key in the address is ignored', async () => {
+  const dom = await openPage(fixture.base, '#token=' + TOKEN + '&admin=' + ADMIN)
+  await ready(dom)
+  assert.equal(dom.window.sessionStorage.length, 0)
+  assert.equal(dom.window.localStorage.getItem('panel-token'), null)
 })
 
-test('a wrong key stops at a clear message', async () => {
-  const dom = await openPage(fixture.base, '#token=wrong')
-  await until(() => query(dom, '.gate') !== null, 'gate')
-  assert.match(text(dom), /Panele bağlanılamadı/)
+test('a session the server does not know any more leads back to the sign-in instead of a wall of errors', async () => {
+  const dom = await openPage(fixture.base, '')
+  await ready(dom)
+  const panel = (dom.window as unknown as { Panel: { api(m: string, p: string, b?: unknown): Promise<unknown>; login: { expired(): Promise<never> } } }).Panel
+  let sentBack = 0
+  panel.login.expired = () => (sentBack += 1, new Promise<never>(() => {}))
+  await panel.api('POST', '/api/logout', {}) // the session ends at the server (the panel restarted, or the time ran out)
+  void panel.api('GET', '/api/items')
+  // The page's other requests in flight (status, repository) meet the same 401, so more than one call is fine.
+  await until(() => sentBack >= 1, 'sent back to the sign-in')
 })
 
 test('navigation lists every area with the counts of resources', async () => {
@@ -177,8 +182,8 @@ test('terminal commands work and anything else is refused', async () => {
   await until(() => /builtin-explore \(builtin\)/.test(byId(dom, 'term').textContent ?? ''), 'agents')
 })
 
-test('settings are locked without the administrator key', async () => {
-  const dom = await openPage(fixture.base, `#token=${TOKEN}`)
+test('settings are locked for the user role', async () => {
+  const dom = await openPage(fixture.base, '', { signedIn: 'user' })
   await ready(dom)
   dom.window.location.hash = '#/ayarlar'
   await until(() => /Ayarlar kilitli/.test(text(dom)), 'locked')
@@ -250,13 +255,13 @@ test('cancelling a dialog does nothing', async () => {
   assert.equal(query(dom, '.modal'), null)
 })
 
-test('actions are disabled and explained without the administrator key', async () => {
-  const dom = await openPage(fixture.base, `#token=${TOKEN}`)
+test('actions are disabled and explained for the user role', async () => {
+  const dom = await openPage(fixture.base, '', { signedIn: 'user' })
   await ready(dom)
   dom.window.location.hash = '#/baglantilar'
   await until(() => /Kayıtlı ve bağlı/.test(text(dom)), 'loaded')
   assert.equal(all<HTMLButtonElement>(dom, 'button').find((b) => b.textContent === 'Yeniden kaydet')?.disabled, true)
-  assert.match(text(dom), /Yönetici anahtarı yok/)
+  assert.match(text(dom), /süper kullanıcı gerektirir/)
 })
 
 test('dependencies list the packages, check for updates, and keep updating off unless allowed', async () => {

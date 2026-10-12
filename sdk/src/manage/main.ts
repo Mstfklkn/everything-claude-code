@@ -7,7 +7,9 @@ import { createClient, isLoopbackUrl } from '../client/client.ts'
 import { readProjectSettings } from '../config/project-settings.ts'
 import type { AiRunner } from '../generator/ai.ts'
 import { runAgentWithTimeout } from '../lib/run-agent.ts'
-import { defaultLog } from '../lib/logger.ts'
+import { loadAccounts } from './auth/accounts.ts'
+import { startupNotice } from './startup-notice.ts'
+import { createLogger, loggerOptionsFromEnv } from '../lib/logger.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { buildAdmin } from './admin/build.ts'
 import { readManageConfig } from './config.ts'
@@ -30,6 +32,9 @@ import { createTicketStore } from './terminal/tickets.ts'
 const HOST = '127.0.0.1'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 // Graphify lives next to the panel's repository code: git_repo/graphify (source), graphify-web (site), .venv-graphify (install).
+// The panel's log: stderr and logs/panel-<day>.jsonl (see LOG_DIR, LOG_LEVEL, LOG_TO_FILE in .env.example).
+const logOptions = loggerOptionsFromEnv('panel', REPO_ROOT, process.env)
+const log = createLogger(logOptions)
 const GRAPHIFY_HOME = path.join(REPO_ROOT, 'git_repo')
 // What Graphify may analyse until someone saves a list on the Graphify page.
 const GRAPHIFY_DEFAULT_FOLDERS = ['sdk', 'agents', 'skills', 'commands', 'scripts', 'hooks', 'rules', 'teams']
@@ -49,24 +54,24 @@ function loginShell(): string {
 /** Builds the shell only when asked for with --allow-shell and only if every safety check passes. */
 async function prepareShell(env: NodeJS.ProcessEnv): Promise<ShellOptions | undefined> {
   if (!process.argv.includes('--allow-shell')) return undefined
-  const outcome = await selfTest()
+  const outcome = await selfTest({ repoRoot: REPO_ROOT })
   if (!outcome.ok) {
-    defaultLog('error', 'shell not enabled', { reason: outcome.reason })
+    log('error', 'shell not enabled', { reason: outcome.reason })
     return undefined
   }
   let spawn
   try {
     spawn = await loadNodePty()
   } catch (error) {
-    defaultLog('error', 'shell not enabled', { reason: `node-pty could not be loaded: ${error instanceof Error ? error.message : String(error)}` })
+    log('error', 'shell not enabled', { reason: `node-pty could not be loaded: ${error instanceof Error ? error.message : String(error)}` })
     return undefined
   }
   const manager = createSessionManager({
     spawn,
-    command: sandboxedCommand(loginShell(), ['-l']),
+    command: sandboxedCommand(loginShell(), ['-l'], { repoRoot: REPO_ROOT }),
     cwd: os.homedir(),
     env: shellEnvironment(env),
-    log: defaultLog,
+    log,
   })
   return { key: randomBytes(24).toString('hex'), tickets: createTicketStore(), manager }
 }
@@ -94,15 +99,16 @@ async function main(): Promise<void> {
   const teamsBudget = Number(process.env.TEAM_MAX_COST_USD || 10)
   if (teamsEnabled && (!Number.isFinite(teamsBudget) || teamsBudget <= 0)) throw new Error(`Invalid TEAM_MAX_COST_USD: ${process.env.TEAM_MAX_COST_USD} (use a positive number)`)
   // Taken before the secrets are removed from this process, and without the editable settings (see childEnvironment).
-  const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log: defaultLog })
+  const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log })
 
   if (config.agentToken && !isLoopbackUrl(config.agentUrl)) {
     throw new Error(`Refusing to send the agent API token to a non-local server: ${config.agentUrl}`)
   }
   const client = config.agentToken ? createClient({ baseUrl: config.agentUrl, token: config.agentToken }) : undefined
 
-  // A fresh secret per start. It travels in the URL fragment, which browsers never send to the server.
+  // A fresh secret per start. Nobody is shown it: people sign in, and only the server and its tests use the bearer token.
   const token = randomBytes(24).toString('hex')
+  const { accounts, generated } = loadAccounts(process.env)
   const registry = createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents'), settings })
   const teams = createTeamsService({
     store: createTeamStore({ teamsDir: path.join(REPO_ROOT, 'teams'), runsDir: path.join(REPO_ROOT, '.team-runs') }),
@@ -111,7 +117,7 @@ async function main(): Promise<void> {
     env: childEnvironment(process.env),
     writable: teamsEnabled,
     maxCostUsd: teamsBudget,
-    log: defaultLog,
+    log,
   })
   const graphifyEnabled = process.argv.includes('--allow-graphify')
   const graphify = createGraphifyService({
@@ -121,9 +127,11 @@ async function main(): Promise<void> {
     env: process.env,
     writable: graphifyEnabled,
     folders: createFolderStore({ repoRoot: REPO_ROOT, file: path.join(GRAPHIFY_HOME, 'graphify-folders.json'), defaults: GRAPHIFY_DEFAULT_FOLDERS }),
-    log: defaultLog,
+    log,
   })
   const server = createManageServer({
+    logDir: logOptions.dir,
+    accounts,
     graphify,
     graphifyWebDir: path.join(GRAPHIFY_HOME, 'graphify-web'),
     store: createItemStore({ root: REPO_ROOT, git: createGitInfo(REPO_ROOT) }),
@@ -141,24 +149,25 @@ async function main(): Promise<void> {
   })
 
   server.on('error', (error) => {
-    defaultLog('error', 'server error', { error: error.message })
+    log('error', 'server error', { error: error.message })
     process.exit(1)
   })
   server.listen(config.port, HOST, () => {
-    defaultLog('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined })
-    const address = `http://${HOST}:${config.port}/#token=${token}&admin=${admin.key}${shell ? `&shell=${shell.key}` : ''}`
-    process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
-    if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd * 2} USD each: a draft and one repair).\n\n`)
-    if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
-    if (graphifyEnabled) process.stderr.write('GRAPHIFY ON (--allow-graphify): the page may run `graphify update` on a folder of this repository (code only: no model, no network, no keys passed). Output goes to git_repo/graphify-out-<name>.\n\n')
-    if (teamsEnabled) process.stderr.write(`TEAMS ON (--allow-teams): the page may plan and run teams. Each run spends model usage (worst case ${teamsBudget} USD, TEAM_MAX_COST_USD) and agents run read-only.\n\n`)
-    if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
-    if (shell) {
-      process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: direct sudo/su are blocked, which makes reaching root harder, not impossible).\nKeep the address private and stop the panel when you are done.\n\n')
-    }
+    log('info', 'management panel listening', { url: `http://${HOST}:${config.port}`, runsEnabled: client !== undefined, shell: shell !== undefined, ai: ai !== undefined, configEdit, teams: teamsEnabled, graphify: graphifyEnabled, install: installEnabled })
+    process.stderr.write(startupNotice({
+      address: `http://${HOST}:${config.port}/`,
+      generated,
+      aiCostUsd: ai ? settings.generator.draftBudgetUsd * 2 : undefined,
+      configEdit,
+      graphify: graphifyEnabled,
+      teamsCostUsd: teamsEnabled ? teamsBudget : undefined,
+      install: installEnabled,
+      shell: shell !== undefined,
+    }))
   })
 
   const shutdown = () => {
+    log('info', 'management panel stopping')
     shell?.manager.closeAll()
     admin.api.shutdown()
     teams.shutdown()

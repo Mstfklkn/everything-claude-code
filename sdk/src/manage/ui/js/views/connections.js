@@ -5,8 +5,8 @@
   const P = globalThis.Panel
   const { el, ui } = P
 
-  const needsKey = 'Yönetici anahtarı yok. Terminalde yazılan adresin tamamını (…&admin=…) açın.'
-  const adminOk = () => Boolean(P.state.adminKey)
+  const needsKey = 'Bu işlem süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.'
+  const adminOk = () => P.isAdmin()
 
   async function confirmed(options, action, done) {
     if (!(await P.dialog(options))) return

@@ -4,7 +4,6 @@
 ;(() => {
   const P = globalThis.Panel
   const { el, clear, $ } = P
-  const MAX_LINES = 2000
   const dock = (P.dock = {})
 
   const run = { id: '', abort: null, timer: null, startedAt: 0, stick: true, done: false }
@@ -12,12 +11,12 @@
   const typed = { lines: [], at: 0 }
 
   const SHELL_COMMAND = 'npm run sdk:manage -- --allow-shell'
-  const shellUsable = () => P.state.meta.shellEnabled === true && Boolean(P.state.shellKey)
+  const shellUsable = () => P.state.meta.shellEnabled === true && P.isAdmin()
 
   /** What to tell someone who tried a real command (ls, git, npm...) in the output pane. */
   function shellHint() {
     if (!P.state.meta.shellEnabled) return `Kabuk kapalı: gerçek komutlar için paneli "${SHELL_COMMAND}" ile yeniden başlatın.`
-    if (!P.state.shellKey) return 'Kabuk anahtarı adreste yok: terminalde yazılan adresin tamamını (…&shell=…) açın.'
+    if (!P.isAdmin()) return 'Kabuk yalnızca süper kullanıcıya açıktır: `superuser` hesabıyla giriş yapın.'
     return 'Gerçek komutlar için Kabuk sekmesine geçin.'
   }
 
@@ -31,12 +30,18 @@
     return line.startsWith('[status]') ? 't-status' : ''
   }
 
-  dock.print = (line, className = lineClass(line)) => {
-    const term = $('term')
-    term.append(el('span', { className, textContent: `${line}\n` }))
-    while (term.childElementCount > MAX_LINES) term.firstElementChild.remove()
-    if (run.stick) term.scrollTop = term.scrollHeight
+  let log = null
+  const getLog = () => {
+    if (log) return log
+    log = P.createLog({ list: $('term'), bar: $('dock-filter'), follows: () => run.stick })
+    P.attachServerLog({ log, bar: $('dock-filter') })
+    return log
   }
+
+  dock.print = (line, className = lineClass(line)) => {
+    for (const part of String(line).split('\n')) getLog().add(part, className)
+  }
+  dock.clearLog = () => getLog().clear()
 
   function setStatus(status) {
     const [label, kind] = P.ui.runStatus(status)
@@ -64,7 +69,7 @@
 
   dock.openTerminal = () => {
     show()
-    if ($('term').childElementCount === 0) {
+    if (getLog().size() === 0) {
       $('dock-title').textContent = 'Terminal'
       for (const line of ['Terminal hazır. Komutlar için "help" yazın.', 'Burası bir kabuk değildir: yalnızca listelenen komutlar çalışır.', shellHint()]) dock.print(line, 't-status')
     }
@@ -90,9 +95,10 @@
   dock.watchRun = (info, keep = false) => {
     closeStream()
     Object.assign(run, { id: info.id, startedAt: Date.now(), stick: true, done: false })
+    P.logEvent('run-start', `${info.agent} ${info.id}`)
     show()
     $('dock-title').textContent = `${info.agent} · ${info.id.slice(0, 8)}`
-    if (!keep) clear($('term'))
+    if (!keep) dock.clearLog()
     dock.print(`[run] ${info.id}`, 't-status')
     setStatus(info.status)
     updateElapsed()
@@ -120,7 +126,7 @@
     const abort = new AbortController()
     run.abort = abort
     try {
-      const res = await fetch(`/api/runs/${id}/events`, { headers: { authorization: `Bearer ${P.state.token}` }, signal: abort.signal })
+      const res = await fetch(`/api/runs/${id}/events`, { signal: abort.signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       await readEvents(res, id)
     } catch (error) {
@@ -189,7 +195,7 @@
 
   const COMMANDS = {
     help: () => TerminalCommands.HELP.forEach((line) => dock.print(line, 't-status')),
-    clear: () => clear($('term')),
+    clear: () => dock.clearLog(),
     error: (cmd) => {
       dock.print(`[error] ${cmd.message}`, 't-error')
       if (cmd.unknown) dock.print(shellHint(), 't-status')
@@ -201,6 +207,7 @@
     cancel: async () => {
       if (!run.id || run.done) return dock.print('İptal edilecek çalışma yok.', 't-status')
       await P.api('DELETE', `/api/runs/${run.id}`)
+      P.logEvent('run-cancel', run.id)
       dock.print('İptal istendi.', 't-status')
     },
     run: async (cmd) => {
@@ -231,10 +238,13 @@
     const cmd = TerminalCommands.parse(line)
     if (cmd.type === 'empty') return
     if (cmd.type !== 'clear') dock.print(`$ ${line}`, 't-cmd')
+    // Only the command and its first word go to the server log: the rest of a `run` line is the task text.
+    P.logEvent('command', cmd.type === 'error' ? `${line.trim().split(/\s+/)[0] || ''} (hatalı)` : line)
     try {
       await COMMANDS[cmd.type](cmd)
     } catch (error) {
       dock.print(`[error] ${error.message}`, 't-error')
+      P.logEvent('error', `${cmd.type}: ${error.message}`)
     }
   }
 
@@ -292,9 +302,11 @@
   }
 
   function showPane(pane) {
+    if (shell.pane !== pane) P.logEvent('pane-open', pane)
     shell.pane = pane
     const isShell = pane === 'shell'
     $('term').hidden = isShell
+    $('dock-filter').hidden = isShell
     $('dock-form').hidden = isShell
     $('shell').hidden = !isShell
     $('dock-jump').hidden = true
@@ -331,8 +343,8 @@
 
   async function openShell() {
     if (!P.state.meta.shellEnabled) return explainShellOff()
-    if (!P.state.shellKey) {
-      $('shell').replaceChildren(P.ui.banner('error', 'Kabuk anahtarı yok. Paneli --allow-shell ile başlatın ve terminalde yazılan adresin tamamını (…&shell=…) açın.'))
+    if (!P.isAdmin()) {
+      $('shell').replaceChildren(P.ui.banner('error', 'Kabuk yalnızca süper kullanıcıya açıktır. `superuser` hesabıyla giriş yapın.'))
       return
     }
     try {
@@ -353,7 +365,7 @@
     $('dock-reconnect').hidden = true
     const res = await fetch('/api/terminal/ticket', {
       method: 'POST',
-      headers: { authorization: `Bearer ${P.state.token}`, 'x-shell-key': P.state.shellKey, 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
       body: '{}',
     })
     const payload = await res.json().catch(() => ({}))
@@ -382,9 +394,9 @@
     $('dock-tab-shell').onclick = () => showPane('shell')
     $('dock-reconnect').onclick = () => openShell()
     $('dock-close').onclick = close
-    $('dock-cancel').onclick = () => run.id && P.api('DELETE', `/api/runs/${run.id}`).catch((e) => dock.print(`[error] ${e.message}`, 't-error'))
-    $('dock-clear').onclick = () => (shell.pane === 'shell' && shell.term ? shell.term.clear() : clear($('term')))
-    $('dock-copy').onclick = () => navigator.clipboard?.writeText(shell.pane === 'shell' && shell.term ? shell.term.getSelection() : $('term').textContent).catch(() => {})
+    $('dock-cancel').onclick = () => run.id && P.api('DELETE', `/api/runs/${run.id}`).then(() => P.logEvent('run-cancel', run.id)).catch((e) => dock.print(`[error] ${e.message}`, 't-error'))
+    $('dock-clear').onclick = () => (shell.pane === 'shell' && shell.term ? shell.term.clear() : dock.clearLog())
+    $('dock-copy').onclick = () => navigator.clipboard?.writeText(shell.pane === 'shell' && shell.term ? shell.term.getSelection() : getLog().text()).catch(() => {})
     $('dock-toggle').onclick = () => {
       const minimized = $('dock').classList.toggle('minimized')
       document.body.classList.toggle('dock-min', minimized)

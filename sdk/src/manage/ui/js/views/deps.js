@@ -6,7 +6,7 @@
   const { el, ui } = P
 
   const START_COMMAND = 'npm run sdk:manage -- --allow-install'
-  const adminOk = () => Boolean(P.state.adminKey)
+  const adminOk = () => P.isAdmin()
 
   function summary(deps, check) {
     const outdated = check ? Object.keys(check.outdated).length : null

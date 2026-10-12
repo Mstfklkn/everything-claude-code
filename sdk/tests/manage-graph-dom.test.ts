@@ -10,6 +10,7 @@ import type { JSDOM } from 'jsdom'
 import { createItemStore } from '../src/manage/items.ts'
 import { createManageServer } from '../src/manage/server.ts'
 import { createRegistry } from '../src/registry/agents.ts'
+import { TEST_ACCOUNTS } from './helpers/console-fixture.ts'
 import { closePages, openPage, query, ready, text, type as typeInto, until } from './helpers/page.ts'
 
 const TOKEN = 'graph-dom-token-0123456789abcdef0123'
@@ -42,7 +43,7 @@ before(async () => {
     fs.writeFileSync(path.join(root, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill. Use when relevant.\n---\n\n# ${name}\n`)
   }
   fs.writeFileSync(path.join(root, 'commands/plan.md'), '---\ndescription: Make a plan.\n---\n\nInvokes the **planner** agent.\n')
-  server = createManageServer({ store: createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } }), registry: createRegistry(), token: TOKEN, log: () => {} })
+  server = createManageServer({ store: createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } }), registry: createRegistry(), token: TOKEN, accounts: TEST_ACCOUNTS, log: () => {} })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
@@ -56,7 +57,7 @@ afterEach(() => closePages())
 
 const all = (dom: JSDOM, selector: string): Element[] => [...dom.window.document.querySelectorAll(selector)]
 const graphPage = async (hash = '#/graf'): Promise<JSDOM> => {
-  const dom = await openPage(base, `#token=${TOKEN}`)
+  const dom = await openPage(base, '')
   await ready(dom)
   dom.window.location.hash = hash
   await until(() => query(dom, '.g-svg') !== null, 'graph')
@@ -70,7 +71,7 @@ const node = (dom: JSDOM, name: string): Element => {
 }
 
 test('the menu has an agent graph entry that opens the graph page', async () => {
-  const dom = await openPage(base, `#token=${TOKEN}`)
+  const dom = await openPage(base, '')
   await ready(dom)
   assert.ok(all(dom, '#nav a.nav-item').some((a) => a.getAttribute('href') === '#/graf' && /Ajan Grafı/.test(a.textContent ?? '')))
 })
@@ -359,7 +360,7 @@ test('hovering an agent keeps its own skills lit', async () => {
 
 test('with no agent files the page says so and the built-ins are not counted as agents', async () => {
   for (const f of fs.readdirSync(path.join(root, 'agents'))) fs.rmSync(path.join(root, 'agents', f))
-  const dom = await openPage(base, `#token=${TOKEN}`)
+  const dom = await openPage(base, '')
   await ready(dom)
   dom.window.location.hash = '#/graf'
   await until(() => /Ajan yok/.test(text(dom)), 'empty state')

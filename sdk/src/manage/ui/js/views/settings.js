@@ -65,7 +65,7 @@
   }
 
   P.route(/^\/ayarlar$/, async () => {
-    if (!P.state.adminKey) return locked('Bu sayfa yönetici anahtarı gerektirir. Terminalde yazılan adresin tamamını (…#token=…&admin=…) açın.')
+    if (!P.isAdmin()) return locked('Bu sayfa süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.')
     let snapshot
     try {
       snapshot = await P.api('GET', '/api/settings', undefined, { admin: true })

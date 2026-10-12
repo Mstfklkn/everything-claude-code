@@ -22,12 +22,12 @@ fi
 trap 'echo terminated >> "$BOX_DIR/terminated"; exit 0' TERM INT
 echo '{"level":"info","message":"management panel listening"}' >&2
 if [ -n "\${FAKE_EXIT:-}" ]; then echo "Invalid MANAGE_PORT" >&2; exit "$FAKE_EXIT"; fi
-printf '\\nOpen this address in your browser (the keys are valid until you stop the server):\\n  %s\\n\\n' "$FAKE_ADDRESS" >&2
+printf '\\nOpen this address in your browser and sign in:\\n  %s\\n\\n  user       password (this start only): made-up-secret-1\\n\\n' "$FAKE_ADDRESS" >&2
 for _ in $(seq 1 300); do sleep 0.1; done
 `
 const FAKE_NODE = '#!/bin/bash\necho "\${FAKE_NODE_VERSION:-22.9.0}"\n'
 const FAKE_OPEN = '#!/bin/bash\necho "$1" >> "$BOX_DIR/opened"\n'
-const ADDRESS = `http://127.0.0.1:8788/#token=${'a'.repeat(48)}&admin=${'b'.repeat(48)}`
+const ADDRESS = 'http://127.0.0.1:8788/'
 
 interface Box {
   readonly root: string
@@ -293,7 +293,7 @@ test('--no-open starts the panel but leaves the browser alone', { skip }, async 
   await result.exited
 })
 
-test('the address with its keys is not kept in a file after the script ends', { skip }, async () => {
+test('the panel\'s output (with the passwords made up for this start) is not kept in a file after the script ends', { skip }, async () => {
   const leftovers = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('panel-address.'))
   const before = leftovers()
   const box = makeBox({ env: 'X=1\n' })
@@ -330,10 +330,11 @@ test('address files left by an earlier killed run are removed at start; a recent
   }
 })
 
-test('--help warns that opening the browser puts the keys on a command line', { skip }, async () => {
+test('--help says the address carries no key and that the passwords are shown in the terminal', { skip }, async () => {
   const result = await run(makeBox({ env: 'X=1\n' }), ['--help'])
   await result.exited
-  assert.match(result.output(), /paylaşılan|ortak/i)
+  assert.match(result.output(), /anahtar taşımaz/)
+  assert.match(result.output(), /şifreleri yalnızca terminalde/)
 })
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -425,8 +426,15 @@ test('with the real panel: the opened address works, and stopping the script fre
   try {
     await waitFor(() => fs.existsSync(opened), 'the real panel to print its address', 40000)
     const url = fs.readFileSync(opened, 'utf8').trim()
-    assert.match(url, new RegExp(`^http://127\\.0\\.0\\.1:${port}/#token=[0-9a-f]{48}&admin=[0-9a-f]{48}$`))
+    assert.equal(url, `http://127.0.0.1:${port}/`, 'a plain address: no key travels in it')
     assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200)
+    // The panel asks for a password, and prints one for each account because none is set in this checkout's .env.
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/items`)).status, 401)
+    const printed = /superuser\s+password \(this start only\): (\S+)/.exec(text)?.[1]
+    assert.ok(printed, `the superuser password was printed: ${text.slice(-600)}`)
+    const signIn = await fetch(`http://127.0.0.1:${port}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({ username: 'superuser', password: printed }) })
+    assert.equal(signIn.status, 200)
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({ username: 'superuser', password: 'superuser' }) })).status, 401, 'the name is not a password')
     assert.ok(fs.existsSync(path.join(root, '.env')), '.env was created in the checkout the script lives in')
     child.kill('SIGTERM')
     await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error(`the script did not exit: ${text.slice(-400)}`)), 10000))])

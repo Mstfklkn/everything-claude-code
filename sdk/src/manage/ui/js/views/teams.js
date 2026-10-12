@@ -28,6 +28,7 @@
   const usd = (value) => `$${Number(value).toFixed(2)}`
   const busy = (activity) => activity && activity.state === 'running'
 
+  const apiNote = () => ui.banner('info', 'Takım koşuları ajanlarını ajan API\'sinde çalıştırır: planlamadan önce API\'nin çalıştığından emin olun (npm run sdk:serve; durum çubuğundaki "Ajan API" noktası yeşil olmalı).')
   const disabledNote = () =>
     ui.banner('info', 'Planlama ve çalıştırma kapalı; takımları ve koşuları yalnızca okuyabilirsiniz. Açmak için paneli ./start-panel.sh --teams ile başlatın.')
 
@@ -66,7 +67,7 @@
   }
 
   const guarded = async (action, after) => {
-    if (!P.state.adminKey) return P.toast('Bu işlem yönetici anahtarı gerektirir. Terminalde yazılan adresin tamamını açın.', { kind: 'error' })
+    if (!P.isAdmin()) return P.toast('Bu işlem süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.', { kind: 'error' })
     try {
       if (await action()) {
         P.toast('Başlatıldı.')
@@ -77,15 +78,22 @@
     }
   }
 
+  // /api/teams does not carry the running command: its output needs the administrator key, so it has its own call.
+  const IDLE = { state: 'idle', lines: [] }
+  const loadTeams = async () => {
+    const [info, activity] = await Promise.all([P.api('GET', '/api/teams'), P.isAdmin() ? P.api('GET', '/api/team-activity', undefined, { admin: true }).catch(() => IDLE) : IDLE])
+    return { ...info, activity }
+  }
+
   P.route(/^\/takimlar$/, async () => {
     const holder = el('div', { className: 'stack' })
     let timer = null
     const load = async () => {
-      const [info, runs] = await Promise.all([P.api('GET', '/api/teams'), P.api('GET', '/api/team-runs')])
+      const [info, runs] = await Promise.all([loadTeams(), P.api('GET', '/api/team-runs', undefined, { admin: true })])
       const writable = info.writable && P.state.meta.teamsEnabled
       P.clear(holder)
       holder.append(
-        writable ? null : disabledNote(),
+        writable ? apiNote() : disabledNote(),
         activityCard(info.activity),
         ui.card({ title: 'Takımlar' },
           info.teams.length === 0
@@ -128,7 +136,7 @@
     const actions = el('div', { className: 'btn-row' })
     let timer = null
     const draw = async () => {
-      const [found, info] = await Promise.all([P.api('GET', `/api/team-runs/${id}`), P.api('GET', '/api/teams')])
+      const [found, info] = await Promise.all([P.api('GET', `/api/team-runs/${id}`, undefined, { admin: true }), loadTeams()])
       const { run, worstCaseUsd } = found
       const writable = info.writable && P.state.meta.teamsEnabled
       P.clear(actions)
@@ -136,7 +144,7 @@
       if (busy(info.activity) && info.activity.runId === id) actions.append(ui.button({ label: 'İptal et', icon: 'stop', variant: 'danger', onClick: () => guarded(cancelActivity, poll) }))
       P.clear(holder)
       holder.append(
-        writable ? null : disabledNote(),
+        writable ? apiNote() : disabledNote(),
         ui.card({ title: 'Özet', actions: chip(RUN_STATUS, run.status) },
           ui.kv([['Koşu', el('code', { textContent: run.id })], ['Takım', run.team], ['Oluşturulma', P.format.dateTime(run.createdAt)], ['En kötü durum maliyeti', usd(worstCaseUsd)]])),
         ui.card({ title: 'Hedef' }, ui.code(run.goal)),

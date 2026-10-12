@@ -20,6 +20,7 @@ import type { ShellOptions } from '../../src/manage/terminal/gateway.ts'
 import { createTicketStore } from '../../src/manage/terminal/tickets.ts'
 import { createTeamStore } from '../../src/teams/store.ts'
 import { createTeamsService } from '../../src/manage/teams/service.ts'
+import { computePins } from '../../src/manage/graphify/assets.ts'
 import { createFolderStore } from '../../src/manage/graphify/folders.ts'
 import { createGraphifyService } from '../../src/manage/graphify/service.ts'
 import { EventEmitter } from 'node:events'
@@ -87,6 +88,12 @@ export interface FixtureOptions {
   readonly graphify?: boolean
   /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
   readonly ai?: (prompt: string, options?: { model?: string }) => Promise<string>
+  /** After the view's files are pinned, one of them is changed: the panel must refuse to serve them. */
+  readonly tamperGraphifyWeb?: boolean
+  /** Folder of log files the log view reads. */
+  readonly logDir?: string
+  /** Receives the panel's own log entries. Default: dropped. */
+  readonly log?: (level: string, message: string, context?: Readonly<Record<string, unknown>>) => void
 }
 
 const batch = (overrides: Partial<Batch>): Batch => ({
@@ -233,6 +240,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   fs.writeFileSync(path.join(webDir, 'ui/js/main.js'), '// standalone only\n')
   fs.writeFileSync(path.join(webDir, 'ui/css/app.css'), '.gw-root{}\n')
   fs.mkdirSync(path.join(root, 'src/app'), { recursive: true })
+  const pins = computePins(webDir)
+  if (options.tamperGraphifyWeb) fs.appendFileSync(path.join(webDir, 'ui/js/graph-web.js'), '\n// changed after the review\n')
   const graphifyBinary = path.join(root, 'graphify-bin')
   fs.writeFileSync(graphifyBinary, '#!/bin/sh\n')
   const graphifyCommands: string[][] = []
@@ -258,13 +267,16 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   const server: Server = createManageServer({
     graphify,
     graphifyWebDir: webDir,
+    graphifyWebPins: pins,
     store: createItemStore({ root, git: fakeGit }),
     teams,
     git: fakeGit,
     registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
     client,
     token: TOKEN,
-    log: () => {},
+    accounts: TEST_ACCOUNTS,
+    log: options.log ?? (() => {}),
+    logDir: options.logDir,
     shell: shellOptions,
     admin: adminDeps,
     ai: options.ai,
@@ -291,4 +303,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   }
 }
 
-export const keys = (extra = '') => `#token=${TOKEN}&admin=${ADMIN}${extra}`
+/** The page takes nothing from the address any more (it signs in); kept so a test reads the same as before. */
+export const keys = (_extra = ''): string => ''
+
+/** The accounts of every test panel: the password of each is its own name. */
+export const TEST_ACCOUNTS = [{ username: 'user', password: 'user' }, { username: 'superuser', password: 'superuser' }] as const

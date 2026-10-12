@@ -1,0 +1,36 @@
+/* Account menu and personal look-and-feel */
+.account { position: relative; margin-left: 4px; }
+.account-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 4px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); color: var(--text); }
+.account-btn:hover { background: var(--surface-2); }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 500; flex: none; }
+.avatar.large { width: 44px; height: 44px; font-size: 18px; }
+.account-pop { position: absolute; top: 48px; right: 0; width: 320px; max-width: calc(100vw - 16px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2); padding: 16px; display: grid; gap: 14px; z-index: 50; }
+.account-head { display: flex; align-items: center; gap: 12px; }
+.pref-title { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); margin-bottom: 6px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice { height: 32px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); color: var(--text); }
+.choice:hover { background: var(--surface-2); }
+.choice.selected { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.account-foot { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
+@media (max-width: 640px) { .account-role { display: none; } .account-btn { padding: 0 4px; } }
+
+/* Accent colours: light values, then the dark theme (chosen by the system or by the user). */
+:root[data-accent="green"] { --accent: #188038; --accent-hover: #137333; --accent-bg: #e6f4ea; }
+:root[data-accent="purple"] { --accent: #8430ce; --accent-hover: #7627bb; --accent-bg: #f3e8fd; }
+:root[data-accent="orange"] { --accent: #b06000; --accent-hover: #965100; --accent-bg: #fef0d9; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-accent="green"] { --accent: #81c995; --accent-hover: #a8dab5; --accent-bg: #1e3a2a; }
+  :root:not([data-theme="light"])[data-accent="purple"] { --accent: #d7aefb; --accent-hover: #e4c6fa; --accent-bg: #3b2a4d; }
+  :root:not([data-theme="light"])[data-accent="orange"] { --accent: #fcc934; --accent-hover: #fdd663; --accent-bg: #4a3a1a; }
+}
+:root[data-theme="dark"][data-accent="green"] { --accent: #81c995; --accent-hover: #a8dab5; --accent-bg: #1e3a2a; }
+:root[data-theme="dark"][data-accent="purple"] { --accent: #d7aefb; --accent-hover: #e4c6fa; --accent-bg: #3b2a4d; }
+:root[data-theme="dark"][data-accent="orange"] { --accent: #fcc934; --accent-hover: #fdd663; --accent-bg: #4a3a1a; }
+
+/* Density and text size */
+:root[data-density="compact"] .nav-item { height: 32px; }
+:root[data-density="compact"] table.data th, :root[data-density="compact"] table.data td { padding-top: 6px; padding-bottom: 6px; }
+:root[data-density="compact"] .card { padding-top: 12px; padding-bottom: 12px; }
+:root[data-font="large"] body { zoom: 1.1; }
+@media (prefers-reduced-motion: reduce) { #nav, #content { transition: none; } }
+.pref-page { display: grid; gap: 18px; max-width: 560px; }

@@ -1,4 +1,4 @@
-import { graphifyWebAssets } from './graphify/assets.ts'
+import { graphifyWebAssets, loadPins, type Pins, type WebStatus } from './graphify/assets.ts'
 import { graphifyRoutes } from './graphify/routes.ts'
 import type { GraphifyService } from './graphify/service.ts'
 import { teamRoutes } from './teams/routes.ts'
@@ -14,10 +14,14 @@ import { ApiError } from '../server/errors.ts'
 import { readJsonBody } from '../server/middleware/body.ts'
 import { createRateLimiter } from '../server/middleware/rate-limit.ts'
 import { isAuthorized, isLocalHost } from '../server/middleware/security.ts'
-import { matchRoute } from '../server/router.ts'
+import { matchRoute, type Route } from '../server/router.ts'
 import type { ItemStore } from './items.ts'
 import { createAdminRoutes, type AdminDeps } from './admin/routes.ts'
 import { createGuard } from './admin/guard.ts'
+import type { Account } from './auth/accounts.ts'
+import { loginRoutes } from './auth/routes.ts'
+import { cookieValue, createSessionStore, markRole, SESSION_COOKIE, type SessionStore } from './auth/sessions.ts'
+import { clientLogRoutes, logReadRoutes } from './logs/routes.ts'
 import { createManageRoutes } from './routes.ts'
 import { studioRoutes } from './studio.ts'
 import type { ProjectPaths } from './project/paths.ts'
@@ -50,6 +54,12 @@ export interface ManageServerOptions {
   readonly shell?: ShellOptions
   /** Settings, process control, MCP registration and dependency management. Absent in tests that do not need it. */
   readonly admin?: AdminDeps
+  /** Folder of the panel's own log files, for the log view. Absent when file logging is off. */
+  readonly logDir?: string
+  /** The accounts the sign-in accepts. Without any, nobody can sign in. */
+  readonly accounts?: readonly Account[]
+  /** Where the sessions live. Default: a new in-memory store. */
+  readonly sessions?: SessionStore
   /** The model runner for the panel's AI features. Present only with --allow-ai (and the administrator key). */
   readonly ai?: AiRunner
   /** The most one AI request can spend (a draft plus one repair), shown before the person confirms. */
@@ -66,9 +76,12 @@ export interface ManageServerOptions {
   readonly graphify?: GraphifyService
   /** Folder of the standalone graphify-web site, whose scripts the Graphify page loads. */
   readonly graphifyWebDir?: string
+  /** The SHA-256 of each file of that folder the panel may serve. Default: web-pins.json next to graphify/assets.ts, which `npm run sdk:graphify-pin` writes. */
+  readonly graphifyWebPins?: Pins
 }
 
 const UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url))
+const WEB_PINS_FILE = fileURLToPath(new URL('./graphify/web-pins.json', import.meta.url))
 const RATE_KEY = 'loopback'
 const MAX_SHELL_SESSIONS = 2
 const WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']
@@ -120,33 +133,72 @@ function pathnameOf(target: string | undefined): string {
 }
 
 /** Writes must come from this very page: same Origin as Host (when sent) and a JSON body. */
-function checkWrite(req: IncomingMessage): void {
+function checkWrite(req: IncomingMessage, withSession: boolean): void {
   const { origin, host } = req.headers
   if (origin !== undefined && origin !== `http://${host}`) throw new ApiError(403, 'Forbidden origin')
+  // A browser always names its origin on a write. A write that rides on a session cookie without one is refused.
+  if (withSession && origin === undefined) throw new ApiError(403, 'Origin required')
   if (!(req.headers['content-type'] ?? '').startsWith('application/json') && req.method !== 'DELETE') {
     throw new ApiError(415, 'Content-Type must be application/json')
   }
 }
 
-function createHandler(options: ManageServerOptions) {
-  const webAssets = options.graphifyWebDir ? graphifyWebAssets(options.graphifyWebDir) : []
-  const routes = [
-    ...staticRoutes(UI_DIR, [...(options.shell ? vendorAssets() : []), ...webAssets]),
-    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, aiMaxCostUsd: options.aiMaxCostUsd ?? 1, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true, teamsEnabled: options.teams?.writable === true && options.admin !== undefined }),
-    ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
-    ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
-    ...(options.teams ? teamRoutes(options.teams, options.admin ? createGuard(options.admin.key) : undefined) : []),
-    ...(options.graphify ? graphifyRoutes(options.graphify, options.admin ? createGuard(options.admin.key) : undefined, webAssets.length > 0) : []),
-    ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),
+/** What the panel offers, worked out once from what it was started with. Anything that needs the administrator routes is off without them. */
+export function capabilitiesOf(options: ManageServerOptions) {
+  const hasAdmin = options.admin !== undefined
+  return {
+    aiEnabled: options.ai !== undefined && hasAdmin,
+    configEditEnabled: options.configEdit === true && hasAdmin,
+    shellEnabled: options.shell !== undefined,
+    adminEnabled: hasAdmin,
+    installEnabled: options.admin?.installEnabled === true,
+    teamsEnabled: options.teams?.writable === true && hasAdmin,
+  }
+}
+
+/** The graphify view's files, served only while they are what was pinned. A refusal is logged. */
+function webOf(options: ManageServerOptions): WebStatus {
+  if (!options.graphifyWebDir) return { assets: [], available: false }
+  const web = graphifyWebAssets(options.graphifyWebDir, options.graphifyWebPins ?? loadPins(WEB_PINS_FILE))
+  if (!web.available) (options.log ?? defaultLog)('error', 'graphify view not served', { reason: web.problem })
+  return web
+}
+
+/** Every route of the panel, in the order they are tried. One guard serves all the routes that need the administrator. */
+function buildRoutes(options: ManageServerOptions, sessions: SessionStore): readonly Route[] {
+  const log = options.log ?? defaultLog
+  const web = webOf(options)
+  const { admin } = options
+  const guard = admin ? createGuard(admin.key) : undefined
+  const git = options.git ?? { status: async () => 'unknown' as const, diff: async () => '' }
+  return [
+    ...loginRoutes(options.accounts ?? [], sessions, log),
+    ...clientLogRoutes(log),
+    ...logReadRoutes(options.logDir, guard),
+    ...staticRoutes(UI_DIR, [...(options.shell ? vendorAssets() : []), ...web.assets]),
+    ...createManageRoutes({ ...options, ...capabilitiesOf(options), aiMaxCostUsd: options.aiMaxCostUsd ?? 1 }),
+    ...(admin ? createAdminRoutes(admin, options.store, options.client) : []),
+    ...(options.project && admin ? projectRoutes({ paths: options.project, admin, configEdit: options.configEdit === true, git }) : []),
+    ...(options.teams ? teamRoutes(options.teams, guard) : []),
+    ...(options.graphify ? graphifyRoutes(options.graphify, guard, web) : []),
+    ...studioRoutes({ store: options.store, ai: admin ? options.ai : undefined, guard }),
     ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
   ]
+}
+
+function createHandler(options: ManageServerOptions) {
+  const sessions = options.sessions ?? createSessionStore()
+  const routes = buildRoutes(options, sessions)
   const maxBodyBytes = options.maxBodyBytes ?? 256 * 1024
   const authLimiter = createRateLimiter(options.rateLimit ?? { max: 300, windowMs: 60_000 })
   const anonLimiter = createRateLimiter(options.anonRateLimit ?? { max: 20, windowMs: 60_000 })
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, 'Forbidden host')
-    const authed = isAuthorized(req.headers.authorization, options.token)
+    // Two ways in: the session cookie of a signed-in person, or the bearer token (never printed: tests and direct calls).
+    const role = sessions.get(cookieValue(req.headers.cookie, SESSION_COOKIE) ?? '')
+    if (role) markRole(req, role)
+    const authed = role !== undefined || isAuthorized(req.headers.authorization, options.token)
     const match = matchRoute(routes, req.method ?? 'GET', pathnameOf(req.url))
     // The panel's own files are public and cheap; they must not eat the budget meant for probing requests.
     const publicFile = match.kind === 'found' && match.route.public === true
@@ -155,7 +207,7 @@ function createHandler(options: ManageServerOptions) {
     if (!authed && !(match.kind === 'found' && match.route.public)) throw new ApiError(401, 'Unauthorized')
     if (match.kind === 'not-found') throw new ApiError(404, 'Not found')
     if (match.kind === 'method-not-allowed') throw new ApiError(405, 'Method not allowed')
-    if (WRITE_METHODS.includes(req.method ?? '')) checkWrite(req)
+    if (WRITE_METHODS.includes(req.method ?? '')) checkWrite(req, role !== undefined)
 
     const result = await match.route.handler({
       req,
@@ -194,7 +246,8 @@ export function createManageServer(options: ManageServerOptions): Server {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
 
     res.on('finish', () => {
-      log('info', 'request', {
+      const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : req.method === 'GET' ? 'debug' : 'info'
+      log(level, 'request', {
         requestId,
         method: req.method,
         path: (req.url ?? '').split('?')[0],

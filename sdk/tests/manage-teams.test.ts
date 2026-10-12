@@ -96,10 +96,9 @@ let h: Harness
 afterEach(() => h?.close())
 
 async function call(method: string, url: string, body?: unknown, admin = true, token: string | null = TOKEN) {
-  const write = method !== 'GET'
   const res = await fetch(h.base + url, {
     method,
-    headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json', ...(write && admin && { 'x-admin-key': ADMIN }) },
+    headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json', ...(admin && { 'x-admin-key': ADMIN }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const json = (await res.json()) as { data?: any; error?: string }
@@ -163,7 +162,8 @@ test('planning starts the team command with the goal as one argument', async () 
   assert.equal(res.status, 202)
   assert.equal(res.data.state, 'running')
   assert.equal(h.spawned.length, 1)
-  assert.ok(h.spawned[0].file.endsWith('node_modules/.bin/tsx'))
+  assert.equal(h.spawned[0].file, process.execPath, 'one node process, not the tsx wrapper')
+  assert.ok(h.spawned[0].args.includes('tsx'))
   assert.deepEqual(h.spawned[0].args.slice(-3), ['plan', 'core', 'review "the" code; rm -rf /'])
   assert.equal((await call('POST', '/api/teams/core/plan', { goal: 'again', confirm: true })).status, 409, 'one command at a time')
 })
@@ -184,7 +184,7 @@ test('output is shown with key-like text hidden, and the activity ends with the 
   await new Promise((r) => setTimeout(r, 20))
   let activity = (await call('GET', '/api/team-activity')).data
   assert.deepEqual(activity.lines, ['planned •••• done'])
-  child.emit('close', 0)
+  child.emit('exit', 0)
   activity = (await call('GET', '/api/team-activity')).data
   assert.equal(activity.state, 'exited')
   assert.equal(activity.exitCode, 0)
@@ -213,7 +213,7 @@ test('running a planned run starts the run command, and cancel interrupts it onc
   assert.equal((await call('POST', '/api/team-activity/cancel', {})).status, 400, 'cancel needs confirmation')
   assert.equal((await call('POST', '/api/team-activity/cancel', { confirm: true })).status, 200)
   assert.deepEqual(h.signals, ['SIGINT'])
-  h.child().emit('close', 1)
+  h.child().emit('exit', 1)
   assert.equal((await call('POST', '/api/team-activity/cancel', { confirm: true })).status, 409, 'nothing left to cancel')
 })
 

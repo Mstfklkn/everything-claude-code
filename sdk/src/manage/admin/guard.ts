@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { createRateLimiter, type RateLimiter } from '../../server/middleware/rate-limit.ts'
 import { tokensMatch } from '../../server/middleware/security.ts'
 import { ApiError } from '../../server/errors.ts'
+import { roleOf } from '../auth/sessions.ts'
 
 export interface Guard {
   /** Requires the administrator key and counts the call against a small budget. */
@@ -16,8 +17,10 @@ export interface Guard {
 /** Checks for the actions that change settings or processes: a second key, a call budget and an explicit confirmation. */
 export function createGuard(adminKey: string, limiter: RateLimiter = createRateLimiter({ max: 60, windowMs: 60_000 })): Guard {
   const requireKey = (req: IncomingMessage): void => {
+    // The superuser's session is the administrator; the key (never printed any more) still works for direct calls and tests.
+    if (roleOf(req) === 'superuser') return
     const key = req.headers['x-admin-key']
-    if (typeof key !== 'string' || !tokensMatch(key, adminKey)) throw new ApiError(403, 'Yönetici anahtarı gerekli ya da yanlış. Terminalde yazılan adresin tamamını (…&admin=…) açın.')
+    if (typeof key !== 'string' || !tokensMatch(key, adminKey)) throw new ApiError(403, 'Bu işlem süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.')
   }
   return {
     adminRead: requireKey,

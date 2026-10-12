@@ -32,3 +32,8 @@
 .studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4, 16px); align-items: start; }
 @media (max-width: 1000px) { .studio-grid { grid-template-columns: minmax(0, 1fr); } }
 .plain-list { margin: 0; padding-left: 18px; }
+
+/* Sign-in */
+.login { max-width: 400px; }
+.login .btn { justify-self: stretch; }
+.login-error { margin: 0; color: var(--error); font-size: 13px; }

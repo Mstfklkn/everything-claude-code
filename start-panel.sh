@@ -2,8 +2,9 @@
 # Starts the management console (the same panel as `npm run sdk:manage`) and opens it in the browser.
 #
 # It follows the README: Node 22.9 or newer, installed dependencies, a git-ignored .env with a random
-# AGENT_API_TOKEN, then the panel. The panel prints an address that carries its three keys in the URL
-# fragment; this script reads that address and opens it, so nothing has to be copied by hand.
+# AGENT_API_TOKEN, then the panel. The panel prints its address (a plain one: people sign in with a user
+# name and a password) and, when no password is set in .env, the passwords made up for this start; this script
+# reads the address and opens it.
 #
 # Written for bash 3.2 (the macOS default): no associative arrays, no mapfile, no ${var,,}.
 set -euo pipefail
@@ -14,7 +15,8 @@ cd "$ROOT"
 MIN_NODE_MAJOR=22
 MIN_NODE_MINOR=9
 DEFAULT_PORT=8788
-ADDRESS_PATTERN='http://127\.0\.0\.1:[0-9]{1,5}/#token=[0-9a-f]{32,}(&[a-z]+=[0-9a-f]{32,})*'
+# The address is the only thing on its line; a JSON log line that names the url does not end like this.
+ADDRESS_PATTERN='http://127\.0\.0\.1:[0-9]{1,5}/$'
 
 LOG_FILE=""
 PANEL_PID=""
@@ -41,7 +43,7 @@ Seçenekler:
   --teams       Takımlar sayfasından takım planlamayı ve çalıştırmayı aç (--allow-teams). Ücretli: her koşu model kullanımı harcar (üst sınır TEAM_MAX_COST_USD)
   --graphify    Graphify sayfasından grafik üretmeyi aç (--allow-graphify). Yalnızca kod analizi: model, ağ ve anahtar kullanmaz. git_repo/.venv-graphify kurulu olmalı
   --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir; --graphify de ayrıca istenir
-  --no-open     tarayıcıyı açma; adres yine terminalde yazılır. Başkalarının da giriş yaptığı (paylaşılan) bir makinede bunu kullanın: tarayıcıyı açmak anahtarları içeren adresi bir komut satırına koyar ve `ps` ile görülebilir
+  --no-open     tarayıcıyı açma; adres yine terminalde yazılır (adres artık anahtar taşımaz, `ps` çıktısında görünmesi bir sır sızdırmaz; giriş şifreleri yalnızca terminalde yazılır)
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
@@ -220,7 +222,7 @@ remove_stale_address_files() {
 start_panel() {
   remove_stale_address_files
   if [ -n "$port" ]; then export MANAGE_PORT="$port"; fi
-  # mktemp creates the file with mode 600: it holds the address, which carries the panel's keys.
+  # mktemp creates the file with mode 600: it holds the panel's output, which includes the passwords made up for this start.
   LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/panel-address.XXXXXX")"
   trap on_signal INT TERM
   trap cleanup EXIT

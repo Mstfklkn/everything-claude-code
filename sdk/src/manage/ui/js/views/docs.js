@@ -31,7 +31,7 @@
       const diffBox = el('div')
       const save = ui.button({ label: 'Kaydet', variant: 'primary', icon: 'check', onClick: async () => {
         P.clear(status)
-        if (!P.state.adminKey) { status.append(ui.banner('error', P.settingsHub.NEEDS_ADMIN)); return }
+        if (!P.isAdmin()) { status.append(ui.banner('error', P.settingsHub.NEEDS_ADMIN)); return }
         if (!(await P.dialog({ title: 'Dosyayı kaydet', body: `${group}/${name}.md dosyasının tamamı değiştirilecek. Bu metin eklentiyi kuran oturumlarda talimat olarak okunur.`, confirmLabel: 'Kaydet' }))) return
         save.disabled = true
         try {

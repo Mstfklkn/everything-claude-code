@@ -36,6 +36,7 @@ test('planning asks for the goal and starts the command only after the dialog is
   const dom = await page('#/takimlar', on)
   await until(() => button(dom, 'Planla') !== undefined, 'plan button')
   assert.equal(button(dom, 'Planla')?.disabled, false)
+  assert.match(text(dom), /ajan API'sinde çalıştırır/, 'says the agent API has to be running')
   button(dom, 'Planla')?.click()
   await until(() => query(dom, '.modal') !== null, 'dialog')
   assert.equal(on.teamCommands.length, 0, 'nothing runs before the dialog is accepted')

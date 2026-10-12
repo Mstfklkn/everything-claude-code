@@ -294,3 +294,18 @@ test('batches are unavailable when the panel has no batch-capable API client', a
   assert.equal(res.status, 404)
   other.server.close()
 })
+
+import { capabilitiesOf } from '../src/manage/server.ts'
+
+test('the capabilities follow what the panel was started with, and anything that needs the administrator is off without it', () => {
+  const store = createItemStore({ root, git: { status: async () => 'clean', diff: async () => '' } })
+  const base = { store, registry: createRegistry(), token: TOKEN }
+  assert.deepEqual(capabilitiesOf(base), { aiEnabled: false, configEditEnabled: false, shellEnabled: false, adminEnabled: false, installEnabled: false, teamsEnabled: false })
+
+  const admin = { key: 'k', installEnabled: true } as never
+  const everything = capabilitiesOf({ ...base, admin, ai: async () => '', configEdit: true, shell: {} as never, teams: { writable: true } as never })
+  assert.deepEqual(everything, { aiEnabled: true, configEditEnabled: true, shellEnabled: true, adminEnabled: true, installEnabled: true, teamsEnabled: true })
+
+  const withoutAdmin = capabilitiesOf({ ...base, ai: async () => '', configEdit: true, teams: { writable: true } as never })
+  assert.deepEqual([withoutAdmin.aiEnabled, withoutAdmin.configEditEnabled, withoutAdmin.teamsEnabled], [false, false, false])
+})

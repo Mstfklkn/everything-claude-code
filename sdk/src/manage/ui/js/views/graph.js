@@ -51,6 +51,60 @@
     return `M${from.x} ${y1} C${from.x} ${mid} ${to.x} ${mid} ${to.x} ${y2}`
   }
 
+  /** The detail panel when nothing is selected: counts of what the graph holds. */
+  function overviewCard(graph) {
+    const own = graph.nodes.filter((n) => n.kind !== 'builtin' && n.kind !== 'unavailable')
+    const count = (role) => own.filter((n) => n.role === role).length
+    const rows = ['orchestrator', 'subagent', 'agent', 'command', 'skill'].filter((role) => (role !== 'command' && role !== 'skill') || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
+    const builtins = graph.nodes.filter((n) => n.kind === 'builtin').length
+    return ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Yerleşik', String(builtins)], ['Bağlantı', String(graph.edges.length)]]))
+  }
+
+  /** The row of buttons that go to the nodes in `ids`. */
+  function listOf(title, ids, select) {
+    if (ids.length === 0) return null
+    return el('div', { className: 'graph-links' }, el('div', { className: 'muted', textContent: title }), el('div', { className: 'graph-link-row' }, ids.map((id) => ui.button({ label: id, small: true, onClick: () => select(id) }))))
+  }
+
+  /** The detail panel of one node: what it is, what it may use, who it calls and who calls it. */
+  function nodeCard(node, { graph, select, refresh }) {
+    const tools = node.tools.length === 0 ? [ui.chip('Tüm araçlar (belirtilmemiş)', 'warning')] : node.tools.map((tool) => ui.chip(tool, 'neutral', { mono: true }))
+    const isAgent = node.kind === 'agent'
+    const page = filePage(node)
+    const skillChips = isAgent && node.skills.length > 0 && !keep.edit ? [el('div', { className: 'muted', textContent: 'Skill\'ler' }), el('div', { className: 'tool-cell' }, node.skills.map((skill) => ui.chip(skill)))] : []
+    return ui.card(
+      { title: node.id, actions: roleChip(node) },
+      el('p', { textContent: node.description }),
+      node.risky ? ui.banner('warning', 'Yazma, komut çalıştırma veya ağ yetkisi var.') : null,
+      isAgent ? el('div', { className: 'muted', textContent: 'Araçlar' }) : null,
+      isAgent ? el('div', { className: 'tool-cell' }, tools) : null,
+      skillChips,
+      listOf(node.kind === 'command' ? 'Çağırdığı ajanlar' : 'Çağırır', node.delegates, select),
+      listOf('Çağıran', node.delegatedBy, select),
+      isAgent && keep.edit ? P.graphEdit.controls(node, graph, { onSaved: refresh }) : null,
+      el('div', { className: 'btn-row' }, page ? ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(page) }) : null, ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
+    )
+  }
+
+  /** One node as an SVG group (its listeners are added by the caller, which knows the state). */
+  function nodeElement(node, base) {
+    return svg(
+      'g',
+      { class: `g-node ${node.role} kind-${node.kind}`, tabindex: 0, role: 'button', 'aria-label': `${node.id}, ${ROLES[node.role]}` },
+      svg('title', {}, document.createTextNode(`${node.id}: ${node.description}`)),
+      svg('rect', { width: base.nodeW, height: base.nodeH, rx: 10 }),
+      svg('text', { class: 'g-name', x: base.nodeW / 2, y: 27 }, document.createTextNode(short(node.id, LABEL_CHARS))),
+      svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(subLabel(node))),
+      node.risky ? svg('circle', { class: 'g-risk', cx: base.nodeW - 12, cy: 12, r: 5 }, svg('title', {}, document.createTextNode('Yazma, komut veya ağ yetkisi'))) : null,
+    )
+  }
+
+  /** The key of the colours: the roles that are drawn, the built-ins and the risk dot. */
+  function legendOf(flags) {
+    const roles = ['orchestrator', 'subagent', 'agent', ...(flags.showCommands ? ['command'] : []), ...(flags.showSkills ? ['skill'] : [])]
+    return el('div', { className: 'graph-legend' }, [...roles.map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item kind-builtin' }, el('i'), 'Yerleşik'), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç')])
+  }
+
   function build(graph, flags) {
     const byId = new Map(graph.nodes.map((node) => [node.id, node]))
     const base = P.graphLayout(graph)
@@ -102,11 +156,6 @@
       renderDetail()
     }
 
-    function listOf(title, ids) {
-      if (ids.length === 0) return null
-      return el('div', { className: 'graph-links' }, el('div', { className: 'muted', textContent: title }), el('div', { className: 'graph-link-row' }, ids.map((id) => ui.button({ label: id, small: true, onClick: () => select(id) }))))
-    }
-
     function renderDetail() {
       P.clear(detail)
       if (state.adding) {
@@ -114,32 +163,7 @@
         return
       }
       const node = state.selected ? byId.get(state.selected) : null
-      if (!node) {
-        const own = graph.nodes.filter((n) => n.kind !== 'builtin' && n.kind !== 'unavailable')
-        const count = (role) => own.filter((n) => n.role === role).length
-        const rows = ['orchestrator', 'subagent', 'agent', 'command', 'skill'].filter((role) => (role !== 'command' && role !== 'skill') || count(role) > 0).map((role) => [ROLES[role], String(count(role))])
-        const builtins = graph.nodes.filter((n) => n.kind === 'builtin').length
-        detail.append(ui.card({ title: 'Ayrıntı' }, el('p', { className: 'muted', textContent: 'Bir düğüme tıklayın. Üzerine gelince bağlantıları vurgulanır; sürükleyerek yerini değiştirebilirsiniz.' }), ui.kv([...rows, ['Yerleşik', String(builtins)], ['Bağlantı', String(graph.edges.length)]])))
-        return
-      }
-      const tools = node.tools.length === 0 ? [ui.chip('Tüm araçlar (belirtilmemiş)', 'warning')] : node.tools.map((tool) => ui.chip(tool, 'neutral', { mono: true }))
-      const isAgent = node.kind === 'agent'
-      const page = filePage(node)
-      const skillChips = isAgent && node.skills.length > 0 && !keep.edit ? [el('div', { className: 'muted', textContent: 'Skill\'ler' }), el('div', { className: 'tool-cell' }, node.skills.map((skill) => ui.chip(skill)))] : []
-      detail.append(
-        ui.card(
-          { title: node.id, actions: roleChip(node) },
-          el('p', { textContent: node.description }),
-          node.risky ? ui.banner('warning', 'Yazma, komut çalıştırma veya ağ yetkisi var.') : null,
-          isAgent ? el('div', { className: 'muted', textContent: 'Araçlar' }) : null,
-          isAgent ? el('div', { className: 'tool-cell' }, tools) : null,
-          skillChips,
-          listOf(node.kind === 'command' ? 'Çağırdığı ajanlar' : 'Çağırır', node.delegates),
-          listOf('Çağıran', node.delegatedBy),
-          isAgent && keep.edit ? P.graphEdit.controls(node, graph, { onSaved: refresh }) : null,
-          el('div', { className: 'btn-row' }, page ? ui.button({ label: 'Dosyayı aç', icon: 'open', onClick: () => P.go(page) }) : null, ui.button({ label: 'Seçimi kaldır', variant: 'text', onClick: () => select(null) })),
-        ),
-      )
+      detail.append(node ? nodeCard(node, { graph, select, refresh }) : overviewCard(graph))
     }
 
     // ---- gestures ----
@@ -204,15 +228,7 @@
     // ---- nodes and edges ----
 
     for (const node of graph.nodes) {
-      const group = svg(
-        'g',
-        { class: `g-node ${node.role} kind-${node.kind}`, tabindex: 0, role: 'button', 'aria-label': `${node.id}, ${ROLES[node.role]}` },
-        svg('title', {}, document.createTextNode(`${node.id}: ${node.description}`)),
-        svg('rect', { width: base.nodeW, height: base.nodeH, rx: 10 }),
-        svg('text', { class: 'g-name', x: base.nodeW / 2, y: 27 }, document.createTextNode(short(node.id, LABEL_CHARS))),
-        svg('text', { class: 'g-sub', x: base.nodeW / 2, y: 46 }, document.createTextNode(subLabel(node))),
-        node.risky ? svg('circle', { class: 'g-risk', cx: base.nodeW - 12, cy: 12, r: 5 }, svg('title', {}, document.createTextNode('Yazma, komut veya ağ yetkisi'))) : null,
-      )
+      const group = nodeElement(node, base)
       group.addEventListener('pointerdown', (event) => startDrag(event, node.id))
       group.addEventListener('mouseenter', () => { state.hover = node.id; paint() })
       group.addEventListener('mouseleave', () => { state.hover = null; paint() })
@@ -279,7 +295,7 @@
       ui.iconButton({ icon: 'close', label: 'Uzaklaştır', onClick: () => zoomAt(1 / ZOOM_STEP) }),
       ui.button({ label: 'Sığdır', small: true, onClick: fit }),
       ui.button({ label: 'Yerleşimi sıfırla', small: true, icon: 'restart', onClick: resetLayout }))
-    const legend = el('div', { className: 'graph-legend' }, [...['orchestrator', 'subagent', 'agent', ...(flags.showCommands ? ['command'] : []), ...(flags.showSkills ? ['skill'] : [])].map((role) => el('span', { className: `legend-item ${role}` }, el('i'), ROLES[role])), el('span', { className: 'legend-item kind-builtin' }, el('i'), 'Yerleşik'), el('span', { className: 'legend-item risk' }, el('i'), 'Yetkili araç')])
+    const legend = legendOf(flags)
 
     return el('div', { className: 'graph-layout' }, el('div', { className: 'graph-main' }, toolbar, el('div', { className: 'graph-canvas' }, canvas), legend), detail)
   }

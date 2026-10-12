@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="/css/dock.css">
   <link rel="stylesheet" href="/css/graph.css">
   <link rel="stylesheet" href="/css/graphify.css">
+  <link rel="stylesheet" href="/css/account.css">
+  <link rel="stylesheet" href="/css/picker.css">
 </head>
 <body>
   <a class="skip-link" href="#content">Ana içeriğe geç</a>
@@ -27,7 +29,7 @@
   <aside id="dock" hidden aria-label="Terminal">
     <div class="dock-head">
       <div id="dock-tabs" class="dock-tabs" role="tablist">
-        <button id="dock-tab-out" type="button" role="tab" class="active">Çıktı</button>
+        <button id="dock-tab-out" type="button" role="tab" class="active">Günlük</button>
         <button id="dock-tab-shell" type="button" role="tab">Kabuk</button>
       </div>
       <strong id="dock-title" class="dock-title">Terminal</strong>
@@ -40,7 +42,8 @@
       <button id="dock-toggle" type="button" class="dock-btn" aria-label="Daralt">Daralt</button>
       <button id="dock-close" type="button" class="dock-btn" aria-label="Kapat">Kapat</button>
     </div>
-    <pre id="term" role="log" aria-live="polite" tabindex="0"></pre>
+    <div id="dock-filter" class="dock-filter"></div>
+    <div id="term" role="log" aria-live="polite" tabindex="0"></div>
     <form id="dock-form" autocomplete="off">
       <span class="prompt">$</span>
       <input id="dock-input" type="text" maxlength="10200" spellcheck="false" aria-label="Komut" placeholder="komut yazın, örn. help">
@@ -56,7 +59,14 @@
   <script src="/js/core.js" defer></script>
   <script src="/js/ui.js" defer></script>
   <script src="/js/commands.js" defer></script>
+  <script src="/js/log-client.js" defer></script>
+  <script src="/js/dock-log.js" defer></script>
+  <script src="/js/dock-server.js" defer></script>
   <script src="/js/dock.js" defer></script>
+  <script src="/js/login.js" defer></script>
+  <script src="/js/prefs.js" defer></script>
+  <script src="/js/account-menu.js" defer></script>
+  <script src="/js/folder-picker.js" defer></script>
   <script src="/js/chrome.js" defer></script>
   <script src="/js/graph-layout.js" defer></script>
   <script src="/js/graph-edit.js" defer></script>
@@ -71,6 +81,7 @@
   <script src="/js/views/deps.js" defer></script>
   <script src="/js/views/settings-hub.js" defer></script>
   <script src="/js/views/settings.js" defer></script>
+  <script src="/js/views/personalize.js" defer></script>
   <script src="/js/views/docs.js" defer></script>
   <script src="/js/views/config.js" defer></script>
   <script src="/js/main.js" defer></script>

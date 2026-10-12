@@ -16,6 +16,7 @@
     { id: 'kancalar', label: 'Kancalar', href: '#/ayarlar/kancalar' },
     { id: 'mcp', label: 'MCP kataloğu', href: '#/ayarlar/mcp' },
     { id: 'guvenlik', label: 'Güvenlik', href: '#/ayarlar/guvenlik' },
+    { id: 'kisisel', label: 'Kişiselleştirme', href: '#/ayarlar/kisisellestirme' },
   ]
   const PROCESS_LABEL = { api: "ajan API'si", panel: 'bu panel' }
 
@@ -25,7 +26,7 @@
   const lockedPage = (active, text) => ({
     node: el('div', { className: 'content-inner' }, ui.pageHeader({ title: 'Ayarlar' }), tabs(active), ui.card({}, el('div', { className: 'locked' }, ui.empty({ icon: 'lock', title: 'Ayarlar kilitli', text, action: ui.button({ label: 'Genel bakışa dön', onClick: () => P.go('#/genel') }) })))),
   })
-  const NEEDS_ADMIN = 'Bu sayfa yönetici anahtarı gerektirir. Terminalde yazılan adresin tamamını (…#token=…&admin=…) açın.'
+  const NEEDS_ADMIN = 'Bu sayfa süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.'
 
   /**
    * Shows what will change and, after a typed confirmation, saves it with a single-use ticket.
@@ -99,7 +100,7 @@
 
   function settingsPage(active, title, subtitle, groups) {
     return async () => {
-      if (!P.state.adminKey) return lockedPage(active, NEEDS_ADMIN)
+      if (!P.isAdmin()) return lockedPage(active, NEEDS_ADMIN)
       const snapshot = await P.api('GET', '/api/project-settings')
       return { node: el('div', { className: 'content-inner' }, ui.pageHeader({ title, subtitle }), tabs(active), settingsForm(snapshot, groups, active)) }
     }

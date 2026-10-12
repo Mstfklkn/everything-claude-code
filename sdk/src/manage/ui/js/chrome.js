@@ -191,12 +191,16 @@
     if (P.storage.get('panel-nav') === 'collapsed') document.body.classList.add('nav-collapsed')
     applyTheme(currentTheme())
 
-    const themeButton = P.ui.iconButton({ icon: currentTheme() === 'dark' ? 'dark' : 'light', label: 'Tema', onClick: () => {
-      const next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length]
+    const setTheme = (next) => {
       P.storage.set('panel-theme', next)
       applyTheme(next)
       themeButton.replaceChildren(P.icon(next === 'dark' ? 'dark' : 'light'))
       themeButton.title = `Tema: ${{ auto: 'sistem', light: 'açık', dark: 'koyu' }[next]}`
+    }
+    chrome.theme = { list: THEMES, get: currentTheme, set: setTheme }
+    const themeButton = P.ui.iconButton({ icon: currentTheme() === 'dark' ? 'dark' : 'light', label: 'Tema', onClick: () => {
+      const next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length]
+      setTheme(next)
       P.toast(`Tema: ${{ auto: 'sistem', light: 'açık', dark: 'koyu' }[next]}`)
     } })
 
@@ -206,7 +210,7 @@
       P.ui.iconButton({ icon: 'menu', label: 'Menüyü aç veya kapat', onClick: toggleNav }),
       el('a', { className: 'brand', href: '#/genel' }, el('span', { className: 'brand-mark' }, P.icon('agent', 20)), el('span', { className: 'brand-name' }, 'Ajan ', el('span', { textContent: 'Konsolu' }))),
       buildSearch(),
-      el('div', { className: 'top-actions' }, branch, pill, P.ui.iconButton({ icon: 'terminal', label: 'Terminali aç', onClick: () => P.dock.openTerminal() }), themeButton),
+      el('div', { className: 'top-actions' }, branch, pill, P.ui.iconButton({ icon: 'terminal', label: 'Terminali aç', onClick: () => P.dock.openTerminal() }), themeButton, P.accountMenu({ theme: chrome.theme })),
     )
     $('scrim').onclick = closeNavOnMobile
     chrome.renderNav()

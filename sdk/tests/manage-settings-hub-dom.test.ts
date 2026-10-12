@@ -36,10 +36,10 @@ async function confirm(dom: JSDOM): Promise<void> {
 }
 
 test('every settings page shows the same tab bar', async () => {
-  for (const hash of ['#/ayarlar', '#/ayarlar/limitler', '#/ayarlar/kurallar', '#/ayarlar/kancalar', '#/ayarlar/mcp', '#/ayarlar/guvenlik']) {
+  for (const hash of ['#/ayarlar', '#/ayarlar/limitler', '#/ayarlar/kurallar', '#/ayarlar/kancalar', '#/ayarlar/mcp', '#/ayarlar/guvenlik', '#/ayarlar/kisisellestirme']) {
     const dom = await page(hash, readOnly)
-    await until(() => all(dom, '.tab').length === 8, `tabs on ${hash}`)
-    assert.deepEqual(all(dom, '.tab').map((t) => t.textContent), ['Ortam (.env)', 'Koşu limitleri', 'Üretici', 'Kurallar', 'Bağlamlar', 'Kancalar', 'MCP kataloğu', 'Güvenlik'])
+    await until(() => all(dom, '.tab').length === 9, `tabs on ${hash}`)
+    assert.deepEqual(all(dom, '.tab').map((t) => t.textContent), ['Ortam (.env)', 'Koşu limitleri', 'Üretici', 'Kurallar', 'Bağlamlar', 'Kancalar', 'MCP kataloğu', 'Güvenlik', 'Kişiselleştirme'])
   }
 })
 

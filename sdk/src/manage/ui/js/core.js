@@ -5,7 +5,9 @@
 ;(() => {
   const P = (globalThis.Panel = {})
 
-  P.state = { token: '', adminKey: '', shellKey: '', meta: null, items: [] }
+  P.state = { role: '', meta: null, items: [] }
+  /** The superuser's session may change settings, control processes and use the shell. The server decides; this only shows or hides. */
+  P.isAdmin = () => P.state.role === 'superuser'
   P.TERMINAL_STATUSES = ['succeeded', 'failed', 'cancelled']
 
   // ---- DOM ----
@@ -17,6 +19,14 @@
     if (attrs) for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value)
     for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) node.append(child)
     return node
+  }
+  // The browser prints a null or false passed to append() as the words "null" and "false". Pages write
+  // `holder.append(cond ? card : null)` everywhere, so the three calls skip empty values (as el() already does).
+  for (const method of ['append', 'prepend', 'replaceChildren']) {
+    const native = Element.prototype[method]
+    Element.prototype[method] = function (...children) {
+      return native.apply(this, children.flat().filter((child) => child !== null && child !== undefined && child !== false))
+    }
   }
   P.clear = (node) => node.replaceChildren()
   P.$ = (id) => document.getElementById(id)
@@ -126,14 +136,18 @@
     }
   }
 
-  /** Calls the panel's API. `admin: true` adds the administrator key. Returns the `data` of the response. */
-  P.api = async (method, path, body, { admin = false } = {}) => {
-    const headers = { authorization: `Bearer ${P.state.token}` }
-    if (admin) headers['x-admin-key'] = P.state.adminKey
+  /**
+   * Calls the panel's API. The session cookie travels with every call; `admin` is kept so the callers say what they need,
+   * and the server checks it. Returns the `data` of the response.
+   */
+  P.api = async (method, path, body, { admin: _admin = false } = {}) => {
+    const headers = {}
     const writes = method !== 'GET' && method !== 'DELETE'
     if (writes) headers['content-type'] = 'application/json'
     const res = await fetch(path, { method, headers, body: writes ? JSON.stringify(body ?? {}) : undefined })
     const payload = await res.json().catch(() => ({}))
+    // A session that ran out while the page was open: sign in again instead of showing a wall of errors.
+    if (res.status === 401 && P.state.role && path !== '/api/login') return P.login.expired()
     if (!res.ok) throw new P.ApiError(res.status, payload.error || `HTTP ${res.status}`)
     return payload.data
   }

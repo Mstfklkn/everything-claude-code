@@ -4,6 +4,8 @@ import { JSDOM } from 'jsdom'
 /** Stand-ins for what jsdom does not have. Tests can override any of them. */
 export interface PageOptions {
   readonly extra?: (win: Record<string, unknown>) => void
+  /** The role the page starts signed in as. Default superuser; null leaves the sign-in screen showing. */
+  readonly signedIn?: 'user' | 'superuser' | null
 }
 
 const opened: JSDOM[] = []
@@ -18,11 +20,35 @@ export async function openPage(base: string, hash: string, options: PageOptions 
   win.scrollTo = () => {}
   win.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   win.ResizeObserver = class { observe() {} disconnect() {} }
-  win.fetch = (input: string, init?: RequestInit & { signal?: AbortSignal }) => {
+  // jsdom has no cookie jar for these calls, so this stands in for the browser: it keeps the cookies the server sets,
+  // sends them back, and names the origin on every write, as a browser does.
+  let cookies: Readonly<Record<string, string>> = {}
+  const remember = (response: Response): void => {
+    for (const line of response.headers.getSetCookie()) {
+      const [pair] = line.split(';')
+      const at = pair.indexOf('=')
+      const value = pair.slice(at + 1)
+      cookies = value === '' ? Object.fromEntries(Object.entries(cookies).filter(([name]) => name !== pair.slice(0, at))) : { ...cookies, [pair.slice(0, at)]: value }
+    }
+  }
+  win.fetch = async (input: string, init?: RequestInit & { signal?: AbortSignal }) => {
     // jsdom's AbortSignal is not Node's, so bridge it.
     const bridge = new AbortController()
     init?.signal?.addEventListener('abort', () => bridge.abort())
-    return fetch(new URL(input, base), { ...init, signal: bridge.signal })
+    const headers = new Headers(init?.headers)
+    const jar = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join('; ')
+    if (jar) headers.set('cookie', jar)
+    if (init?.method && !['GET', 'HEAD'].includes(init.method) && !headers.has('origin')) headers.set('origin', new URL(base).origin)
+    const response = await fetch(new URL(input, base), { ...init, headers, signal: bridge.signal })
+    remember(response)
+    return response
+  }
+  // Most pages are tested as someone already signed in as the superuser; the login tests pass `signedIn: null`.
+  const role = options.signedIn === undefined ? 'superuser' : options.signedIn
+  if (role !== null) {
+    const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(base).origin }, body: JSON.stringify({ username: role, password: role }) })
+    assert.equal(login.status, 200, `the test sign-in as ${role} was refused`)
+    remember(login)
   }
   options.extra?.(win)
 

@@ -32,7 +32,7 @@
     } })
     const save = ui.button({ label: 'Kaydet', variant: 'primary', icon: 'check', disabled: !snapshot.editable, title: snapshot.editable ? '' : 'Düzenleme kapalı (--config)', onClick: async () => {
       P.clear(out)
-      if (!P.state.adminKey) { out.append(ui.banner('error', P.settingsHub.NEEDS_ADMIN)); return }
+      if (!P.isAdmin()) { out.append(ui.banner('error', P.settingsHub.NEEDS_ADMIN)); return }
       try {
         const body = request()
         const { diff } = await P.api('POST', `${url}/preview`, body)

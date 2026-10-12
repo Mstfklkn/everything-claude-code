@@ -1,7 +1,7 @@
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { SHELL_KEY, TOKEN, ADMIN, startConsole, type Fixture } from './helpers/console-fixture.ts'
+import { startConsole, type Fixture } from './helpers/console-fixture.ts'
 import { byId, closePages, openPage, query, ready, type, until } from './helpers/page.ts'
 
 let plain: Fixture
@@ -21,7 +21,9 @@ class FakeSocket {
   onopen?: () => void
   onmessage?: (event: { data: string }) => void
   onclose?: () => void
-  constructor(readonly url: string) {
+  readonly url: string
+  constructor(url: string) {
+    this.url = url
     FakeSocket.all.push(this)
     setTimeout(() => { this.readyState = 1; this.onopen?.() }, 0)
   }
@@ -51,14 +53,16 @@ class FakeTerminal {
 
 let observerCallback: (() => void) | undefined
 
-const open = async (which: Fixture, hash: string) => {
+const open = async (which: Fixture, role: 'user' | 'superuser' = 'superuser', more?: (win: Record<string, unknown>) => void) => {
   FakeSocket.all = []
-  const dom = await openPage(which.base, hash, {
+  const dom = await openPage(which.base, '', {
+    signedIn: role,
     extra: (win) => {
       win.Terminal = FakeTerminal
       win.FitAddon = { FitAddon: class { fit() {} } }
       win.WebSocket = FakeSocket
       win.ResizeObserver = class { constructor(callback: () => void) { observerCallback = callback } observe() {} disconnect() {} }
+      more?.(win)
     },
   })
   await ready(dom)
@@ -70,7 +74,6 @@ const openShellPane = async (dom: Awaited<ReturnType<typeof open>>) => {
   await until(() => FakeSocket.all.length === 1 && FakeSocket.all[0].readyState === 1, 'socket open')
   return FakeSocket.all[0]
 }
-const keys = (shell: string) => `#token=${TOKEN}&admin=${ADMIN}${shell ? `&shell=${shell}` : ''}`
 
 const openTerminal = (dom: Awaited<ReturnType<typeof open>>) =>
   (dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
@@ -81,7 +84,7 @@ const submit = (dom: Awaited<ReturnType<typeof open>>, line: string) => {
 }
 
 test('without the shell option the Kabuk tab is still there and says how to turn the shell on', async () => {
-  const dom = await open(plain, keys(''))
+  const dom = await open(plain)
   assert.equal(byId(dom, 'dock-tab-shell').hidden, false)
   openTerminal(dom)
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
@@ -94,27 +97,27 @@ test('without the shell option the Kabuk tab is still there and says how to turn
 const textAfter = (dom: Awaited<ReturnType<typeof open>>, marker: string) => (byId(dom, 'term').textContent ?? '').split(marker)[1] ?? ''
 
 test('a real command typed into the output pane points to the shell, or to how to enable it', async () => {
-  const off = await open(plain, keys(''))
+  const off = await open(plain)
   openTerminal(off)
   submit(off, 'ls')
   await until(() => /Bilinmeyen komut: ls/.test(byId(off, 'term').textContent ?? ''), 'refusal')
   assert.match(textAfter(off, '$ ls'), /Kabuk kapalı.*--allow-shell/)
 
-  const on = await open(withShell, keys(SHELL_KEY))
+  const on = await open(withShell)
   openTerminal(on)
   submit(on, 'git status')
   await until(() => /Bilinmeyen komut: git/.test(byId(on, 'term').textContent ?? ''), 'refusal')
   assert.match(textAfter(on, '$ git status'), /Kabuk sekmesine geçin/)
 
-  const noKey = await open(withShell, keys(''))
+  const noKey = await open(withShell, 'user')
   openTerminal(noKey)
   submit(noKey, 'pwd')
   await until(() => /Bilinmeyen komut: pwd/.test(byId(noKey, 'term').textContent ?? ''), 'refusal')
-  assert.match(textAfter(noKey, '$ pwd'), /&shell=/)
+  assert.match(textAfter(noKey, '$ pwd'), /superuser/)
 })
 
 test('a typo in a real command name still gets the plain help hint, not a shell hint', async () => {
-  const dom = await open(plain, keys(''))
+  const dom = await open(plain)
   openTerminal(dom)
   submit(dom, 'run')
   await until(() => /Kullanım: run/.test(byId(dom, 'term').textContent ?? ''), 'usage')
@@ -122,7 +125,7 @@ test('a typo in a real command name still gets the plain help hint, not a shell 
 })
 
 test('going back to the output pane puts the cursor in the command line', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   await openShellPane(dom)
   byId(dom, 'dock-tab-out').focus() // a real click leaves the focus on the tab button
   byId(dom, 'dock-tab-out').click()
@@ -130,7 +133,7 @@ test('going back to the output pane puts the cursor in the command line', async 
 })
 
 test('with the shell on, opening the tab asks for a ticket and connects to the WebSocket', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   assert.equal(byId(dom, 'dock-tab-shell').hidden, false)
   const socket = await openShellPane(dom)
   assert.match(socket.url, /^ws:\/\/127\.0\.0\.1:\d+\/api\/terminal\/ws\?ticket=[0-9a-f]{48}$/)
@@ -141,7 +144,7 @@ test('with the shell on, opening the tab asks for a ticket and connects to the W
 })
 
 test('typing goes to the shell as input and shell output is written to the screen', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   const socket = await openShellPane(dom)
   FakeTerminal.last.type('ls\r')
   assert.deepEqual(socket.sent.map((s) => JSON.parse(s)).filter((m) => m.t === 'i'), [{ t: 'i', d: 'ls\r' }])
@@ -150,7 +153,7 @@ test('typing goes to the shell as input and shell output is written to the scree
 })
 
 test('the size of the screen is sent to the shell, also when the window changes', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   const socket = await openShellPane(dom)
   FakeTerminal.last.cols = 120
   FakeTerminal.last.rows = 40
@@ -160,7 +163,7 @@ test('the size of the screen is sent to the shell, also when the window changes'
 })
 
 test('when the shell exits the exit code is shown and the page offers to reconnect', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   const socket = await openShellPane(dom)
   assert.equal(byId(dom, 'dock-reconnect').hidden, true)
   socket.receive({ t: 'x', code: 3 })
@@ -172,24 +175,28 @@ test('when the shell exits the exit code is shown and the page offers to reconne
 })
 
 test('switching back to the output pane hides the shell', async () => {
-  const dom = await open(withShell, keys(SHELL_KEY))
+  const dom = await open(withShell)
   await openShellPane(dom)
   byId(dom, 'dock-tab-out').click()
   assert.equal(byId(dom, 'shell').hidden, true)
   assert.equal(byId(dom, 'term').hidden, false)
 })
 
-test('without the shell key in the address the pane explains what to do and never connects', async () => {
-  const dom = await open(withShell, keys(''))
+test('for the user role the pane explains that the shell is for the superuser and never connects', async () => {
+  const dom = await open(withShell, 'user')
   ;(dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
   FakeSocket.all = []
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
-  await until(() => /Kabuk anahtarı yok/.test(byId(dom, 'shell').textContent ?? ''), 'explanation')
+  await until(() => /yalnızca süper kullanıcıya açıktır/.test(byId(dom, 'shell').textContent ?? ''), 'explanation')
   assert.equal(FakeSocket.all.length, 0)
 })
 
 test('a refused ticket is reported in the pane', async () => {
-  const dom = await open(withShell, keys('wrong-key'))
+  // The page lets the superuser ask; here the server says no (as it would for any session that is not the superuser's).
+  const dom = await open(withShell, 'superuser', (win) => {
+    const real = win.fetch as (input: string, init?: RequestInit) => Promise<Response>
+    win.fetch = (input: string, init?: RequestInit) => (/terminal\/ticket/.test(String(input)) ? Promise.resolve(new Response(JSON.stringify({ success: false, error: 'Forbidden' }), { status: 403 })) : real(input, init))
+  })
   ;(dom.window.document.querySelector('button[aria-label="Terminali aç"]') as HTMLElement).click()
   ;(byId(dom, 'dock-tab-shell') as HTMLButtonElement).click()
   await until(() => /Kabuk açılamadı: Forbidden/.test(byId(dom, 'shell').textContent ?? ''), 'refusal')
