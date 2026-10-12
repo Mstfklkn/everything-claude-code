@@ -94,3 +94,18 @@ test('the allowed folders are readable with the token and changeable only by the
   assert.equal(saved.status, 200)
   assert.deepEqual((await data(saved)).allowed, ['src/app'])
 })
+
+test('browsing folders needs the administrator key, lists only project folders and refuses paths outside', async () => {
+  assert.equal((await get(off, '/api/graphify/browse', {})).status, 401, 'no token')
+  assert.equal((await get(off, '/api/graphify/browse')).status, 403, 'no administrator key')
+  const root = await data(await get(off, '/api/graphify/browse', admin))
+  assert.equal(root.path, '')
+  assert.equal(root.parent, null)
+  const src = root.entries.find((e: { name: string }) => e.name === 'src')
+  assert.deepEqual([src.path, src.allowed, src.hasChildren], ['src', true, true])
+  const inner = await data(await get(off, '/api/graphify/browse?path=src', admin))
+  assert.deepEqual(inner.entries.map((e: { path: string }) => e.path), ['src/app'])
+  assert.equal(inner.entries[0].allowed, true, 'below an allowed folder')
+  for (const bad of ['../etc', '/etc', '.git', 'node_modules', 'src/../..']) assert.equal((await get(off, `/api/graphify/browse?path=${encodeURIComponent(bad)}`, admin)).status, 400, bad)
+  assert.equal((await get(off, '/api/graphify/browse?path=' + 'x'.repeat(600), admin)).status, 400)
+})

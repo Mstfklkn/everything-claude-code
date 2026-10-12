@@ -30,7 +30,7 @@ function param(q: URLSearchParams, name: string): string {
  * Graphify: reading graphs needs the panel token only. Generating one needs --allow-graphify, the administrator key
  * and a confirmation (it starts a process), and the command's output needs the administrator key like other logs.
  */
-export function graphifyRoutes(graphify: GraphifyService, guard: Guard | undefined, webAvailable: boolean): readonly Route[] {
+export function graphifyRoutes(graphify: GraphifyService, guard: Guard | undefined, web: { readonly available: boolean; readonly problem?: string }): readonly Route[] {
   const requireGuard = (): Guard => {
     if (!guard) throw new ApiError(404, 'Graphify işlemleri yönetici anahtarı olmadan kullanılamaz')
     return guard
@@ -42,8 +42,9 @@ export function graphifyRoutes(graphify: GraphifyService, guard: Guard | undefin
   })
 
   return [
-    { method: 'GET', pattern: /^\/api\/graphify$/, handler: () => ok({ graphs: graphify.catalog(), writable: graphify.writable && guard !== undefined, webAvailable }) },
+    { method: 'GET', pattern: /^\/api\/graphify$/, handler: () => ok({ graphs: graphify.catalog(), writable: graphify.writable && guard !== undefined, webAvailable: web.available, webProblem: web.problem }) },
     { method: 'GET', pattern: /^\/api\/graphify\/folders$/, handler: () => ok(graphify.folders()) },
+    { method: 'GET', pattern: /^\/api\/graphify\/browse$/, handler: ({ req }) => (requireGuard().adminRead(req), ok(graphify.browse(param(query(req), 'path')))) },
     {
       method: 'POST',
       pattern: /^\/api\/graphify\/folders$/,

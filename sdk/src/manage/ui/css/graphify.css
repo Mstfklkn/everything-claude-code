@@ -1,7 +1,7 @@
 /* The Graphify page: the standalone graphify-web view is mounted inside .graphify-stage and takes the panel's colors. */
 .graphify-stage {
-  height: calc(100vh - 340px);
-  min-height: 520px;
+  height: calc(100vh - 200px);
+  min-height: 560px;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -14,4 +14,23 @@
   --gw-line: var(--border);
   --gw-accent: var(--accent);
 }
-.graphify-pick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* One row: which graph, what it is, and the actions. */
+.graphify-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.graphify-toolbar .grow { flex: 1; }
+.graphify-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.graphify-pick-label { font-size: 12px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); }
+.graphify-pick .select { width: auto; min-width: 220px; max-width: 360px; }
+
+/* The allowed folders stay small: they change rarely. */
+.graphify-folders .card-head { padding: 10px 16px 0; }
+.graphify-folders .card-head h2 { font-size: 14px; font-weight: 500; }
+.graphify-folders .card-body { padding: 8px 16px 12px; }
+.graphify-folders .chip-list { gap: 6px; }
+
+@media (max-width: 640px) {
+  .graphify-toolbar { padding: 10px 12px; }
+  .graphify-pick { flex: 1 1 100%; }
+  .graphify-pick .select { flex: 1; max-width: none; min-width: 0; }
+  .graphify-stage { height: calc(100vh - 160px); min-height: 420px; }
+}

@@ -72,21 +72,74 @@ test('generating asks for the folder and the name and starts the command only af
   assert.ok(on.graphifyCommands[0][1].endsWith('src/app'))
 })
 
-test('the page lists the allowed folders and saves a new list only after the dialog is accepted', async () => {
+const picker = (dom: JSDOM) => query(dom, '.modal .picker')
+const rows = (dom: JSDOM) => all(dom, '.picker-row .picker-name').map((n) => n.textContent)
+const rowBox = (dom: JSDOM, name: string) => all<HTMLElement>(dom, '.picker-row').find((r) => r.querySelector('.picker-name')?.textContent === name)?.querySelector('input') as HTMLInputElement
+const openRow = (dom: JSDOM, name: string) => all<HTMLElement>(dom, '.picker-row').find((r) => r.querySelector('.picker-name')?.textContent === name)?.querySelector<HTMLButtonElement>('.picker-open')?.click()
+const save = (dom: JSDOM) => query<HTMLButtonElement>(dom, '.modal-foot .btn.primary')?.click()
+
+test('the folders button opens a folder picker that starts at the repository and shows the allowed folders', async () => {
   const dom = await page('#/graphify', on)
   await until(() => button(dom, 'Klasörleri düzenle') !== undefined, 'folders button')
   assert.match(text(dom), /Erişilebilir klasörler/)
   assert.ok(all(dom, '.chip').some((chip) => chip.textContent === 'src'))
   assert.equal(button(dom, 'Klasörleri düzenle')?.disabled, false)
   button(dom, 'Klasörleri düzenle')?.click()
-  await until(() => query(dom, '.modal textarea') !== null, 'dialog')
-  typeInto(dom, query<HTMLTextAreaElement>(dom, '.modal textarea') as HTMLTextAreaElement, 'src\nsrc/app')
-  query<HTMLButtonElement>(dom, '.modal-foot .btn.primary')?.click()
-  await until(() => all(dom, '.chip').some((chip) => chip.textContent === 'src/app'), 'saved list shown')
+  await until(() => rows(dom).includes('src'), 'repository folders')
+  assert.equal(picker(dom) !== null, true)
+  assert.equal(query(dom, '.modal textarea'), null, 'the free-text list is gone')
+  assert.equal(rowBox(dom, 'src').checked, true, 'allowed folders start checked')
+  assert.deepEqual(all(dom, '.picker-chip').map((c) => c.firstChild?.textContent), ['src'])
+  assert.equal(rows(dom).includes('node_modules'), false)
+})
+
+test('opening a folder, going back with the path bar, choosing and removing, then saving sends exactly the chosen list', async () => {
+  const dom = await page('#/graphify', on)
+  await until(() => button(dom, 'Klasörleri düzenle') !== undefined, 'folders button')
+  button(dom, 'Klasörleri düzenle')?.click()
+  await until(() => rows(dom).includes('src'), 'repository folders')
+  openRow(dom, 'src')
+  await until(() => rows(dom).includes('app'), 'src opened')
+  assert.deepEqual(all(dom, '.picker-crumb').map((c) => c.textContent), ['Depo', 'src'])
+  rowBox(dom, 'app').click()
+  assert.deepEqual(all(dom, '.picker-chip').map((c) => c.firstChild?.textContent), ['src', 'src/app'])
+  all<HTMLButtonElement>(dom, '.picker-chip .picker-x')[0].click()
+  assert.deepEqual(all(dom, '.picker-chip').map((c) => c.firstChild?.textContent), ['src/app'])
+  all<HTMLButtonElement>(dom, '.picker-crumb')[0].click()
+  await until(() => rows(dom).includes('src'), 'back at the repository')
+  save(dom)
+  await until(() => all(dom, '.chip').some((chip) => chip.textContent === 'src/app') && !all(dom, '.chip').some((chip) => chip.textContent === 'src'), 'saved list shown')
+})
+
+test('cancelling the picker saves nothing, and a path can be typed too', async () => {
+  const dom = await page('#/graphify', on)
+  await until(() => button(dom, 'Klasörleri düzenle') !== undefined, 'folders button')
+  const before = all(dom, '.chip').map((c) => c.textContent)
+  button(dom, 'Klasörleri düzenle')?.click()
+  await until(() => rows(dom).includes('src'), 'repository folders')
+  const typed = query<HTMLInputElement>(dom, '.picker-typed input') as HTMLInputElement
+  typeInto(dom, typed, 'src/app/')
+  query<HTMLButtonElement>(dom, '.picker-typed .btn')?.click()
+  assert.ok(all(dom, '.picker-chip').some((c) => c.firstChild?.textContent === 'src/app'))
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await until(() => query(dom, '.modal') === null, 'dialog closed')
+  assert.deepEqual(all(dom, '.chip').map((c) => c.textContent), before)
 })
 
 test('with generating switched off the folders button is disabled and says so', async () => {
   const dom = await page('#/graphify', off)
   await until(() => button(dom, 'Klasörleri düzenle') !== undefined, 'folders button')
   assert.equal(button(dom, 'Klasörleri düzenle')?.disabled, true)
+})
+
+test('the page never prints the word "null" and puts the graph choice and the actions in one toolbar', async () => {
+  for (const fixture of [off, on]) {
+    const dom = await page('#/graphify', fixture)
+    await until(() => query(dom, '.graphify-toolbar') !== null, 'toolbar')
+    assert.doesNotMatch(query(dom, '.content-inner')?.textContent ?? '', /null|undefined/)
+    const toolbar = query(dom, '.graphify-toolbar') as HTMLElement
+    assert.ok(toolbar.querySelector('select'), 'graph choice')
+    assert.ok([...toolbar.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Grafik üret'), 'generate button')
+    assert.match(toolbar.textContent ?? '', /Üretilmiş/)
+  }
 })

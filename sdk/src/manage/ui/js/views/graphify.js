@@ -56,15 +56,11 @@
     return true
   }
 
-  /** One folder per line; the server checks each one (inside the repository, not .git or node_modules) and refuses the whole list otherwise. */
+  /** The folder picker; the server checks each chosen folder (inside the repository, not .git or node_modules) and refuses the whole list otherwise. */
   async function foldersDialog(folders) {
-    const lines = ui.textarea({ name: 'folders', rows: 8, value: folders.allowed.join('\n'), placeholder: 'sdk\nagents' })
-    const body = el('div', { className: 'stack' },
-      ui.banner('warning', 'Graphify yalnızca bu klasörleri ve altlarını analiz edebilir. Çıkan grafikteki dosya ve sembol adlarını panel anahtarı olan herkes okuyabilir; gizli dosya içeren klasörleri eklemeyin.'),
-      ui.field({ label: 'İzinli klasörler (her satıra bir klasör, depoya göre)', control: lines, hint: folders.suggestions.length > 0 ? `Eklenebilecek: ${folders.suggestions.join(', ')}` : 'Eklenebilecek başka üst klasör yok.' }))
-    if (!(await P.dialog({ title: 'Erişilebilir klasörler', body, confirmLabel: 'Kaydet' }))) return false
-    const list = lines.value.split('\n').map((line) => line.trim()).filter((line) => line !== '')
-    await P.api('POST', '/api/graphify/folders', { folders: list, confirm: true }, { admin: true })
+    const chosen = await P.folderPicker({ title: 'Erişilebilir klasörler', initial: folders.allowed })
+    if (chosen === null) return false
+    await P.api('POST', '/api/graphify/folders', { folders: chosen, confirm: true }, { admin: true })
     return true
   }
 
@@ -81,7 +77,7 @@
   }
 
   const guarded = async (action, after, done = 'Başlatıldı.') => {
-    if (!P.state.adminKey) return P.toast('Bu işlem yönetici anahtarı gerektirir. Terminalde yazılan adresin tamamını açın.', { kind: 'error' })
+    if (!P.isAdmin()) return P.toast('Bu işlem süper kullanıcı gerektirir. `superuser` hesabıyla giriş yapın.', { kind: 'error' })
     try {
       if (await action()) {
         P.toast(done)
@@ -93,7 +89,7 @@
   }
 
   const notices = (info) => [
-    info.webAvailable ? null : ui.banner('error', 'graphify-web klasörü bulunamadı (git_repo/graphify-web); görünüm yüklenemez.'),
+    info.webAvailable ? null : ui.banner('error', `Graphify görünümü sunulmuyor: ${info.webProblem || 'graphify-web klasörü bulunamadı (git_repo/graphify-web)'}. Betikler panelin kendi adresinde çalıştığı için yalnızca gözden geçirilmiş dosyalar sunulur; değişiklikleri okuduktan sonra npm run sdk:graphify-pin çalıştırın.`),
     info.writable ? null : ui.banner('info', 'Grafik üretimi kapalı; mevcut grafikleri yalnızca okuyabilirsiniz. Açmak için paneli ./start-panel.sh --graphify ile başlatın.'),
   ]
 
@@ -132,19 +128,27 @@
     const load = async () => {
       if (disposed) return
       const [info, folders] = await Promise.all([P.api('GET', '/api/graphify'), P.api('GET', '/api/graphify/folders')])
-      const activity = P.state.adminKey ? await P.api('GET', '/api/graphify/activity', undefined, { admin: true }).catch(() => null) : null
+      const activity = P.isAdmin() ? await P.api('GET', '/api/graphify/activity', undefined, { admin: true }).catch(() => null) : null
       const id = match[1] || (info.graphs.find((g) => g.kind === 'generated') || info.graphs[0] || {}).id
       const picker = ui.select(info.graphs.map((g) => ({ value: g.id, label: `${g.label} (${g.kind === 'example' ? 'örnek' : 'üretilmiş'})` })), { value: id || '', onchange: (event) => P.go(`#/graphify/${event.target.value}`) })
       picker.disabled = info.graphs.length === 0
+      const current = info.graphs.find((g) => g.id === id)
+      const toolbar = el('div', { className: 'graphify-toolbar' },
+        el('label', { className: 'graphify-pick' }, el('span', { className: 'graphify-pick-label', textContent: 'Grafik' }), picker),
+        current ? ui.chip(current.kind === 'example' ? 'Örnek' : 'Üretilmiş', current.kind === 'example' ? 'info' : 'neutral') : null,
+        current ? el('span', { className: 'muted', textContent: `Güncellendi ${P.format.ago(current.updatedAt)}` }) : null,
+        el('span', { className: 'grow' }),
+        busy(activity) ? ui.button({ label: 'İptal et', icon: 'stop', variant: 'danger', onClick: () => guarded(cancelRun, poll, 'İptal istendi.') }) : null,
+        ui.button({ label: 'Grafik üret', icon: 'play', variant: 'primary', disabled: !info.writable || busy(activity), onClick: () => guarded(() => generateDialog(folders.allowed), poll) }))
       P.clear(top)
-      top.append(
+      // append() would print a null as the word "null", so only real nodes are passed.
+      top.append(...[
         ...notices(info),
+        toolbar,
         activityCard(activity),
-        foldersCard(folders, info.writable, () => guarded(() => foldersDialog(folders), poll, 'Kaydedildi.')),
-        el('div', { className: 'graphify-pick' }, picker,
-          ui.button({ label: 'Grafik üret', icon: 'play', variant: 'primary', disabled: !info.writable || busy(activity), onClick: () => guarded(() => generateDialog(folders.allowed), poll) }),
-          busy(activity) ? ui.button({ label: 'İptal et', icon: 'stop', variant: 'danger', onClick: () => guarded(cancelRun, poll, 'İptal istendi.') }) : null),
-        info.graphs.length === 0 ? ui.empty({ icon: 'empty', title: 'Grafik yok', text: 'Grafik üret ile bir klasörü analiz edin ya da git_repo/graphify-out-<ad>/graph.json ekleyin.' }) : null)
+        el('div', { className: 'graphify-folders' }, foldersCard(folders, info.writable, () => guarded(() => foldersDialog(folders), poll, 'Kaydedildi.'))),
+        info.graphs.length === 0 ? ui.empty({ icon: 'empty', title: 'Grafik yok', text: 'Grafik üret ile bir klasörü analiz edin ya da git_repo/graphify-out-<ad>/graph.json ekleyin.' }) : null,
+      ].filter(Boolean))
       await showGraph(info, id)
       clearTimeout(timer)
       if (busy(activity) && !disposed) timer = setTimeout(poll, POLL_MS)
