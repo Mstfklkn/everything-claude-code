@@ -115,32 +115,60 @@ function checkGlob(realRoot: string, input: Input): string | undefined {
   return checkPath(realRoot, base, staticPrefix(pattern) || '.', false)
 }
 
-/** Folders no agent may write into: they run by themselves (git, CI, hooks, scripts) or hold code. */
-const WRITE_DENIED_DIRS: readonly string[] = ['.git', '.github', 'node_modules', 'hooks', 'scripts', '.claude', '.claude-plugin', 'agents', 'connectors', 'mcp-configs', 'commands', 'rules', 'contexts']
-/** Files that decide what `npm run` or the compiler does. */
-const WRITE_DENIED_FILES: readonly string[] = [
-  'package.json', 'package-lock.json', 'tsconfig.json', '.npmrc', 'project-settings.json', 'model-catalog.json', 'connector-settings.json', 'start.sh',
-  // The code that confines the agents: an agent must not be able to loosen its own limits.
-  'path-guard.ts', 'run-agent.ts', 'workspace.ts', 'file-tools.ts', 'file-tool-names.ts', 'file-locks.ts', 'board-tools.ts', 'batch-service.ts', 'config.ts',
+/** Folders no agent may write into, wherever they are: they run by themselves, hold the server's code, tests or other people's clones. */
+const WRITE_DENIED_DIRS: readonly string[] = [
+  '.git', '.github', 'node_modules', 'hooks', 'scripts', '.claude', '.claude-plugin', 'agents', 'connectors', 'mcp-configs', 'commands', 'rules', 'contexts',
+  'sdk', 'tests', 'git_repo', 'skills', 'plugins', 'teams', 'logs',
 ]
+/** Files that decide what `npm run`, the compiler or a tool does. */
+const WRITE_DENIED_FILES: readonly string[] = ['package.json', 'package-lock.json', 'tsconfig.json', '.npmrc', 'project-settings.json', 'model-catalog.json', 'connector-settings.json', 'start.sh', 'makefile', 'agents.md']
 /** Files that run by themselves wherever they are. */
-const WRITE_DENIED_SUFFIXES: readonly string[] = ['.sh', '.command']
+const WRITE_DENIED_SUFFIXES: readonly string[] = ['.sh', '.bash', '.zsh', '.command', '.ps1', '.bat', '.cmd', '.pth']
+const CONFIG_JS = /\.config\.[a-z]+$/
+const CLAUDE_FILE = /^claude[^/]*\.md$/
+
+/** Why a path (as folded segments below the root) may never be written, whatever the list of folders says. */
+function writeDeniedReason(segments: readonly string[]): string | undefined {
+  if (segments.length === 0) return 'Path must name a file'
+  if (segments.some((segment) => segment.startsWith('.'))) return 'Writing is not allowed to hidden files and folders'
+  if (segments.some((segment) => WRITE_DENIED_DIRS.includes(segment))) return `Writing is not allowed in: ${segments.join('/')}`
+  const name = segments.at(-1) ?? ''
+  const risky = WRITE_DENIED_FILES.includes(name) || WRITE_DENIED_SUFFIXES.some((suffix) => name.endsWith(suffix)) || CONFIG_JS.test(name) || CLAUDE_FILE.test(name)
+  return risky ? `Writing is not allowed to: ${name}` : undefined
+}
+
+const segmentsOf = (relative: string): string[] => relative.split(/[\\/]/).filter(Boolean).map(fold)
+
+/** Why `dir` cannot be a writable folder (for AGENT_WRITE_DIRS), or undefined when it can. */
+export function writeDirProblem(dir: string): string | undefined {
+  const segments = segmentsOf(dir)
+  if (dir.trim() === '' || path.isAbsolute(dir) || segments.length === 0 || segments.some((segment) => segment === '..' || segment === '.')) return 'must be a folder below the repository'
+  return writeDeniedReason([...segments, 'x'])
+}
+
+/** Resolves symlinks of the part that exists; the rest is kept as written. */
+export function resolveReal(target: string): string {
+  return realpathLoose(target)
+}
 
 /**
- * Returns a deny reason, or undefined when `raw` (relative to `root`) may be written: inside the root, not a secret, not
- * in a folder or file that runs on its own. Symlinks are resolved first.
+ * Returns a deny reason, or undefined when `raw` (relative to `root`) may be written: inside the root, below one of the
+ * listed folders, not a secret, not a hidden, executable or configuration file. Symlinks are resolved first. With no
+ * folders listed nothing is writable.
  */
-export function checkWriteTarget(root: string, raw: unknown): string | undefined {
+export function checkWriteTarget(root: string, raw: unknown, writeDirs: readonly string[] = []): string | undefined {
   try {
     const realRoot = fs.realpathSync(root)
     const reason = checkPath(realRoot, realRoot, raw)
     if (reason) return reason
-    const segments = path.relative(realRoot, realpathLoose(path.resolve(realRoot, raw as string))).split(path.sep).filter(Boolean).map(fold)
-    if (segments.length === 0) return 'Path must name a file'
-    if (segments.some((segment) => WRITE_DENIED_DIRS.includes(segment))) return `Writing is not allowed in: ${raw as string}`
-    const name = segments.at(-1) ?? ''
-    if (WRITE_DENIED_FILES.includes(name) || WRITE_DENIED_SUFFIXES.some((suffix) => name.endsWith(suffix))) return `Writing is not allowed to: ${name}`
-    return undefined
+    const segments = segmentsOf(path.relative(realRoot, realpathLoose(path.resolve(realRoot, raw as string))))
+    const denied = writeDeniedReason(segments)
+    if (denied) return denied
+    const listed = writeDirs.some((dir) => {
+      const prefix = segmentsOf(dir)
+      return prefix.length > 0 && segments.length > prefix.length && prefix.every((segment, i) => segments[i] === segment)
+    })
+    return listed ? undefined : `Writing is not allowed outside the folders the server lists: ${raw as string}`
   } catch {
     return 'Path check failed'
   }
@@ -150,7 +178,7 @@ export function checkWriteTarget(root: string, raw: unknown): string | undefined
  * Decides whether a tool call may run. Returns a deny reason, or undefined
  * when allowed. Unknown tools and malformed input are denied.
  */
-export function checkToolAccess(root: string, toolName: string, toolInput: unknown): string | undefined {
+export function checkToolAccess(root: string, toolName: string, toolInput: unknown, writeDirs: readonly string[] = []): string | undefined {
   if (PATHLESS_TOOLS.includes(toolName)) return undefined
 
   try {
@@ -164,7 +192,7 @@ export function checkToolAccess(root: string, toolName: string, toolInput: unkno
       case 'mcp__files__file_claim':
       case 'mcp__files__file_edit':
       case 'mcp__files__file_write':
-      case 'mcp__files__file_release': return checkWriteTarget(root, input.path)
+      case 'mcp__files__file_release': return checkWriteTarget(root, input.path, writeDirs)
       default: return `Tool not allowed: ${toolName}`
     }
   } catch {
@@ -177,11 +205,11 @@ export function checkToolAccess(root: string, toolName: string, toolInput: unkno
  * before permission rules, so `allowedTools` cannot override it. Denials are
  * logged (tool name and reason only, never tool input).
  */
-export function createPathGuard(root: string, log: LogFn = defaultLog): HookCallback {
+export function createPathGuard(root: string, log: LogFn = defaultLog, writeDirs: readonly string[] = []): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {}
 
-    const reason = checkToolAccess(root, input.tool_name, input.tool_input)
+    const reason = checkToolAccess(root, input.tool_name, input.tool_input, writeDirs)
     if (!reason) return {}
 
     log('warn', 'tool call denied', { tool: input.tool_name, reason })

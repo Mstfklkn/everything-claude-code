@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { readAllowWrite } from '../src/server/config.ts'
+import { readAllowWrite, readWriteDirs } from '../src/server/config.ts'
 import { createRegistry, type AgentSpec } from '../src/registry/agents.ts'
 import { createInMemoryRunRepository } from '../src/repositories/run-repo.ts'
 import { createBatchService } from '../src/services/batch-service.ts'
@@ -41,7 +41,7 @@ const stream: AgentStream = async function* (input) {
 
 function build(allowWrite: boolean) {
   const runs = createRunService({ repo: createInMemoryRunRepository(), registry: createRegistry(specs), stream, log: () => {}, maxConcurrent: 8 })
-  const batches = createBatchService({ runs, ...(allowWrite && { writeRoot: root }) })
+  const batches = createBatchService({ runs, ...(allowWrite && { writeRoot: root, writeDirs: ['src'] }) })
   closers.push(() => runs.shutdown())
   return { batches }
 }
@@ -96,4 +96,13 @@ test('AGENT_ALLOW_WRITE is read strictly', () => {
   assert.equal(readAllowWrite({ AGENT_ALLOW_WRITE: '0' }), false)
   assert.equal(readAllowWrite({ AGENT_ALLOW_WRITE: '1' }), true)
   assert.throws(() => readAllowWrite({ AGENT_ALLOW_WRITE: 'true' }), /AGENT_ALLOW_WRITE/)
+})
+
+test('AGENT_WRITE_DIRS must list safe folders, and writing needs it', () => {
+  assert.deepEqual(readWriteDirs({ AGENT_ALLOW_WRITE: '1', AGENT_WRITE_DIRS: 'src, docs/guides' }), ['src', 'docs/guides'])
+  assert.deepEqual(readWriteDirs({}), [])
+  assert.throws(() => readWriteDirs({ AGENT_ALLOW_WRITE: '1' }), /AGENT_WRITE_DIRS/)
+  for (const bad of ['/etc', '../x', 'sdk', 'tests', '.git', 'src/.hidden', '.', '']) {
+    assert.throws(() => readWriteDirs({ AGENT_ALLOW_WRITE: '1', AGENT_WRITE_DIRS: bad }), /AGENT_WRITE_DIRS/, bad)
+  }
 })

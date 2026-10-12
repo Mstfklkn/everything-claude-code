@@ -15,6 +15,10 @@ before(() => {
   root = path.join(sandbox, 'repo')
   fs.mkdirSync(path.join(root, 'src'), { recursive: true })
   fs.mkdirSync(path.join(root, 'hooks'))
+  fs.mkdirSync(path.join(root, 'docs'))
+  fs.mkdirSync(path.join(root, 'sdk', 'tests'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'src', 'real'))
+  fs.symlinkSync(path.join(root, 'src', 'real'), path.join(root, 'src', 'alias-dir'))
   fs.mkdirSync(path.join(sandbox, 'outside'))
   fs.writeFileSync(path.join(root, 'src', 'a.ts'), 'one two two')
   fs.writeFileSync(path.join(root, 'package.json'), '{}')
@@ -25,9 +29,9 @@ before(() => {
 })
 after(() => fs.rmSync(sandbox, { recursive: true, force: true }))
 
-function make(now = () => 0) {
+function make(now = () => 0, limits: Partial<Parameters<typeof createWorkspace>[0]> = {}) {
   const changes: FileChange[] = []
-  const workspace = createWorkspace({ root, locks: createLocks({ now, ttlMs: 1000 }), now, onChange: (c) => changes.push(c) })
+  const workspace = createWorkspace({ root, writeDirs: ['src'], locks: createLocks({ now, ttlMs: 1000 }), now, onChange: (c) => changes.push(c), ...limits })
   return { workspace, changes }
 }
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
@@ -111,4 +115,73 @@ test('a failed change is not recorded', () => {
   const { workspace, changes } = make()
   assert.throws(() => workspace.access('alpha').edit('src/a.ts', 'nope', 'x'))
   assert.deepEqual(changes, [])
+})
+
+test('only the listed folders may be written: everything else, and dot folders, tests and config files stay closed', () => {
+  const { workspace } = make()
+  const alpha = workspace.access('alpha')
+  for (const bad of ['docs/a.md', 'README.md', 'sdk/tests/zz.test.ts', 'tests/run-all.js', 'src/.hidden/x.ts', 'src/prettier.config.mjs', 'src/Makefile', 'src/CLAUDE.md', 'src/x.pth', 'src/run.bash', 'src/run.ps1', 'sdk/src/lib/logger.ts', 'git_repo/x', 'skills/x/SKILL.md', 'logs/a.log', 'teams/t.json']) {
+    assert.throws(() => alpha.write(bad, 'x'), Error, bad)
+  }
+  alpha.write('src/ok.ts', 'fine')
+  assert.equal(read('src/ok.ts'), 'fine')
+})
+
+test('a folder that is not listed is refused even with no list at all', () => {
+  const none = createWorkspace({ root, writeDirs: [], locks: createLocks() })
+  assert.throws(() => none.access('alpha').write('src/x.ts', 'x'), /not allowed/)
+})
+
+test('the same file under a folder link or another Unicode spelling is one claim', () => {
+  const { workspace } = make()
+  workspace.access('alpha').claim('src/real/f.md')
+  assert.throws(() => workspace.access('beta').write('src/alias-dir/f.md', 'x'), /alpha/)
+  workspace.access('alpha').claim('src/a\u03c3.md')
+  assert.throws(() => workspace.access('beta').write('src/a\u03c2.md', 'x'), /alpha/)
+})
+
+test('a planted link under the temporary name is not followed', () => {
+  const { workspace } = make()
+  const victim = path.join(sandbox, 'outside', 'victim.txt')
+  fs.writeFileSync(victim, 'original')
+  const original = fs.writeFileSync
+  for (const pid of [process.pid]) fs.symlinkSync(victim, path.join(root, 'src', `n.md.${pid}.tmp`))
+  workspace.access('alpha').write('src/n.md', 'new')
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'original')
+  assert.equal(read('src/n.md'), 'new')
+  void original
+})
+
+test('a rewrite keeps the file mode, and no temporary file is left behind', () => {
+  const { workspace } = make()
+  fs.writeFileSync(path.join(root, 'src', 'run.js'), 'a', { mode: 0o755 })
+  fs.chmodSync(path.join(root, 'src', 'run.js'), 0o755)
+  workspace.access('alpha').edit('src/run.js', 'a', 'b')
+  assert.equal(fs.statSync(path.join(root, 'src', 'run.js')).mode & 0o777, 0o755)
+  assert.deepEqual(fs.readdirSync(path.join(root, 'src')).filter((name) => name.endsWith('.tmp') && !name.startsWith('n.md')), [])
+})
+
+test('the number of files, the bytes and the changes of one workspace are limited', () => {
+  const files = make(() => 0, { maxFiles: 2 }).workspace.access('alpha')
+  files.write('src/l1.ts', 'x')
+  files.write('src/l2.ts', 'x')
+  assert.throws(() => files.write('src/l3.ts', 'x'), /at most 2 files/)
+  files.write('src/l1.ts', 'again')
+
+  const bytes = make(() => 0, { maxTotalChars: 10 }).workspace.access('alpha')
+  bytes.write('src/b1.ts', '123456')
+  assert.throws(() => bytes.write('src/b2.ts', '123456'), /total/)
+
+  const changes = make(() => 0, { maxChanges: 2 }).workspace.access('alpha')
+  changes.write('src/c1.ts', 'x')
+  changes.write('src/c1.ts', 'y')
+  assert.throws(() => changes.write('src/c1.ts', 'z'), /changes/)
+})
+
+test('an edit that would grow the file past the limit is refused before the text is built, and big or odd files are not read', () => {
+  const { workspace } = make()
+  fs.writeFileSync(path.join(root, 'src', 'g.ts'), 'a'.repeat(1000))
+  assert.throws(() => workspace.access('alpha').edit('src/g.ts', 'a', 'b'.repeat(500), true), /at most/)
+  fs.writeFileSync(path.join(root, 'src', 'huge.ts'), 'a'.repeat(MAX_FILE_CHARS * 5))
+  assert.throws(() => workspace.access('alpha').edit('src/huge.ts', 'a', 'b'), /too large/)
 })

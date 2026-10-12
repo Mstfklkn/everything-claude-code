@@ -41,3 +41,12 @@ test('list shows the live claims only', () => {
   now = 11
   assert.deepEqual(locks.list(), [])
 })
+
+test('one owner may hold only a limited number of files', () => {
+  const locks = createLocks({ now: () => 0, maxPerOwner: 2 })
+  assert.equal(locks.claim('a', 'alpha').ok, true)
+  assert.equal(locks.claim('b', 'alpha').ok, true)
+  assert.deepEqual(locks.claim('c', 'alpha'), { ok: false, holder: 'alpha', expiresAt: 0, tooMany: true })
+  assert.equal(locks.claim('a', 'alpha').ok, true, 'renewing is fine')
+  assert.equal(locks.claim('c', 'beta').ok, true)
+})

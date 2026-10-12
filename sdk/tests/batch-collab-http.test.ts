@@ -25,7 +25,7 @@ after(async () => {
 async function serve(writeRoot?: string) {
   const registry = createRegistry([spec('alpha'), spec('beta'), spec('manager')])
   const runs = createRunService({ repo: createInMemoryRunRepository(), registry, stream, log: () => {}, maxConcurrent: 4 })
-  const server = createApiServer({ service: runs, registry, token: TOKEN, log: () => {}, batches: createBatchService({ runs, ...(writeRoot && { writeRoot }) }) })
+  const server = createApiServer({ service: runs, registry, token: TOKEN, log: () => {}, batches: createBatchService({ runs, ...(writeRoot && { writeRoot, writeDirs: ['src'] }) }) })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   closers.push(
     () =>

@@ -1,7 +1,10 @@
 /** How long a claim lasts without being renewed. */
 export const DEFAULT_CLAIM_MS = 120_000
 
-export type ClaimResult = { readonly ok: true } | { readonly ok: false; readonly holder: string; readonly expiresAt: number }
+/** Most files one owner may hold at once. */
+export const MAX_CLAIMS_PER_OWNER = 20
+
+export type ClaimResult = { readonly ok: true } | { readonly ok: false; readonly holder: string; readonly expiresAt: number; readonly tooMany?: true }
 
 export interface Claim {
   readonly path: string
@@ -22,11 +25,13 @@ export interface FileLocks {
 export interface LocksOptions {
   readonly now?: () => number
   readonly ttlMs?: number
+  readonly maxPerOwner?: number
 }
 
 export function createLocks(options: LocksOptions = {}): FileLocks {
   const now = options.now ?? Date.now
   const ttlMs = options.ttlMs ?? DEFAULT_CLAIM_MS
+  const maxPerOwner = options.maxPerOwner ?? MAX_CLAIMS_PER_OWNER
   // Bookkeeping only: replaced, never edited.
   let claims: readonly Claim[] = []
   const live = (): readonly Claim[] => claims.filter((claim) => claim.expiresAt > now())
@@ -36,6 +41,7 @@ export function createLocks(options: LocksOptions = {}): FileLocks {
       const current = live()
       const held = current.find((claim) => claim.path === path)
       if (held && held.owner !== owner) return { ok: false, holder: held.owner, expiresAt: held.expiresAt }
+      if (!held && current.filter((claim) => claim.owner === owner).length >= maxPerOwner) return { ok: false, holder: owner, expiresAt: now(), tooMany: true }
       claims = [...current.filter((claim) => claim.path !== path), { path, owner, expiresAt: now() + ttlMs }]
       return { ok: true }
     },

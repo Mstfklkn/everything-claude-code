@@ -91,6 +91,8 @@ export interface BatchServiceDeps {
   readonly maxCostUsd?: number
   /** The folder a batch started with `write` may change. Without it no batch may write. */
   readonly writeRoot?: string
+  /** The folders below `writeRoot` a writing batch may change; without any, no batch may write. */
+  readonly writeDirs?: readonly string[]
   readonly now?: () => number
   readonly newId?: () => string
 }
@@ -247,7 +249,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
   return {
     start(input, options) {
       const { goal, talk, write, merge } = parseOptions(options)
-      if (write && !deps.writeRoot) throw new ApiError(403, 'Writing is turned off on this server (set AGENT_ALLOW_WRITE=1 and restart it)')
+      if (write && (!deps.writeRoot || (deps.writeDirs ?? []).length === 0)) throw new ApiError(403, 'Writing is turned off on this server (set AGENT_ALLOW_WRITE=1 and restart it)')
       if (write && !talk) return bad('"write" needs "talk": agents that change the same files must be able to tell each other')
       const items = parseItems(input)
       if (talk && items.length > MAX_TALKING_ITEMS) return bad(`A batch whose runs talk to each other may have at most ${MAX_TALKING_ITEMS} items`)
@@ -263,7 +265,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
       const board = talk ? createBoard({ now }) : undefined
       const names = boardNames(entries.map((entry) => entry.agent))
       const workspace = write && board && deps.writeRoot
-        ? createWorkspace({ root: deps.writeRoot, locks: createLocks({ now }), now, onChange: (change) => void board.post(change.agent, `${change.kind === 'edit' ? 'edited' : 'wrote'} ${change.path}`) })
+        ? createWorkspace({ root: deps.writeRoot, writeDirs: deps.writeDirs ?? [], locks: createLocks({ now }), now, onChange: (change) => void board.post(change.agent, `${change.kind === 'edit' ? 'edited' : 'wrote'} ${change.path}`) })
         : undefined
       const started: string[] = []
       try {

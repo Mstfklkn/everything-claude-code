@@ -100,7 +100,7 @@
         el('label', { className: 'check-row' }, talk, el('span', { textContent: ` Ajanlar birbirine not bıraksın (en çok ${MAX_TALKING} ajan)` })),
         el('label', { className: 'check-row' }, write, el('span', { textContent: ' Dosya da düzenleyebilsinler' })),
         el('label', {}, el('span', { textContent: 'Bitince sonuçları şu ajan tek raporda birleştirsin (bir çalıştırma daha harcar): ' }), merge),
-        ui.banner('warning', "Dosya düzenleme yalnızca ajan API'sinde AGENT_ALLOW_WRITE=1 ise çalışır. Aynı dosyayı aynı anda yalnızca bir ajan tutar; gizli dosyalar, .git, hooks, scripts ve package.json korunur. Yapılanlar commit edilmez: git diff ile görür, git checkout ile geri alırsınız.")),
+        ui.banner('warning', "Dosya düzenleme yalnızca ajan API'sinde AGENT_ALLOW_WRITE=1 ve AGENT_WRITE_DIRS (yazılabilir klasörler) ayarlıysa çalışır; yalnızca o klasörlerde yazılır. Aynı dosyayı aynı anda yalnızca bir ajan tutar; gizli dosyalar, yapılandırma ve çalıştırılabilir dosyalar korunur. Yapılanlar commit edilmez: git diff ile görür, git checkout ile geri alırsınız.")),
       el('div', { className: 'btn-row', dataset: { gap: 'top' } }, start)))
   }
 

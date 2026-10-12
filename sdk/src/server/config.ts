@@ -1,3 +1,5 @@
+import { writeDirProblem } from '../hooks/path-guard.ts'
+
 const DEFAULT_PORT = 8787
 const MIN_TOKEN_LENGTH = 32
 
@@ -31,6 +33,21 @@ export function readAllowWrite(env: Readonly<Record<string, string | undefined>>
   if (raw === undefined || raw === '' || raw === '0') return false
   if (raw === '1') return true
   throw new Error(`Invalid AGENT_ALLOW_WRITE: ${raw} (use 1 to allow writing, or leave it unset)`)
+}
+
+/**
+ * AGENT_WRITE_DIRS: the folders (comma separated, below the repository) a writing batch may change. Required when writing
+ * is on, so no agent ever gets the whole repository. Folders with server code, tests, hooks, scripts or hidden names are refused.
+ */
+export function readWriteDirs(env: Readonly<Record<string, string | undefined>>): readonly string[] {
+  if (!readAllowWrite(env)) return []
+  const dirs = (env.AGENT_WRITE_DIRS ?? '').split(',').map((dir) => dir.trim()).filter((dir) => dir !== '')
+  if (dirs.length === 0) throw new Error('AGENT_WRITE_DIRS must list the folders agents may write in (for example docs,src/app) when AGENT_ALLOW_WRITE=1')
+  for (const dir of dirs) {
+    const problem = writeDirProblem(dir)
+    if (problem) throw new Error(`Invalid AGENT_WRITE_DIRS entry "${dir}": ${problem}`)
+  }
+  return dirs
 }
 
 export interface RunLimits {

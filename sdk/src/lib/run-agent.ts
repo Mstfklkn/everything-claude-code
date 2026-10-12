@@ -104,7 +104,7 @@ export function buildOptions(
     plugins: [],
     agents: selectSubagents(merged.subagents, AGENTS_DIR, merged.subagentModel),
     hooks: {
-      PreToolUse: [{ matcher: '.*', hooks: [createPathGuard(REPO_ROOT)] }],
+      PreToolUse: [{ matcher: '.*', hooks: [createPathGuard(REPO_ROOT, undefined, files?.writeDirs)] }],
     },
   }
 }
