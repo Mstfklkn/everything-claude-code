@@ -38,12 +38,13 @@ Seçenekler:
   --install     Bağımlılıklar sayfasından paket güncellemeyi aç (--allow-install)
   --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
   --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
-  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai dahil değildir
+  --teams       Takımlar sayfasından takım planlamayı ve çalıştırmayı aç (--allow-teams). Ücretli: her koşu model kullanımı harcar (üst sınır TEAM_MAX_COST_USD)
+  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır. Başkalarının da giriş yaptığı (paylaşılan) bir makinede bunu kullanın: tarayıcıyı açmak anahtarları içeren adresi bir komut satırına koyar ve `ps` ile görülebilir
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
-Varsayılan olarak kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Durdurmak için Ctrl+C.
+Varsayılan olarak kabuk, paket güncelleme, yapay zekâ, takım çalıştırma ve yapılandırma düzenleme kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Durdurmak için Ctrl+C.
 EOF
 }
 
@@ -66,6 +67,7 @@ parse_args() {
       --shell) add_flag --allow-shell ;;
       --install) add_flag --allow-install ;;
       --ai) add_flag --allow-ai ;;
+      --teams) add_flag --allow-teams ;;
       --config) add_flag --allow-config-edit ;;
       --all)
         add_flag --allow-shell

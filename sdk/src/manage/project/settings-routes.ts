@@ -1,3 +1,4 @@
+import { readSecurityDoc } from './security-doc.ts'
 import { DEFAULT_PROJECT_SETTINGS, PROJECT_SETTING_LIMITS, inspectProjectSettings, updateProjectSettings, type ProjectSettingsChange } from '../../config/project-settings.ts'
 import { DENIED_TOOLS, SUBAGENT_MAX_TURNS, SUBAGENT_TOOLS } from '../../lib/run-agent.ts'
 import { READ_ONLY_TOOLS } from '../../registry/agents.ts'
@@ -27,6 +28,7 @@ export function projectSettingsRoutes({ paths, guard, tickets }: ProjectSettings
       pattern: /^\/api\/project\/security$/,
       handler: () => ({ status: 200, data: { runTools: READ_ONLY_TOOLS, deniedTools: DENIED_TOOLS, subagentTools: SUBAGENT_TOOLS, subagentMaxTurns: SUBAGENT_MAX_TURNS, limits: PROJECT_SETTING_LIMITS } }),
     },
+    { method: 'GET', pattern: /^\/api\/project\/security-doc$/, handler: () => ({ status: 200, data: readSecurityDoc(paths.root) }) },
     {
       method: 'PUT',
       pattern: /^\/api\/project-settings$/,

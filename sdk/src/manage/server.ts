@@ -1,3 +1,5 @@
+import { teamRoutes } from './teams/routes.ts'
+import type { TeamsService } from './teams/service.ts'
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +57,8 @@ export interface ManageServerOptions {
   readonly git?: GitInfo
   /** Hooks and MCP catalog may be edited (--allow-config-edit). */
   readonly configEdit?: boolean
+  /** Team runs: reading always, planning and running with --allow-teams. */
+  readonly teams?: TeamsService
 }
 
 const UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url))
@@ -120,9 +124,10 @@ function checkWrite(req: IncomingMessage): void {
 function createHandler(options: ManageServerOptions) {
   const routes = [
     ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
-    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, aiMaxCostUsd: options.aiMaxCostUsd ?? 1, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true }),
+    ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, aiMaxCostUsd: options.aiMaxCostUsd ?? 1, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true, teamsEnabled: options.teams?.writable === true && options.admin !== undefined }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
     ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
+    ...(options.teams ? teamRoutes(options.teams, options.admin ? createGuard(options.admin.key) : undefined) : []),
     ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),
     ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
   ]

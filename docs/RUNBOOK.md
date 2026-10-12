@@ -13,7 +13,7 @@ See [CONTRIB.md](CONTRIB.md) for setup and the scripts and environment reference
 | Logs | JSON lines on stderr, one object per line |
 | State | In memory only; lost on restart (nothing to back up or restore) |
 | Auth | Bearer `AGENT_API_TOKEN` from `.env` |
-| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates, `--allow-ai` AI drafts (spends model usage) and `--allow-config-edit` editing of hooks and the MCP catalog |
+| Management console | `npm run sdk:manage` or `./start-panel.sh` (opens the address for you), `127.0.0.1:8788` (`MANAGE_PORT`). Prints one address with up to three keys: `#token=...&admin=...` (and `&shell=...` with `--allow-shell`). `--allow-install` turns on package updates, `--allow-ai` AI drafts (spends model usage) `--allow-teams` planning and running teams from the Takımlar page (spends model usage, capped by `TEAM_MAX_COST_USD`) and `--allow-config-edit` editing of hooks and the MCP catalog |
 | Limits | 2 concurrent runs (`AGENT_MAX_CONCURRENT`, 1 to 8), 5 minute run timeout, 64 KB request body, 120 requests/min (20/min without a valid token) |
 
 ## Starting, stopping and updating

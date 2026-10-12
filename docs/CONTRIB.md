@@ -57,13 +57,13 @@ Conventions followed in `sdk/` (match them when you add code):
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
-| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Opt-in flags after `--`, all off by default: `--allow-shell` (real shell, macOS), `--allow-install` (package updates from the Dependencies page), `--allow-ai` (AI drafts; spends model usage) and `--allow-config-edit` (edit hooks and the MCP catalog) |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Opt-in flags after `--`, all off by default: `--allow-shell` (real shell, macOS), `--allow-install` (package updates from the Dependencies page), `--allow-ai` (AI drafts; spends model usage), `--allow-teams` (plan and run teams from the Takımlar page; spends model usage) and `--allow-config-edit` (edit hooks and the MCP catalog) |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 
 Arguments go after `--`, for example `npm run sdk:client -- planner "add caching"`.
 
-`./start-panel.sh` in the repo root is not an npm script: it prepares and starts `npm run sdk:manage` and opens the browser (`--shell`, `--install`, `--ai`, `--config`, `--all` for shell + install + config without the paid AI, `--no-open`, `--port N`, `--help`). It must stay compatible with bash 3.2 (the macOS default); its tests are `sdk/tests/start-script.test.ts`.
+`./start-panel.sh` in the repo root is not an npm script: it prepares and starts `npm run sdk:manage` and opens the browser (`--shell`, `--install`, `--ai`, `--teams`, `--config`, `--all` for shell + install + config without the paid `--ai` and `--teams`, `--no-open`, `--port N`, `--help`). It must stay compatible with bash 3.2 (the macOS default); its tests are `sdk/tests/start-script.test.ts`.
 
 ## Environment
 

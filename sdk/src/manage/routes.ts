@@ -21,6 +21,7 @@ export interface ManageDeps {
   readonly aiEnabled?: boolean
   readonly aiMaxCostUsd?: number
   readonly configEditEnabled?: boolean
+  readonly teamsEnabled?: boolean
 }
 
 const MAX_TASK_LENGTH = 10_000
@@ -152,6 +153,7 @@ export function createManageRoutes(deps: ManageDeps): readonly Route[] {
           aiEnabled: deps.aiEnabled === true,
           aiMaxCostUsd: deps.aiMaxCostUsd ?? 1,
           configEditEnabled: deps.configEditEnabled === true,
+          teamsEnabled: deps.teamsEnabled === true,
         },
       }),
     },

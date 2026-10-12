@@ -18,6 +18,11 @@ import type { McpRegistration, McpStatus } from '../../src/manage/services/mcp-r
 import { createSettingsStore } from '../../src/manage/settings/store.ts'
 import type { ShellOptions } from '../../src/manage/terminal/gateway.ts'
 import { createTicketStore } from '../../src/manage/terminal/tickets.ts'
+import { createTeamStore } from '../../src/teams/store.ts'
+import { createTeamsService } from '../../src/manage/teams/service.ts'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { ChildProcess } from 'node:child_process'
 import { createDiskRegistry } from '../../src/registry/disk-registry.ts'
 import type { Run } from '../../src/repositories/run-repo.ts'
 
@@ -61,6 +66,8 @@ export interface Fixture {
   readonly api: { status: ApiServiceStatus }
   readonly mcp: { status: McpStatus }
   readonly logs: string[]
+  /** Team commands the panel started (their arguments). */
+  readonly teamCommands: string[][]
   close(): void
 }
 
@@ -70,6 +77,8 @@ export interface FixtureOptions {
   readonly configEdit?: boolean
   readonly shell?: boolean
   readonly admin?: boolean
+  /** Planning and running teams are on (--allow-teams). */
+  readonly teams?: boolean
   /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
   readonly ai?: (prompt: string, options?: { model?: string }) => Promise<string>
 }
@@ -180,8 +189,32 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
       }
     : undefined
 
+  fs.mkdirSync(path.join(root, 'teams'))
+  fs.writeFileSync(path.join(root, 'teams/core.json'), JSON.stringify({ name: 'core', description: 'Core team', leader: 'planner', members: ['architect'] }))
+  fs.writeFileSync(path.join(root, 'SECURITY.md'), '# Security policy\n\nReport privately.\n')
+  const teamCommands: string[][] = []
+  const teams = createTeamsService({
+    store: createTeamStore({ teamsDir: path.join(root, 'teams'), runsDir: path.join(root, '.team-runs') }),
+    registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
+    repoRoot: root,
+    env: {},
+    writable: options.teams === true,
+    maxCostUsd: 10,
+    log: () => {},
+    spawn: (_file, args) => {
+      teamCommands.push([...args])
+      const proc = new EventEmitter() as ChildProcess
+      ;(proc as { stdout: unknown }).stdout = new PassThrough()
+      ;(proc as { stderr: unknown }).stderr = new PassThrough()
+      ;(proc as { pid: number }).pid = 4343
+      return proc
+    },
+    signal: () => {},
+  })
+
   const server: Server = createManageServer({
     store: createItemStore({ root, git: fakeGit }),
+    teams,
     git: fakeGit,
     registry: createDiskRegistry({ agentsDir: path.join(root, 'agents') }),
     client,
@@ -203,6 +236,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     api: apiState,
     mcp: mcpState,
     logs,
+    teamCommands,
     close: () => {
       server.closeAllConnections()
       server.close()

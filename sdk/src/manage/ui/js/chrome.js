@@ -15,6 +15,7 @@
     { href: '#/graf', label: 'Ajan Grafı', icon: 'branch' },
     { title: 'Çalıştırma' },
     { href: '#/calismalar', label: 'Çalışmalar', icon: 'runs' },
+    { href: '#/takimlar', label: 'Takımlar', icon: 'agent' },
     { title: 'Yönetim' },
     { href: '#/baglantilar', label: 'Bağlantılar', icon: 'link' },
     { href: '#/bagimliliklar', label: 'Bağımlılıklar', icon: 'package' },

@@ -11,10 +11,13 @@ import { defaultLog } from '../lib/logger.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { buildAdmin } from './admin/build.ts'
 import { readManageConfig } from './config.ts'
+import { childEnvironment } from './services/api-env.ts'
 import { createGitInfo } from './git-info.ts'
 import { createItemStore } from './items.ts'
 import { projectPaths } from './project/paths.ts'
 import { createManageServer } from './server.ts'
+import { createTeamStore } from '../teams/store.ts'
+import { createTeamsService } from './teams/service.ts'
 import type { ShellOptions } from './terminal/gateway.ts'
 import { loadNodePty } from './terminal/pty.ts'
 import { sandboxedCommand, selfTest } from './terminal/sandbox.ts'
@@ -81,6 +84,9 @@ async function main(): Promise<void> {
   const settings = readProjectSettings(paths.settingsFile)
   const ai = aiRunner(settings.generator)
   const configEdit = process.argv.includes('--allow-config-edit')
+  const teamsEnabled = process.argv.includes('--allow-teams')
+  const teamsBudget = Number(process.env.TEAM_MAX_COST_USD || 10)
+  if (teamsEnabled && (!Number.isFinite(teamsBudget) || teamsBudget <= 0)) throw new Error(`Invalid TEAM_MAX_COST_USD: ${process.env.TEAM_MAX_COST_USD} (use a positive number)`)
   // Taken before the secrets are removed from this process, and without the editable settings (see childEnvironment).
   const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log: defaultLog })
 
@@ -91,9 +97,20 @@ async function main(): Promise<void> {
 
   // A fresh secret per start. It travels in the URL fragment, which browsers never send to the server.
   const token = randomBytes(24).toString('hex')
+  const registry = createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents'), settings })
+  const teams = createTeamsService({
+    store: createTeamStore({ teamsDir: path.join(REPO_ROOT, 'teams'), runsDir: path.join(REPO_ROOT, '.team-runs') }),
+    registry,
+    repoRoot: REPO_ROOT,
+    env: childEnvironment(process.env),
+    writable: teamsEnabled,
+    maxCostUsd: teamsBudget,
+    log: defaultLog,
+  })
   const server = createManageServer({
     store: createItemStore({ root: REPO_ROOT, git: createGitInfo(REPO_ROOT) }),
-    registry: createDiskRegistry({ agentsDir: path.join(REPO_ROOT, 'agents'), settings }),
+    registry,
+    teams,
     client,
     token,
     shell,
@@ -115,6 +132,7 @@ async function main(): Promise<void> {
     process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
     if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd * 2} USD each: a draft and one repair).\n\n`)
     if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
+    if (teamsEnabled) process.stderr.write(`TEAMS ON (--allow-teams): the page may plan and run teams. Each run spends model usage (worst case ${teamsBudget} USD, TEAM_MAX_COST_USD) and agents run read-only.\n\n`)
     if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {
       process.stderr.write('SHELL ON: whoever has this address can run commands as you on this Mac (sandboxed: direct sudo/su are blocked, which makes reaching root harder, not impossible).\nKeep the address private and stop the panel when you are done.\n\n')
@@ -124,6 +142,7 @@ async function main(): Promise<void> {
   const shutdown = () => {
     shell?.manager.closeAll()
     admin.api.shutdown()
+    teams.shutdown()
     server.close(() => process.exit(0))
     server.closeAllConnections()
   }

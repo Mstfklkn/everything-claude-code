@@ -111,7 +111,7 @@
   // ---- security summary (read-only) ----
 
   P.route(/^\/ayarlar\/guvenlik$/, async () => {
-    const s = await P.api('GET', '/api/project/security')
+    const [s, policy] = await Promise.all([P.api('GET', '/api/project/security'), P.api('GET', '/api/project/security-doc')])
     const meta = P.state.meta
     const flag = (on, label) => [label, on ? ui.chip('Açık', 'warning') : ui.chip('Kapalı', 'success')]
     return {
@@ -123,6 +123,7 @@
           flag(meta.installEnabled, 'Paket güncelleme (--install)'),
           flag(meta.aiEnabled, 'Yapay zekâ özellikleri, ücretli (--ai)'),
           flag(meta.configEditEnabled, 'Kanca ve MCP düzenleme (--config)'),
+          flag(meta.teamsEnabled, 'Takım planlama ve çalıştırma, ücretli (--teams)'),
         ]), el('p', { className: 'muted', textContent: 'Bunlar yalnızca paneli başlatırken ./start-panel.sh bayraklarıyla açılır; sayfadan açılamaz.' })),
         ui.card({ title: 'Ajan koşularında her zaman' }, ui.kv([
           ['Kullanabildikleri araçlar', ui.chips(s.runTools)],
@@ -130,6 +131,7 @@
           ['Alt ajanların araçları', ui.chips(s.subagentTools)],
           ['Alt ajan tur sınırı', String(s.subagentMaxTurns)],
         ]), el('p', { className: 'muted', textContent: 'Ajan dosyası ne beyan ederse etsin sunucu bunları uygular. Ayarlar yalnızca ne kadar kullanılabileceğini (süre, tur, bütçe) değiştirir.' })),
+        ui.card({ title: 'SECURITY.md' }, policy.content === undefined ? el('p', { className: 'muted', textContent: 'Depoda SECURITY.md bulunamadı.' }) : ui.code(policy.content), el('p', { className: 'muted', textContent: 'Salt okunur. Dosyayı depoda düzenleyin.' })),
         ui.card({ title: 'Sert üst sınırlar' }, ui.kv(Object.entries(s.limits).map(([key, [min, max]]) => [key, `${min} – ${max}`]))),
       ),
     }
