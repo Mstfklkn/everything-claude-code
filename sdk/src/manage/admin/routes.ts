@@ -1,3 +1,4 @@
+import { MCP_TOOLS } from '../../mcp/tool-catalog.ts'
 import type { AgentClient } from '../../client/client.ts'
 import type { LogFn } from '../../lib/logger.ts'
 import { ApiError } from '../../server/errors.ts'
@@ -10,10 +11,11 @@ import type { McpRegistration } from '../services/mcp-registration.ts'
 import type { RepoStatusService } from '../services/repo-status.ts'
 import type { SettingsStore } from '../settings/store.ts'
 import type { TicketStore } from '../terminal/tickets.ts'
+import { extensionRoutes, type ExtensionDeps } from './extension-routes.ts'
 import { createGuard } from './guard.ts'
 import { computeAlerts } from './overview.ts'
 
-export interface AdminDeps {
+export interface AdminDeps extends ExtensionDeps {
   /** The administrator key: needed to read or change settings, control processes and install packages. */
   readonly key: string
   readonly settings: SettingsStore
@@ -80,6 +82,7 @@ function serviceRoutes({ admin }: Context, guard: ReturnType<typeof createGuard>
     action('stop', true),
     action('restart', true),
     { method: 'GET', pattern: /^\/api\/mcp$/, handler: async () => ok(await admin.mcp.status()) },
+    { method: 'GET', pattern: /^\/api\/mcp\/tools$/, handler: () => ok({ tools: MCP_TOOLS }) },
     ...(['register', 'remove'] as const).map((name): Route => ({
       method: 'POST',
       pattern: new RegExp(`^/api/mcp/${name}$`),
@@ -173,5 +176,5 @@ function overviewRoutes({ admin, store, client }: Context): readonly Route[] {
 export function createAdminRoutes(admin: AdminDeps, store: ItemStore, client: AgentClient | undefined): readonly Route[] {
   const context: Context = { admin, store, client }
   const guard = createGuard(admin.key)
-  return [...overviewRoutes(context), ...settingsRoutes(context, guard), ...serviceRoutes(context, guard), ...depsRoutes(context, guard)]
+  return [...overviewRoutes(context), ...settingsRoutes(context, guard), ...serviceRoutes(context, guard), ...depsRoutes(context, guard), ...extensionRoutes(admin, client, guard)]
 }

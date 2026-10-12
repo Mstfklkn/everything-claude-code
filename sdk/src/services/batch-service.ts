@@ -14,6 +14,8 @@ export const DEFAULT_MAX_BATCH_COST_USD = 8
 export interface BatchItemInput {
   readonly agent: string
   readonly task: string
+  /** A model of the catalog to use instead of the agent's own. */
+  readonly model?: unknown
 }
 
 export interface BatchItem {
@@ -77,10 +79,10 @@ function parseItems(input: unknown): BatchItemInput[] {
   if (!Array.isArray(input) || input.length === 0) return bad('"items" must be a non-empty list')
   if (input.length > MAX_BATCH_ITEMS) return bad(`A batch may have at most ${MAX_BATCH_ITEMS} items`)
   return input.map((item): BatchItemInput => {
-    const { agent, task } = (typeof item === 'object' && item !== null ? item : {}) as { agent?: unknown; task?: unknown }
+    const { agent, task, model } = (typeof item === 'object' && item !== null ? item : {}) as { agent?: unknown; task?: unknown; model?: unknown }
     if (typeof agent !== 'string' || agent === '') return bad('Each item needs an "agent" name')
     if (typeof task !== 'string' || task.trim() === '') return bad('Each item needs a non-empty "task"')
-    return { agent, task }
+    return { agent, task, ...(model !== undefined && { model }) }
   })
 }
 
@@ -162,7 +164,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
       }
       const started: string[] = []
       try {
-        for (const entry of entries) started.push(runs.start(entry.agent, entry.task).id)
+        for (const entry of entries) started.push(runs.start(entry.agent, entry.task, { model: entry.model }).id)
       } catch (error) {
         cancelRuns(started)
         throw error

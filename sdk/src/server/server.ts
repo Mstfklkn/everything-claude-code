@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 import { defaultLog, requestLogLevel, type LogFn } from '../lib/logger.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
+import type { ConnectorService } from '../connectors/service.ts'
+import type { ModelCatalog } from '../config/model-catalog.ts'
 import type { BatchService } from '../services/batch-service.ts'
 import type { RunService } from '../services/run-service.ts'
 import { ApiError } from './errors.ts'
@@ -21,6 +23,10 @@ export interface ApiServerOptions {
   readonly service: RunService
   /** Adds the /batches routes (several runs at once). */
   readonly batches?: BatchService
+  /** Adds GET /models. */
+  readonly models?: Pick<ModelCatalog, 'list'>
+  /** Adds the /connectors routes (outside services described by definition files). */
+  readonly connectors?: Pick<ConnectorService, 'list' | 'call'>
   readonly registry: AgentRegistry
   readonly token: string
   readonly log?: LogFn
@@ -63,7 +69,7 @@ function createHandler(options: ApiServerOptions): Handler {
   const authLimiter = createRateLimiter(writeBudget)
   const readLimiter = createRateLimiter(options.readRateLimit ?? { max: writeBudget.max * 5, windowMs: writeBudget.windowMs })
   const anonLimiter = createRateLimiter(options.anonRateLimit ?? { max: 20, windowMs: 60_000 })
-  const routes = createRoutes({ service, registry, log: options.log ?? defaultLog, batches: options.batches })
+  const routes = createRoutes({ service, registry, log: options.log ?? defaultLog, batches: options.batches, models: options.models, connectors: options.connectors })
 
   return async (req, res) => {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, 'Forbidden host')

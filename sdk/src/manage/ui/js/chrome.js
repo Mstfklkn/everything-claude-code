@@ -18,6 +18,7 @@
     { href: '#/calismalar', label: 'Çalışmalar', icon: 'runs' },
     { href: '#/takimlar', label: 'Takımlar', icon: 'agent' },
     { title: 'Yönetim' },
+    { href: '#/mcp', label: 'MCP Köprüsü', icon: 'link' },
     { href: '#/baglantilar', label: 'Bağlantılar', icon: 'link' },
     { href: '#/bagimliliklar', label: 'Bağımlılıklar', icon: 'package' },
     { href: '#/ayarlar', label: 'Ayarlar', icon: 'settings' },

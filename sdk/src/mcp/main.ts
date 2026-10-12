@@ -3,6 +3,7 @@ import { createClient, isLoopbackUrl } from '../client/client.ts'
 import path from 'node:path'
 
 import { createLogger, loggerOptionsFromEnv } from '../lib/logger.ts'
+import { createGraphReader } from '../manage/graphify/reader.ts'
 import { createMcpServer } from './server.ts'
 
 // File only: stdout carries the protocol and stderr is the person's terminal.
@@ -21,7 +22,10 @@ if (!token) fail('AGENT_API_TOKEN is not set. Add it to .env in the repository (
 const baseUrl = process.env.AGENT_API_URL ?? DEFAULT_URL
 if (!isLoopbackUrl(baseUrl)) fail(`Refusing to send the token to a non-local server: ${baseUrl}`)
 
-createMcpServer(createClient({ baseUrl, token }))
+const repoRoot = path.resolve(import.meta.dirname, '../../..')
+const graphifyHome = path.join(repoRoot, 'git_repo')
+
+createMcpServer(createClient({ baseUrl, token }), createGraphReader(graphifyHome))
   .connect(new StdioServerTransport())
   .then(() => log('info', 'MCP bridge started', { url: baseUrl }))
   .catch((error: unknown) => {

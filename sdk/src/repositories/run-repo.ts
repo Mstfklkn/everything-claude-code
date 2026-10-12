@@ -6,6 +6,8 @@ export interface Run {
   readonly id: string
   readonly agent: string
   readonly task: string
+  /** The model this run was asked to use instead of the agent's own. */
+  readonly model?: string
   readonly status: RunStatus
   readonly result?: string
   readonly error?: string

@@ -19,6 +19,7 @@ const RunSchema = z.object({
   id: z.string().regex(ID),
   agent: z.string(),
   task: z.string(),
+  model: z.string().optional(),
   status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   result: z.string().optional(),
   error: z.string().optional(),

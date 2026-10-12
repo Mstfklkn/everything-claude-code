@@ -191,7 +191,7 @@ test('settings are locked for the user role', async () => {
 
 test('settings never show a secret, and a change needs a typed confirmation before it is written', async () => {
   const dom = await page('#/ayarlar')
-  await until(() => all(dom, '.row-card').length === 8, 'rows')
+  await until(() => all(dom, '.row-card').length === 9, 'rows')
   assert.doesNotMatch(dom.window.document.documentElement.outerHTML, new RegExp(SECRET))
   const port = query<HTMLInputElement>(dom, 'input[data-key="AGENT_API_PORT"]') as HTMLInputElement
   assert.equal(port.value, '8787')
@@ -216,7 +216,7 @@ test('settings never show a secret, and a change needs a typed confirmation befo
 
 test('a secret is replaced without ever being shown, and generating one keeps the value on the server', async () => {
   const dom = await page('#/ayarlar')
-  await until(() => all(dom, '.row-card').length === 8, 'rows')
+  await until(() => all(dom, '.row-card').length === 9, 'rows')
   const tokenRow = all(dom, '.row-card')[0]
   ;[...tokenRow.querySelectorAll('button')].find((b) => b.textContent === 'Üret')?.click()
   await until(() => /yeni rastgele anahtar üretilecek/.test(text(dom)), 'pending')
@@ -337,4 +337,143 @@ test('the new-run page offers parallel runs; the batch page shows each agent and
   await until(() => /Kısmen|Başarılı|Başarısız/.test(text(dom)) && /broke/.test(text(dom)), 'items')
   assert.ok(fixture.calls.some((c) => c.startsWith('startBatch ')))
   assert.equal(dom.window.document.querySelector('main i, main b'), null, 'results and errors are never markup')
+})
+
+test('the main menu has an MCP bridge page with state, tools, the command for other projects and the graphs', async () => {
+  const dom = await page('#/mcp')
+  assert.ok(all(dom, '#nav a.nav-item').some((a) => (a.textContent ?? '').startsWith('MCP Köprüsü')))
+  await until(() => /Kayıtlı ve bağlı/.test(text(dom)), 'mcp loaded')
+  await until(() => /graphify_report/.test(text(dom)), 'tools loaded')
+  const body = text(dom)
+  for (const name of ['list_agents', 'run_agent', 'run_agents', 'graphify_list', 'graphify_search', 'graphify_node', 'graphify_path', 'graphify_report']) assert.match(body, new RegExp(name), name)
+  assert.match(body, /claude mcp add --scope user local-agents -- npm --prefix \/repo run --silent sdk:mcp/)
+  assert.equal(query(dom, '#nav a.active')?.textContent?.startsWith('MCP Köprüsü'), true)
+})
+
+test('the MCP page registers through the same confirmation as the connections page', async () => {
+  const dom = await page('#/mcp')
+  await until(() => /Kayıtlı ve bağlı/.test(text(dom)), 'mcp loaded')
+  fixture.calls.length = 0
+  click(dom, 'Yeniden kaydet')
+  await until(() => query(dom, '.modal') !== null, 'dialog')
+  assert.deepEqual(fixture.calls, [], 'nothing happens before the dialog is confirmed')
+  await confirmDialog(dom)
+  await until(() => fixture.calls.some((call) => /mcp/.test(call)), 'register called')
+})
+
+test('the MCP page disables the actions for the user role and says why', async () => {
+  const dom = await openPage(fixture.base, '', { signedIn: 'user' })
+  await ready(dom)
+  dom.window.location.hash = '#/mcp'
+  await until(() => /Kayıtlı ve bağlı/.test(text(dom)), 'loaded')
+  assert.equal(all<HTMLButtonElement>(dom, 'button').find((b) => b.textContent === 'Yeniden kaydet')?.disabled, true)
+  assert.match(text(dom), /süper kullanıcı gerektirir/)
+})
+
+test('the MCP page lists the models and adds and removes one, always after a confirmation', async () => {
+  const dom = await page('#/mcp')
+  await until(() => /Yeni model ekle/.test(text(dom)), 'models loaded')
+  for (const id of ['sonnet', 'opus', 'haiku', 'fable']) assert.match(text(dom), new RegExp(id))
+  typeInto(dom, query<HTMLInputElement>(dom, 'input[name="model-id"]') as HTMLInputElement, 'claude-test-7')
+  typeInto(dom, query<HTMLInputElement>(dom, 'input[name="model-label"]') as HTMLInputElement, 'Test Seven')
+  click(dom, 'Modeli ekle')
+  await until(() => query(dom, '.modal') !== null, 'dialog')
+  assert.equal(fs.existsSync(path.join(fixture.root, 'model-catalog.json')), false, 'nothing is saved before the dialog is confirmed')
+  await confirmDialog(dom)
+  await until(() => fs.existsSync(path.join(fixture.root, 'model-catalog.json')), 'saved')
+  await until(() => /claude-test-7/.test(text(dom)) && /Test Seven/.test(text(dom)), 'listed')
+  click(dom, 'Çıkar')
+  await confirmDialog(dom)
+  await until(() => !/claude-test-7/.test(text(dom)), 'removed')
+})
+
+test('a model id that is not a claude id is refused with the reason on screen', async () => {
+  const dom = await page('#/mcp')
+  await until(() => /Yeni model ekle/.test(text(dom)), 'models loaded')
+  typeInto(dom, query<HTMLInputElement>(dom, 'input[name="model-id"]') as HTMLInputElement, 'gpt-5')
+  click(dom, 'Modeli ekle')
+  await confirmDialog(dom)
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  assert.doesNotMatch(text(dom), /gpt-5\s*Test/)
+  assert.ok(!(fs.existsSync(path.join(fixture.root, 'model-catalog.json')) && /gpt-5/.test(fs.readFileSync(path.join(fixture.root, 'model-catalog.json'), 'utf8'))))
+})
+
+test('without the flag the page says how to ask Anthropic for models, with it the suggestions can be added one by one', async () => {
+  const off = await page('#/mcp')
+  await until(() => /Yeni modelleri bul/.test(text(off)), 'loaded')
+  assert.match(text(off), /--models-sync/)
+  assert.equal(all<HTMLButtonElement>(off, 'button').some((b) => (b.textContent ?? '').includes("Anthropic'ten sorgula")), false)
+
+  const withSync = await startConsole({ modelsSync: true })
+  try {
+    const dom = await page('#/mcp', withSync)
+    await until(() => /Yeni modelleri bul/.test(text(dom)), 'loaded')
+    click(dom, "Anthropic'ten sorgula")
+    await confirmDialog(dom)
+    await until(() => /claude-new-9/.test(text(dom)), 'suggested')
+    assert.equal(fs.existsSync(path.join(withSync.root, 'model-catalog.json')), false, 'a suggestion is not added by itself')
+    assert.deepEqual(withSync.syncRequests, ['api.anthropic.com/v1/models?limit=100'])
+  } finally {
+    withSync.close()
+  }
+})
+
+test('the MCP page shows the outside services off, and turning one on needs a confirmation', async () => {
+  const dom = await page('#/mcp')
+  await until(() => /api\.perplexity\.ai/.test(text(dom)), 'connectors loaded')
+  assert.match(text(dom), /kapalı/)
+  assert.match(text(dom), /anahtar yok/)
+  assert.match(text(dom), /PERPLEXITY_API_KEY/)
+  assert.doesNotMatch(text(dom), /pplx-/)
+  const stateFile = path.join(fixture.root, 'connector-settings.json')
+  click(dom, 'Aç')
+  await until(() => query(dom, '.modal') !== null, 'dialog')
+  assert.equal(fs.existsSync(stateFile), false, 'nothing is switched on before the dialog is confirmed')
+  await confirmDialog(dom)
+  await until(() => fs.existsSync(stateFile) && /perplexity/.test(fs.readFileSync(stateFile, 'utf8')), 'switched on')
+  await until(() => all<HTMLButtonElement>(dom, 'button').some((b) => b.textContent === 'Kapat'), 'shown as on')
+  click(dom, 'Kapat')
+  await confirmDialog(dom)
+  await until(() => !/perplexity/.test(fs.readFileSync(stateFile, 'utf8')), 'switched off again')
+})
+
+test('the outside services cannot be switched by the user role', async () => {
+  const dom = await openPage(fixture.base, '', { signedIn: 'user' })
+  await ready(dom)
+  dom.window.location.hash = '#/mcp'
+  await until(() => /api\.perplexity\.ai/.test(text(dom)), 'loaded')
+  assert.equal(all<HTMLButtonElement>(dom, 'button').find((b) => b.textContent === 'Aç')?.disabled, true)
+  assert.equal(all<HTMLButtonElement>(dom, 'button').find((b) => b.textContent === 'Modeli ekle')?.disabled, true)
+})
+
+test('the MCP page has a place to add a service: it checks the definition, explains problems and saves nothing until confirmed', async () => {
+  const f = await startConsole()
+  try {
+    const dom = await page('#/mcp', f)
+    await until(() => /Yeni dış servis ekle/.test(text(dom)), 'form loaded')
+    const area = query<HTMLTextAreaElement>(dom, 'textarea[name="connector-json"]') as HTMLTextAreaElement
+    typeInto(dom, area, '{not json')
+    click(dom, 'Doğrula')
+    await until(() => /Geçerli bir JSON değil/.test(text(dom)), 'json problem')
+    const definition = { name: 'second', description: 'A second search service.', host: 'api.second.example.com', method: 'POST', path: '/search', keyEnv: 'SECOND_API_KEY', input: { query: { maxLength: 500 } }, request: { body: { q: '{{query}}' } }, response: { text: 'answer' } }
+    typeInto(dom, area, JSON.stringify({ ...definition, host: 'localhost' }))
+    click(dom, 'Doğrula')
+    await until(() => /host/.test(dom.window.document.querySelector('.banner.error')?.textContent ?? ''), 'host problem')
+    typeInto(dom, area, JSON.stringify(definition))
+    click(dom, 'Doğrula')
+    await until(() => /Geçerli: second/.test(text(dom)), 'valid')
+    click(dom, 'Servisi ekle')
+    await until(() => query(dom, '.modal') !== null, 'dialog')
+    assert.match(text(dom), /api\.second\.example\.com/)
+    assert.equal(fs.existsSync(path.join(f.root, 'connectors/second.json')), false, 'nothing is saved before the dialog is confirmed')
+    await confirmDialog(dom)
+    await until(() => fs.existsSync(path.join(f.root, 'connectors/second.json')), 'saved')
+    await until(() => /SECOND_API_KEY/.test(text(dom)), 'listed')
+    const removeButtons = all<HTMLButtonElement>(dom, 'button').filter((b) => b.textContent === 'Sil')
+    removeButtons[removeButtons.length - 1].click()
+    await confirmDialog(dom)
+    await until(() => !fs.existsSync(path.join(f.root, 'connectors/second.json')), 'removed')
+  } finally {
+    f.close()
+  }
 })

@@ -45,6 +45,8 @@ export interface SettingsStoreOptions {
   readonly envPath: string
   readonly isIgnored?: () => Promise<boolean | undefined>
   readonly generate?: () => string
+  /** More editable entries than the fixed ones, asked for on every call (for example the keys of connectors). Keys already known are ignored. */
+  readonly extra?: () => readonly SettingDef[]
   readonly log: LogFn
 }
 
@@ -54,13 +56,13 @@ const bad = (message: string): never => {
   throw new ApiError(400, message)
 }
 
-function parseChanges(input: unknown, generate: () => string): readonly (Change & { readonly value?: string })[] {
+function parseChanges(input: unknown, generate: () => string, defs: readonly SettingDef[]): readonly (Change & { readonly value?: string })[] {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return bad('Değişiklikler bir nesne olmalı.')
   const entries = Object.entries(input)
-  if (entries.length === 0 || entries.length > SETTINGS.length) return bad('En az bir değişiklik gerekli.')
+  if (entries.length === 0 || entries.length > defs.length) return bad('En az bir değişiklik gerekli.')
 
   return entries.map(([key, raw]) => {
-    const def = SETTINGS.find((s) => s.key === key)
+    const def = defs.find((s) => s.key === key)
     if (!def) return bad(`Bilinmeyen ayar: ${key}`)
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return bad(`${key}: geçersiz değişiklik.`)
     const { set, generate: gen, remove, ...rest } = raw as Record<string, unknown>
@@ -79,7 +81,11 @@ function applyChanges(lines: readonly EnvLine[], changes: readonly (Change & { r
 }
 
 /** Reads and edits the settings of one env file. Secrets never leave this module. */
-export function createSettingsStore({ envPath, isIgnored, generate = () => randomBytes(24).toString('hex'), log }: SettingsStoreOptions): SettingsStore {
+export function createSettingsStore({ envPath, isIgnored, generate = () => randomBytes(24).toString('hex'), extra, log }: SettingsStoreOptions): SettingsStore {
+  const definitions = (): readonly SettingDef[] => {
+    const extras = (extra?.() ?? []).filter((def) => !SETTINGS.some((fixed) => fixed.key === def.key))
+    return [...SETTINGS, ...extras.filter((def, index) => extras.findIndex((other) => other.key === def.key) === index)]
+  }
   const dir = path.dirname(envPath)
   const backupPath = path.join(dir, `${path.basename(envPath)}.bak`)
 
@@ -115,7 +121,7 @@ export function createSettingsStore({ envPath, isIgnored, generate = () => rando
   return {
     async read() {
       const lines = readLines()
-      const settings = SETTINGS.map((def): SettingView => {
+      const settings = definitions().map((def): SettingView => {
         const value = getValue(lines, def.key)
         const isSet = value !== undefined && value !== ''
         return {
@@ -139,7 +145,7 @@ export function createSettingsStore({ envPath, isIgnored, generate = () => rando
     },
 
     async write(input) {
-      const changes = parseChanges(input, generate)
+      const changes = parseChanges(input, generate, definitions())
       assertPlainFile()
       const current = readLines()
       const text = serializeEnv(applyChanges(current, changes))
@@ -162,7 +168,7 @@ export function createSettingsStore({ envPath, isIgnored, generate = () => rando
 
     async value(key) {
       const value = getValue(readLines(), key)
-      const def = SETTINGS.find((s) => s.key === key)
+      const def = definitions().find((s) => s.key === key)
       return def && !def.secret && value ? value : undefined
     },
   }

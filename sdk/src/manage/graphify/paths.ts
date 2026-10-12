@@ -4,7 +4,7 @@ import path from 'node:path'
 import { ApiError } from '../../server/errors.ts'
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,40}$/
-const GRAPH_ID = /^(?<kind>out|ornek)-(?<name>[a-z0-9][a-z0-9-]{0,40})$/
+export const GRAPH_ID = /^(?<kind>out|ornek)-(?<name>[a-z0-9][a-z0-9-]{0,40})$/
 const OUT_PREFIX = 'graphify-out-'
 const FORBIDDEN_PARTS = new Set(['.git', 'node_modules'])
 
@@ -34,20 +34,36 @@ function dirNames(dir: string): readonly string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
 }
 
-/** Folder that holds one catalog graph. Ids are matched against the listing, never joined into a path. */
+/**
+ * A regular file of exactly this folder: neither the folder nor the file is a link, the file has one name (no hard
+ * link) and its real path is the folder's real path plus the name, so a link cannot lead to another place under `home`.
+ */
+export function ownFile(home: string, folder: string, name: string): string | undefined {
+  const file = path.join(folder, name)
+  try {
+    if (!fs.lstatSync(folder).isDirectory()) return undefined
+    const info = fs.lstatSync(file)
+    if (!info.isFile() || info.nlink !== 1) return undefined
+    const realFolder = fs.realpathSync(folder)
+    return fs.realpathSync(file) === path.join(realFolder, name) && isInside(home, file) ? file : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Folder that holds one catalog graph. The id is checked against a strict pattern before it becomes part of a path. */
 export function graphFolder(home: string, id: string): string | undefined {
   const match = GRAPH_ID.exec(id)?.groups
   if (!match) return undefined
   const folder = match.kind === 'out' ? path.join(home, `${OUT_PREFIX}${match.name}`) : path.join(home, 'graphify', 'worked', match.name)
-  const graphFile = path.join(folder, 'graph.json')
-  return isFile(graphFile) && isInside(home, graphFile) ? folder : undefined
+  return ownFile(home, folder, 'graph.json') ? folder : undefined
 }
 
 function entryFor(home: string, id: string, label: string, kind: CatalogEntry['kind']): CatalogEntry | undefined {
   const folder = graphFolder(home, id)
   if (!folder) return undefined
   const graphFile = path.join(folder, 'graph.json')
-  return { id, label, kind, hasReport: isFile(path.join(folder, 'GRAPH_REPORT.md')), updatedAt: fs.statSync(graphFile).mtimeMs }
+  return { id, label, kind, hasReport: ownFile(home, folder, 'GRAPH_REPORT.md') !== undefined, updatedAt: fs.statSync(graphFile).mtimeMs }
 }
 
 export function listCatalog(home: string): readonly CatalogEntry[] {

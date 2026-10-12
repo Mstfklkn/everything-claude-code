@@ -8,6 +8,7 @@ import type { Run, RunEvent, RunRepository, RunStatus } from '../repositories/ru
 import { isTerminal } from '../repositories/run-repo.ts'
 import { ApiError } from '../server/errors.ts'
 import { createRunEventBus, type RunEventBus } from './run-events.ts'
+import type { ModelCatalog } from '../config/model-catalog.ts'
 import { createRunExecutor, type RunExecutor } from './run-executor.ts'
 
 export interface AgentStreamInput {
@@ -27,6 +28,8 @@ export interface RunServiceDeps {
   /** Runs allowed to wait for a slot. 0 (the default) rejects a run that cannot start at once. */
   readonly maxQueued?: number
   readonly timeoutMs?: number
+  /** The models a run may ask for. Without it no run may name a model. */
+  readonly models?: Pick<ModelCatalog, 'has'>
   readonly now?: () => number
   readonly newId?: () => string
   readonly log?: LogFn
@@ -34,11 +37,11 @@ export interface RunServiceDeps {
 
 export interface RunService {
   /** Starts a run for a registered agent, or queues it when all slots are busy. Throws ApiError (400/404/429). */
-  start(agentName: string, task: string): Run
+  start(agentName: string, task: string, options?: { readonly model?: unknown }): Run
   get(id: string): Run
   list(): readonly Run[]
   /** Checks that these runs could all be accepted right now (agents, tasks, queue room) without creating any. Throws ApiError (400/404/429). */
-  preflight(items: readonly { readonly agent: string; readonly task: unknown }[]): void
+  preflight(items: readonly { readonly agent: string; readonly task: unknown; readonly model?: unknown }[]): void
   /** The most one run of this agent can spend, in USD (its budget cap). Throws ApiError 404 for an unknown agent. */
   costCeilingUsd(agentName: string): number
   /** Cancels an active run. Throws ApiError 409 if it already finished. */
@@ -67,14 +70,21 @@ function validateTask(task: unknown): string {
   return trimmed
 }
 
+/** The model a run asked for, when the catalog knows it. Undefined when none was asked for. */
+function validateModel(models: Pick<ModelCatalog, 'has'> | undefined, model: unknown): string | undefined {
+  if (model === undefined) return undefined
+  if (typeof model !== 'string' || !models?.has(model)) throw new ApiError(400, '"model" must be one of the models in the catalog (GET /models)')
+  return model
+}
+
 interface Pending {
   readonly run: Run
   readonly spec: AgentSpec
   readonly weight: number
 }
 
-function queuedRun(id: string, spec: AgentSpec, task: string, createdAt: number): Run {
-  return { id, agent: spec.name, task, status: 'queued', createdAt }
+function queuedRun(id: string, spec: AgentSpec, task: string, createdAt: number, model?: string): Run {
+  return { id, agent: spec.name, task, ...(model && { model }), status: 'queued', createdAt }
 }
 
 function requireRun(repo: RunRepository, id: string): Run {
@@ -173,9 +183,10 @@ export function createRunService(deps: RunServiceDeps): RunService {
   }
 
   return {
-    start(agentName, task) {
+    start(agentName, task, options = {}) {
       const spec = resolveSpec(registry, agentName)
       const validTask = validateTask(task)
+      const model = validateModel(deps.models, options.model)
       const weight = weightOf(spec)
 
       pump()
@@ -184,9 +195,9 @@ export function createRunService(deps: RunServiceDeps): RunService {
         throw new ApiError(429, `Too many active runs (limit ${maxConcurrent}${maxQueued > 0 ? `, queue ${maxQueued}` : ''})`)
       }
 
-      const run = repo.create(queuedRun(newId(), spec, validTask, now()))
+      const run = repo.create(queuedRun(newId(), spec, validTask, now(), model))
       // The task text is not logged (it may hold secrets); only its length.
-      log('info', 'run queued', { runId: run.id, agent: spec.name, taskChars: validTask.length })
+      log('info', 'run queued', { runId: run.id, agent: spec.name, taskChars: validTask.length, ...(model && { model }) })
       bus.emit(run.id, 'status', { status: 'queued' })
       queue = [...queue, { run, spec, weight }]
       pump()
@@ -197,9 +208,10 @@ export function createRunService(deps: RunServiceDeps): RunService {
       pump()
       let used = slotsInUse()
       let waiting = queue.length
-      for (const { agent, task } of items) {
+      for (const { agent, task, model } of items) {
         const spec = resolveSpec(registry, agent)
         validateTask(task)
+        validateModel(deps.models, model)
         const weight = weightOf(spec)
         if (waiting === 0 && used + weight <= maxConcurrent) used += weight
         else if (waiting >= maxQueued) throw new ApiError(429, `Too many active runs (limit ${maxConcurrent}${maxQueued > 0 ? `, queue ${maxQueued}` : ''})`)

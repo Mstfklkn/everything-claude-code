@@ -125,6 +125,7 @@
           flag(meta.aiEnabled, 'Yapay zekâ özellikleri, ücretli (--ai)'),
           flag(meta.configEditEnabled, 'Kanca ve MCP düzenleme (--config)'),
           flag(meta.teamsEnabled, 'Takım planlama ve çalıştırma, ücretli (--teams)'),
+          flag(meta.modelsSyncEnabled, 'Model listesini Anthropic\'ten sorgulama, ağ kullanır (--models-sync)'),
         ]), el('p', { className: 'muted', textContent: 'Bunlar yalnızca paneli başlatırken ./start-panel.sh bayraklarıyla açılır; sayfadan açılamaz.' })),
         ui.card({ title: 'Ajan koşularında her zaman' }, ui.kv([
           ['Kullanabildikleri araçlar', ui.chips(s.runTools)],

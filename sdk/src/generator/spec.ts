@@ -41,7 +41,7 @@ export const isRiskyTool = (tool: string): boolean => {
 
 export const MODELS: readonly string[] = ['sonnet', 'opus', 'haiku', 'fable', 'inherit']
 /** `claude-...` ids, including suffixes such as `[1m]`. */
-const FULL_MODEL_ID = /^claude-[A-Za-z0-9][A-Za-z0-9._-]*(\[[a-z0-9]+\])?$/
+export const FULL_MODEL_ID = /^claude-[A-Za-z0-9][A-Za-z0-9._-]*(\[[a-z0-9]+\])?$/
 export const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 export const MAX_TURNS_LIMIT = 200
 /** Most agents one orchestrator may call. */

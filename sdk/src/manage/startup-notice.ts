@@ -11,6 +11,8 @@ export interface StartupNotice {
   /** The worst case of a team run, in USD, when team runs are on. */
   readonly teamsCostUsd?: number
   readonly install: boolean
+  /** The page may ask Anthropic for the list of models (--allow-models-sync). */
+  readonly modelsSync?: boolean
   readonly shell: boolean
 }
 
@@ -27,6 +29,7 @@ export function startupNotice(notice: StartupNotice): string {
     [notice.configEdit, 'CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.'],
     [notice.graphify, 'GRAPHIFY ON (--allow-graphify): the page may run `graphify update` on a folder of this repository (code only: no model, no network, no keys passed). Output goes to git_repo/graphify-out-<name>.'],
     [notice.teamsCostUsd !== undefined, `TEAMS ON (--allow-teams): the page may plan and run teams. Each run spends model usage (worst case ${notice.teamsCostUsd} USD, TEAM_MAX_COST_USD) and agents run read-only.`],
+    [notice.modelsSync === true, 'MODEL SYNC ON (--allow-models-sync): the page may ask api.anthropic.com for the list of models, with your ANTHROPIC_API_KEY. It only suggests; nothing is added by itself.'],
     [notice.install, 'PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.'],
     [notice.shell, 'SHELL ON: whoever signs in as superuser can run commands as you on this Mac (sandboxed: direct sudo/su are blocked, which makes reaching root harder, not impossible).\nKeep the superuser password private and stop the panel when you are done.'],
   ]

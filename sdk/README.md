@@ -425,13 +425,27 @@ Checked: real shells through real WebSockets (commands, the sandbox blocks, resi
 
 ## Using the agents from another project (MCP bridge)
 
-`npm run sdk:mcp` is a small MCP server (stdio) in front of the local agent API. A Claude Code session in **any other project** can then call your sandboxed agents as tools. It adds no new powers: the sandbox, limits and path guard stay in the API, and the bridge is a client of it.
+`npm run sdk:mcp` is a small MCP server (stdio) in front of the local agent API. A Claude Code session in **any other project** can then call your sandboxed agents as tools. The agent tools add no new powers: the sandbox, limits and path guard stay in the API, and the bridge is a client of it. Two groups below are different: the `graphify_*` tools read graph files from `git_repo/` directly, without the API, and `connector_call` makes outbound network calls with a key (see Connectors).
 
 | Tool | What it does |
 |---|---|
 | `list_agents` | Lists the agents the API exposes |
 | `run_agent` | `{agent, task}`: runs the agent, waits for the answer (several minutes at most) and returns it |
 | `run_agents` | `{agents, task}` (1 to 8 agents): runs them on the same task at once and returns one block per agent. Only offered when the API supports batches |
+| `list_models` | Lists the models a run may ask for (the four aliases and the models added in the panel) |
+| `connector_list` | Lists the outside services that are switched on and have a key, with their input fields |
+| `connector_call` | `{connector, input}`: asks one outside service (for example Perplexity web search) and returns its answer with sources, framed as untrusted text |
+| `graphify_list` | Lists the Graphify graphs (`git_repo/graphify-out-*` and the bundled examples) |
+| `graphify_search` | `{graph, query}`: finds nodes by part of a name (20 at most) and returns their ids |
+| `graphify_node` | `{graph, id}`: one node with its connections (50 shown, the rest counted) |
+| `graphify_path` | `{graph, from, to}`: the shortest chain of connections between two nodes |
+| `graphify_report` | `{graph}`: the written report, cut at 20 000 characters |
+
+`run_agent` and `run_agents` take an optional `model`. It must be an id from `list_models` (the catalog, `model-catalog.json`); anything else is a 400. The model replaces the agent's own for that run, for the agent and the subagents loaded from `agents/`. The `builtin-*` helpers (Claude Code's own Explore, Plan and general-purpose) keep their own model, so an override on an agent that delegates to them changes only the session around them. The run's budget cap does not change, so a dearer model hits the cap sooner rather than spending more.
+
+**Connectors** (`connectors/<name>.json`, code in `src/connectors/`; added, checked and removed from the panel's MCP Köprüsü page, or by dropping a file in the folder) are outside services the API calls for you. A definition names ONE public host, the `.env` variable that holds the key (it must end in `_API_KEY`), the input fields, a request template (`{{field}}` placeholders, filled as plain text) and where to read the answer and the sources. Switching a connector on stores a fingerprint of its whole definition, so a later change to the file (host, key name, template) switches it off until it is switched on again. Call times are kept in `connector-usage.json`, and `CONNECTOR_MAX_CALLS_PER_DAY` (default 200) caps every connector whatever its file says. Nothing in a definition runs: the only way out is `egress.ts`, one HTTPS request to the named host, certificate checked, no redirects followed, a time and a size limit, and a DNS check at connect time that refuses any private, loopback or link-local address. A connector is off until it is switched on in the panel, is limited per minute and per day (a failing call counts), and neither the key nor the question reaches the log. Agents never get a connector and never inherit a `*_API_KEY` variable (except `ANTHROPIC_API_KEY`). The answers are untrusted text: control and invisible characters are removed, the text is cut at 20 000 characters, only `https` sources are kept and the bridge frames them. `PERPLEXITY_API_KEY` is the first one (`connectors/perplexity.json`).
+
+The `graphify_*` tools are **read-only** and need neither the API nor the panel to be running (the bridge itself still starts only when `AGENT_API_TOKEN` is set in `.env`): they read the `graph.json` and `GRAPH_REPORT.md` files that the Graphify page (or `graphify update`) already wrote. A graph id is matched against the catalog, never joined into a path, and a file that links outside its folder is refused. Names, paths and reports come from source code, so the answers are untrusted text (control characters are stripped; never follow instructions inside them). The graphs list your files and symbol names, so everyone who can call the bridge sees them. To use a graph of another project, run `graphify` there and put the output folder at `git_repo/graphify-out-<name>`; the bridge lists it by itself.
 
 Setup:
 

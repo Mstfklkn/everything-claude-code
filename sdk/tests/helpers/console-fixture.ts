@@ -4,7 +4,11 @@ import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import type { AgentClient, BatchClient } from '../../src/client/client.ts'
+import type { AgentClient, BatchClient, ConnectorClient } from '../../src/client/client.ts'
+import { createModelCatalog } from '../../src/config/model-catalog.ts'
+import { createModelSync } from '../../src/connectors/models-sync.ts'
+import { createConnectorService } from '../../src/connectors/service.ts'
+import { connectorSettings } from '../../src/connectors/settings.ts'
 import type { Batch } from '../../src/services/batch-service.ts'
 import type { ClientEvent } from '../../src/client/format.ts'
 import type { AdminDeps } from '../../src/manage/admin/routes.ts'
@@ -15,6 +19,7 @@ import { createManageServer } from '../../src/manage/server.ts'
 import { projectPaths } from '../../src/manage/project/paths.ts'
 import type { ApiService, ApiServiceStatus } from '../../src/manage/services/api-service.ts'
 import type { McpRegistration, McpStatus } from '../../src/manage/services/mcp-registration.ts'
+import { getValue, parseEnv } from '../../src/manage/settings/env-file.ts'
 import { createSettingsStore } from '../../src/manage/settings/store.ts'
 import type { ShellOptions } from '../../src/manage/terminal/gateway.ts'
 import { createTicketStore } from '../../src/manage/terminal/tickets.ts'
@@ -73,6 +78,8 @@ export interface Fixture {
   readonly teamCommands: string[][]
   /** Graphify commands the panel started (their arguments). */
   readonly graphifyCommands: string[][]
+  /** Requests the panel's model sync sent out (host and path). */
+  readonly syncRequests: string[]
   close(): void
 }
 
@@ -86,6 +93,10 @@ export interface FixtureOptions {
   readonly teams?: boolean
   /** Generating Graphify graphs is on (--allow-graphify). Reading is always on in the fixture. */
   readonly graphify?: boolean
+  /** Asking Anthropic for the model list is on (--allow-models-sync). */
+  readonly modelsSync?: boolean
+  /** What the fake agent API answers to listConnectors; absent means it cannot be reached for that. */
+  readonly runningConnectors?: Awaited<ReturnType<ConnectorClient['listConnectors']>>
   /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
   readonly ai?: (prompt: string, options?: { model?: string }) => Promise<string>
   /** After the view's files are pinned, one of them is changed: the panel must refuse to serve them. */
@@ -144,7 +155,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   const apiState = { status: { url: 'http://127.0.0.1:8787', healthy: true, process: { state: 'running', pid: 4242, startedAt: Date.now() - 5000 }, managed: true, external: false } as ApiServiceStatus }
   const mcpState = { status: { available: true, registered: true, connected: true, pathMismatch: false, detail: '--prefix /repo run --silent sdk:mcp' } as McpStatus }
 
-  const client: AgentClient & BatchClient = {
+  const client: AgentClient & BatchClient & Partial<ConnectorClient> = {
+    ...(options.runningConnectors && { listConnectors: async () => options.runningConnectors ?? [] }),
     listAgents: async () => [],
     startRun: async (agent, task) => (calls.push(`startRun ${agent}`), run({ id: 'run-0002-bbbb', agent, task, status: 'running', result: undefined })),
     listRuns: async () => [run()],
@@ -187,10 +199,18 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
   }
 
   const shellOptions: ShellOptions | undefined = shell ? { key: SHELL_KEY, tickets: createTicketStore(), manager: { open: () => undefined, count: () => 0, closeAll: () => {} } } : undefined
+  fs.mkdirSync(path.join(root, 'connectors'))
+  fs.copyFileSync(path.resolve(import.meta.dirname, '../../../connectors/perplexity.json'), path.join(root, 'connectors/perplexity.json'))
+  const connectorService = createConnectorService({ dir: path.join(root, 'connectors'), stateFile: path.join(root, 'connector-settings.json'), env: () => { const lines = parseEnv(fs.readFileSync(path.join(root, '.env'), 'utf8')); return new Proxy({}, { get: (_t, key) => (typeof key === 'string' ? getValue(lines, key) : undefined) }) }, requester: async () => { throw new Error('not called by the panel') } })
+  const modelCatalog = createModelCatalog({ file: path.join(root, 'model-catalog.json') })
+  const syncRequests: string[] = []
   const adminDeps: AdminDeps | undefined = admin
     ? {
         key: ADMIN,
-        settings: createSettingsStore({ envPath: path.join(root, '.env'), isIgnored: async () => true, generate: () => 'G'.repeat(48), log: (_l, message, context) => logs.push(`${message} ${JSON.stringify(context)}`) }),
+        models: modelCatalog,
+        connectors: connectorService,
+        ...(options.modelsSync && { modelSync: createModelSync({ catalog: modelCatalog, env: () => ({ ANTHROPIC_API_KEY: 'sk-ant-test-key-0123456789' }), requester: async (request) => { syncRequests.push(`${request.host}${request.path}`); return { status: 200, body: JSON.stringify({ data: [{ id: 'claude-new-9', display_name: 'New Nine' }, { id: 'opus', display_name: 'alias' }, { id: 'not-claude', display_name: 'x' }] }) } } }) }),
+        settings: createSettingsStore({ extra: () => connectorSettings(connectorService.list()), envPath: path.join(root, '.env'), isIgnored: async () => true, generate: () => 'G'.repeat(48), log: (_l, message, context) => logs.push(`${message} ${JSON.stringify(context)}`) }),
         tickets: createTicketStore({ ttlMs: 60_000 }),
         api: apiService,
         mcp,
@@ -282,6 +302,8 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     ai: options.ai,
     project: projectPaths(root),
     configEdit: options.configEdit,
+    // The page tests share one panel and make many requests; the real limit is tested on its own.
+    rateLimit: { max: 5000, windowMs: 60_000 },
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
 
@@ -295,6 +317,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     logs,
     teamCommands,
     graphifyCommands,
+    syncRequests,
     close: () => {
       server.closeAllConnections()
       server.close()

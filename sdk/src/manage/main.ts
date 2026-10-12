@@ -99,7 +99,8 @@ async function main(): Promise<void> {
   const teamsBudget = Number(process.env.TEAM_MAX_COST_USD || 10)
   if (teamsEnabled && (!Number.isFinite(teamsBudget) || teamsBudget <= 0)) throw new Error(`Invalid TEAM_MAX_COST_USD: ${process.env.TEAM_MAX_COST_USD} (use a positive number)`)
   // Taken before the secrets are removed from this process, and without the editable settings (see childEnvironment).
-  const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, env: process.env, log })
+  const modelsSyncEnabled = process.argv.includes('--allow-models-sync')
+  const admin = buildAdmin({ repoRoot: REPO_ROOT, installEnabled, modelsSyncEnabled, env: process.env, log })
 
   if (config.agentToken && !isLoopbackUrl(config.agentUrl)) {
     throw new Error(`Refusing to send the agent API token to a non-local server: ${config.agentUrl}`)
@@ -162,6 +163,7 @@ async function main(): Promise<void> {
       graphify: graphifyEnabled,
       teamsCostUsd: teamsEnabled ? teamsBudget : undefined,
       install: installEnabled,
+      modelsSync: modelsSyncEnabled,
       shell: shell !== undefined,
     }))
   })

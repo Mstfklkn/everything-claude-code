@@ -33,6 +33,7 @@ const text = (value: unknown, fallback = ''): string => (typeof value === 'strin
 
 function toNode(value: unknown, index: number): GraphNode {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id === '') throw new Error(`graph.json: nodes[${index}] için metin türünde id yok`)
+  if (value.id.length > MAX_FIELD_CHARS) throw new Error(`graph.json: nodes[${index}] id çok uzun`)
   return {
     id: value.id,
     label: text(value.label, value.id),

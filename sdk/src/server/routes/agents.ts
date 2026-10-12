@@ -7,14 +7,15 @@ import type { RouteDeps } from './index.ts'
 interface StartRunBody {
   readonly task: string
   readonly wait: boolean
+  readonly model?: unknown
 }
 
-/** Only `task` and `wait` are read; every other field (tools, permissions) is ignored. */
+/** Only `task`, `wait` and `model` are read; every other field (tools, permissions) is ignored. The service checks `model` against the catalog. */
 function parseStartRunBody(body: unknown): StartRunBody {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new ApiError(400, 'Body must be a JSON object')
   }
-  const { task, wait } = body as { task?: unknown; wait?: unknown }
+  const { task, wait, model } = body as { task?: unknown; wait?: unknown; model?: unknown }
 
   if (typeof task !== 'string' || task.trim() === '') {
     throw new ApiError(400, '"task" must be a non-empty string')
@@ -22,7 +23,7 @@ function parseStartRunBody(body: unknown): StartRunBody {
   if (wait !== undefined && typeof wait !== 'boolean') {
     throw new ApiError(400, '"wait" must be a boolean')
   }
-  return { task, wait: wait === true }
+  return { task, wait: wait === true, ...(model !== undefined && { model }) }
 }
 
 /** Cancel on behalf of a vanished client; a run that already finished is fine. */
@@ -53,8 +54,8 @@ export function agentRoutes({ service, registry, log }: RouteDeps): readonly Rou
       method: 'POST',
       pattern: /^\/agents\/(?<name>[\w-]+)\/runs$/,
       handler: async ({ req, res, params, readBody }) => {
-        const { task, wait } = parseStartRunBody(await readBody())
-        const run = service.start(params.name, task)
+        const { task, wait, model } = parseStartRunBody(await readBody())
+        const run = service.start(params.name, task, { model })
         if (!wait) return { status: 202, data: run }
 
         // Abandoned synchronous requests must not keep spending API budget.

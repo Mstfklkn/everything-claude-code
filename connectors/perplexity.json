@@ -1,0 +1,30 @@
+{
+  "name": "perplexity",
+  "description": "Web search with a cited answer (Perplexity Agent API, preset fast). Spends the Perplexity API credit behind PERPLEXITY_API_KEY.",
+  "host": "api.perplexity.ai",
+  "method": "POST",
+  "path": "/v1/agent",
+  "keyEnv": "PERPLEXITY_API_KEY",
+  "input": {
+    "query": {
+      "maxLength": 2000,
+      "required": true
+    }
+  },
+  "request": {
+    "body": {
+      "preset": "fast",
+      "input": "{{query}}"
+    }
+  },
+  "response": {
+    "text": "output.type=message.content.type=output_text.text",
+    "citations": "output.type=search_results.results"
+  },
+  "limits": {
+    "timeoutMs": 30000,
+    "maxResponseBytes": 1000000,
+    "perMinute": 5,
+    "perDay": 100
+  }
+}

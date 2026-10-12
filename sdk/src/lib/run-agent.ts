@@ -27,14 +27,15 @@ export function validateRunInput(input: unknown): RunInput {
 /** Tools that must never be reachable, even if a spec or a subagent asks for them. */
 export const DENIED_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch']
 
-/** Variables the agent process must not inherit. */
-const WITHHELD_ENV = ['AGENT_API_TOKEN']
+/**
+ * Variables the agent process must not inherit: the API token and every service key (connectors keep theirs in a
+ * variable that ends in _API_KEY). The agent's own model key stays.
+ */
+const isWithheld = (name: string): boolean => name === 'AGENT_API_TOKEN' || (name.endsWith('_API_KEY') && name !== 'ANTHROPIC_API_KEY')
 
 function agentEnv(): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined && !WITHHELD_ENV.includes(entry[0]),
-    ),
+    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !isWithheld(entry[0])),
   )
 }
 
@@ -63,8 +64,8 @@ export function clampSubagent(definition: AgentDefinition): AgentDefinition {
  * The requested subagents, each loaded from its own file. Other files are never read, so a broken draft elsewhere
  * in the directory cannot fail a run, and a file can only define the agent it is named after.
  */
-export function selectSubagents(names: readonly string[], dir: string = AGENTS_DIR) {
-  return Object.fromEntries(names.map((name) => [name, clampSubagent(loadAgentDefinition(dir, name))]))
+export function selectSubagents(names: readonly string[], dir: string = AGENTS_DIR, model?: string) {
+  return Object.fromEntries(names.map((name) => [name, { ...clampSubagent(loadAgentDefinition(dir, name)), ...(model && { model }) }]))
 }
 
 /**
@@ -92,7 +93,7 @@ export function buildOptions(
     strictMcpConfig: true,
     mcpServers: {},
     plugins: [],
-    agents: selectSubagents(merged.subagents),
+    agents: selectSubagents(merged.subagents, AGENTS_DIR, merged.subagentModel),
     hooks: {
       PreToolUse: [{ matcher: '.*', hooks: [createPathGuard(REPO_ROOT)] }],
     },

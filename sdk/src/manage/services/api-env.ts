@@ -4,11 +4,12 @@ import { SETTINGS } from '../settings/schema.ts'
 /**
  * The environment for a process the panel starts. The editable settings are left out on purpose:
  * `--env-file` never overrides a variable that is already set, so a stale copy inherited from the
- * panel would hide a new value in `.env`.
+ * panel would hide a new value in `.env`. Every `*_API_KEY` is left out too (connector keys are editable settings, and
+ * a process like the package updater has no use for them).
  */
 export function childEnvironment(env: Readonly<Record<string, string | undefined>>): NodeJS.ProcessEnv {
   const managed = SETTINGS.map((setting) => setting.key)
-  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value !== undefined && !managed.includes(key)))
+  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value !== undefined && !managed.includes(key) && !key.endsWith('_API_KEY')))
 }
 
 const DEFAULT_API_PORT = '8787'

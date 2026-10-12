@@ -152,3 +152,5 @@ table.data td.num, table.data th.num { text-align: right; }
 .alerts > * + * { margin-top: 8px; }
 .card > .card-body > * + * { margin-top: 16px; }
 .card .btn-row[data-gap="top"], .card [data-gap="top"] { margin-top: 20px; }
+
+.steps, .bullets { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; }

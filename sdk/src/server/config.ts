@@ -44,6 +44,9 @@ function boundedInt(env: Readonly<Record<string, string | undefined>>, key: stri
   return value
 }
 
+/** The most calls per day any connector may make, whatever its definition says (CONNECTOR_MAX_CALLS_PER_DAY, default 200). */
+export const readConnectorCeiling = (env: Readonly<Record<string, string | undefined>>): number => boundedInt(env, 'CONNECTOR_MAX_CALLS_PER_DAY', 200, 1, 10_000)
+
 /** How many runs go at once and how many may wait. Out-of-range values are rejected, not clamped. */
 export function readLimits(env: Readonly<Record<string, string | undefined>>): RunLimits {
   return {

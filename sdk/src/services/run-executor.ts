@@ -63,7 +63,7 @@ async function consume(
   signal: AbortSignal,
 ): Promise<boolean> {
   const { repo, bus, stream } = deps
-  const messages = stream({ prompt: spec.buildPrompt(run.task), overrides: spec.overrides, signal })
+  const messages = stream({ prompt: spec.buildPrompt(run.task), overrides: run.model ? { ...spec.overrides, model: run.model, subagentModel: run.model } : spec.overrides, signal })
   let emitted = 0
 
   for await (const message of messages) {

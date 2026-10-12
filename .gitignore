@@ -42,3 +42,8 @@ git_repo/graphify/
 
 # Run history of the agent API (task texts and results, cleaned of secrets, kept 14 days)
 /.runs/
+
+# Models added in the panel
+model-catalog.json
+connector-settings.json
+connector-usage.json

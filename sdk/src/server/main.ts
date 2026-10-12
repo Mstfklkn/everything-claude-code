@@ -6,8 +6,11 @@ import { readProjectSettings } from '../config/project-settings.ts'
 import { createDiskRegistry } from '../registry/disk-registry.ts'
 import { runRepositoryFromEnv } from '../repositories/from-env.ts'
 import { createBatchService } from '../services/batch-service.ts'
+import { createConnectorService } from '../connectors/service.ts'
+import { createHttpsRequester } from '../connectors/egress.ts'
+import { createModelCatalog } from '../config/model-catalog.ts'
 import { createRunService } from '../services/run-service.ts'
-import { readConfig, readLimits } from './config.ts'
+import { readConfig, readConnectorCeiling, readLimits } from './config.ts'
 import { createApiServer } from './server.ts'
 
 // Loopback only: the API can read files and run agents, never expose it.
@@ -24,7 +27,10 @@ function main(): void {
 
   const settings = readProjectSettings(path.join(REPO_ROOT, 'project-settings.json'))
   const registry = createDiskRegistry({ agentsDir: AGENTS_DIR, settings })
+  const models = createModelCatalog({ file: path.join(REPO_ROOT, 'model-catalog.json') })
+  const connectors = createConnectorService({ dir: path.join(REPO_ROOT, 'connectors'), stateFile: path.join(REPO_ROOT, 'connector-settings.json'), usageFile: path.join(REPO_ROOT, 'connector-usage.json'), maxPerDay: readConnectorCeiling(process.env), env: () => process.env, requester: createHttpsRequester(), log })
   const service = createRunService({
+    models,
     repo: runRepositoryFromEnv(REPO_ROOT, process.env, log),
     registry,
     stream: streamAgent,
@@ -33,7 +39,7 @@ function main(): void {
     maxQueued: limits.maxQueued,
     log,
   })
-  const server = createApiServer({ service, registry, token, log, batches: createBatchService({ runs: service, maxCostUsd: limits.maxBatchCostUsd }) })
+  const server = createApiServer({ service, registry, token, log, models, connectors, batches: createBatchService({ runs: service, maxCostUsd: limits.maxBatchCostUsd }) })
 
   server.on('error', (error) => {
     log('error', 'server error', { error: error.message })

@@ -56,7 +56,8 @@ sdk/src/
 ├── hooks/       Path guard (araçları depo içine hapseder, gizli dosyaları reddeder)
 ├── server/      Agent API (Bearer token, hız sınırı, SSE akışı)
 ├── client/      API istemcisi ve CLI
-├── mcp/         MCP sunucusu (ajanları araç olarak sunar)
+├── mcp/         MCP sunucusu (ajanları, modelleri, Graphify grafiklerini ve dış servisleri araç olarak sunar)
+├── connectors/  Dış servis bağlayıcıları (Perplexity gibi): bildirim dosyası şeması, tek yönlü HTTPS çıkış katmanı, servis ve model listesi eşitleme
 ├── generator/   Ajan/komut/beceri üretici: şema, lint, diff, güvenli yazma
 └── manage/      Yönetim paneli: auth/ (giriş), admin/ (yönetici rotaları), settings/, deps/, terminal/, graphify/, teams/, logs/ (günlük yazma ve okuma), ui/ (düz JS arayüzü)
 ```

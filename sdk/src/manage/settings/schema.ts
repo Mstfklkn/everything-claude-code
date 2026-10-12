@@ -30,7 +30,7 @@ function limit(min: number, max: number) {
     /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max ? undefined : `${min} ile ${max} arasında bir tam sayı olmalı.`
 }
 
-function secret(min: number, max: number) {
+export function secret(min: number, max: number) {
   return (value: string): string | undefined => {
     if (value.length < min) return `En az ${min} karakter olmalı.`
     if (value.length > max) return `En fazla ${max} karakter olabilir.`

@@ -1,21 +1,17 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import fs from 'node:fs'
-import fsp from 'node:fs/promises'
 import path from 'node:path'
 
 import type { LogFn } from '../../lib/logger.ts'
 import { ApiError } from '../../server/errors.ts'
 import type { Spawn } from '../services/process-manager.ts'
-import { redact } from '../services/redact.ts'
 import { browseFolder, type BrowseResult } from './browse.ts'
 import { createCommandTracker, type CommandActivity } from '../services/command-tracker.ts'
 import type { FolderStore } from './folders.ts'
-import { createGraphCache } from './graph-cache.ts'
 import type { Graph } from './model.ts'
-import { graphFolder, isInside, listCatalog, outputFolder, resolveSource, type CatalogEntry } from './paths.ts'
+import { outputFolder, resolveSource, type CatalogEntry } from './paths.ts'
+import { createGraphReader } from './reader.ts'
 
-const MAX_REPORT_BYTES = 2 * 1024 * 1024
-const MAX_CACHED_GRAPHS = 2
 const STOP_GRACE_MS = 15_000
 const RUN_TIMEOUT_MS = 15 * 60_000
 // The command gets only these variables, so no API key or panel token can reach it.
@@ -74,10 +70,6 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
-function notFound(): ApiError {
-  return new ApiError(404, 'Grafik bulunamadı')
-}
-
 /**
  * Reads graph.json files and, only with --allow-graphify, regenerates them by starting `graphify update` as a
  * child process. The command is fixed, the output folder is derived from a checked name, the environment carries
@@ -87,7 +79,7 @@ export function createGraphifyService(options: GraphifyServiceOptions): Graphify
   const { repoRoot, home, binary, writable, log, folders } = options
   const spawn = options.spawn ?? nodeSpawn
   const tracker = createCommandTracker<{ readonly name: string; readonly source: string }>({ label: 'graphify', log, signal: options.signal ?? signalGroup, graceMs: options.graceMs ?? STOP_GRACE_MS, timeoutMs: options.timeoutMs ?? RUN_TIMEOUT_MS })
-  const graphs = createGraphCache(MAX_CACHED_GRAPHS)
+  const reader = createGraphReader(home)
 
   const requireWritable = (): void => {
     if (!writable) throw new ApiError(404, 'Graphify üretimi kapalı. Paneli --allow-graphify ile başlatın.')
@@ -110,7 +102,7 @@ export function createGraphifyService(options: GraphifyServiceOptions): Graphify
 
   return {
     writable,
-    catalog: () => listCatalog(home),
+    catalog: () => reader.catalog(),
     folders: () => ({ allowed: folders.list(), suggestions: folders.suggestions() }),
     browse(raw) {
       if (raw !== undefined && (typeof raw !== 'string' || raw.length > 500)) throw new ApiError(400, '"path" depo içinde bir klasör yolu olmalı')
@@ -122,18 +114,8 @@ export function createGraphifyService(options: GraphifyServiceOptions): Graphify
       log('info', 'graphify folders changed', { count: saved.length })
       return saved
     },
-    load(id) {
-      const folder = graphFolder(home, id)
-      return folder ? graphs.load(id, path.join(folder, 'graph.json')) : Promise.reject(notFound())
-    },
-    async report(id) {
-      const folder = graphFolder(home, id)
-      const file = folder ? path.join(folder, 'GRAPH_REPORT.md') : undefined
-      const info = file ? await fsp.stat(file).catch(() => null) : null
-      if (!file || !info?.isFile() || !isInside(home, file)) throw new ApiError(404, 'GRAPH_REPORT.md yok')
-      if (info.size > MAX_REPORT_BYTES) throw new ApiError(413, 'GRAPH_REPORT.md çok büyük')
-      return redact(await fsp.readFile(file, 'utf8'))
-    },
+    load: (id) => reader.load(id),
+    report: (id) => reader.report(id),
     activity: () => tracker.activity(),
 
     generate(rawSource, rawName) {

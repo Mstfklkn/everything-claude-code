@@ -153,6 +153,7 @@ export function capabilitiesOf(options: ManageServerOptions) {
     adminEnabled: hasAdmin,
     installEnabled: options.admin?.installEnabled === true,
     teamsEnabled: options.teams?.writable === true && hasAdmin,
+    modelsSyncEnabled: options.admin?.modelSync !== undefined,
   }
 }
 

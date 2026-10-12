@@ -10,20 +10,20 @@ interface StartBatchBody {
 }
 
 /**
- * Only `items` (or `agents` plus one shared `task`) and `wait` are read. Tools,
+ * Only `items` (or `agents` plus one shared `task`), `model` and `wait` are read. Tools,
  * budgets and permissions in the body, or inside an item, are ignored.
  */
 function parseStartBody(body: unknown): StartBatchBody {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new ApiError(400, 'Body must be a JSON object')
-  const { items, agents, task, wait } = body as { items?: unknown; agents?: unknown; task?: unknown; wait?: unknown }
+  const { items, agents, task, wait, model } = body as { items?: unknown; agents?: unknown; task?: unknown; wait?: unknown; model?: unknown }
   if (wait !== undefined && typeof wait !== 'boolean') throw new ApiError(400, '"wait" must be a boolean')
 
   if (items !== undefined) {
-    const list = Array.isArray(items) ? items.map((item) => (typeof item === 'object' && item !== null ? { agent: (item as { agent?: unknown }).agent, task: (item as { task?: unknown }).task } : item)) : items
+    const list = Array.isArray(items) ? items.map((item) => (typeof item === 'object' && item !== null ? { agent: (item as { agent?: unknown }).agent, task: (item as { task?: unknown }).task, model: (item as { model?: unknown }).model } : item)) : items
     return { items: list, wait: wait === true }
   }
   if (!Array.isArray(agents)) throw new ApiError(400, 'Send "items", or "agents" together with "task"')
-  return { items: agents.map((agent) => ({ agent, task })), wait: wait === true }
+  return { items: agents.map((agent) => ({ agent, task, model })), wait: wait === true }
 }
 
 /** Routes for starting several runs at once and following them together. */

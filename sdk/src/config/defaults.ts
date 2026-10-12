@@ -10,6 +10,8 @@ export interface AgentRunOptions {
   /** Names of agents/*.md subagents the run may delegate to. */
   readonly subagents: readonly string[]
   readonly model?: string
+  /** Makes the subagents loaded for the run use this model instead of their own. */
+  readonly subagentModel?: string
 }
 
 /** Safe baseline: read-only tools, no auto-accepted edits, one subagent, capped spend. */

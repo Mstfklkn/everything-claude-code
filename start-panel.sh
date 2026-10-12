@@ -41,6 +41,7 @@ Seçenekler:
   --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
   --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
   --teams       Takımlar sayfasından takım planlamayı ve çalıştırmayı aç (--allow-teams). Ücretli: her koşu model kullanımı harcar (üst sınır TEAM_MAX_COST_USD)
+  --models-sync MCP Köprüsü sayfasından Anthropic'in model listesini sorgulamayı aç (--allow-models-sync). api.anthropic.com'a ağ isteği yapar (ANTHROPIC_API_KEY ile); yalnızca öneri üretir
   --graphify    Graphify sayfasından grafik üretmeyi aç (--allow-graphify). Yalnızca kod analizi: model, ağ ve anahtar kullanmaz. git_repo/.venv-graphify kurulu olmalı
   --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir; --graphify de ayrıca istenir
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır (adres artık anahtar taşımaz, `ps` çıktısında görünmesi bir sır sızdırmaz; giriş şifreleri yalnızca terminalde yazılır)
@@ -72,6 +73,7 @@ parse_args() {
       --ai) add_flag --allow-ai ;;
       --teams) add_flag --allow-teams ;;
       --graphify) add_flag --allow-graphify ;;
+      --models-sync) add_flag --allow-models-sync ;;
       --config) add_flag --allow-config-edit ;;
       --all)
         add_flag --allow-shell

@@ -16,7 +16,16 @@ export interface AgentInfo {
 export interface StartRunOptions {
   /** Wait for the run to finish and return the finished record. */
   readonly wait?: boolean
+  /** A model of the catalog to use instead of the agent's own (see ModelClient.listModels). */
+  readonly model?: string
   readonly signal?: AbortSignal
+}
+
+export interface ModelInfo {
+  readonly id: string
+  readonly label: string
+  readonly note?: string
+  readonly kind: 'alias' | 'custom'
 }
 
 /** Failure talking to the API. `status` is 0 when the server could not be reached. */
@@ -65,7 +74,32 @@ export interface BatchClient {
   streamBatchEvents(id: string, signal?: AbortSignal): AsyncGenerator<ClientEvent>
 }
 
-export type FullClient = AgentClient & BatchClient
+export interface ConnectorSummary {
+  readonly name: string
+  readonly description: string
+  readonly host: string
+  readonly enabled: boolean
+  readonly keySet: boolean
+  readonly fields: readonly { readonly name: string; readonly required: boolean; readonly maxLength: number }[]
+}
+
+export interface ConnectorAnswer {
+  readonly text: string
+  readonly citations: readonly string[]
+}
+
+/** The outside services (web search and the like) the API can call for you. */
+export interface ConnectorClient {
+  listConnectors(): Promise<readonly ConnectorSummary[]>
+  callConnector(name: string, input: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<ConnectorAnswer>
+}
+
+/** The catalog of models a run may ask for. */
+export interface ModelClient {
+  listModels(): Promise<readonly ModelInfo[]>
+}
+
+export type FullClient = AgentClient & BatchClient & ModelClient & ConnectorClient
 
 async function failure(res: Response): Promise<ClientError> {
   const body = (await res.json().catch(() => undefined)) as { error?: string } | undefined
@@ -134,18 +168,22 @@ export function createClient(options: ClientOptions): FullClient {
 
   return {
     listAgents: () => transport.call<readonly AgentInfo[]>('/agents'),
+    listModels: () => transport.call<readonly ModelInfo[]>('/models'),
+    listConnectors: () => transport.call<readonly ConnectorSummary[]>('/connectors'),
+    callConnector: (name, input, signal) =>
+      transport.call<ConnectorAnswer>(`/connectors/${encodeURIComponent(name)}/call`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input }), signal }),
     startRun: (agent, task, opts = {}) =>
       transport.call<Run>(`/agents/${encodeURIComponent(agent)}/runs`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ task, wait: opts.wait === true }),
+        body: JSON.stringify({ task, wait: opts.wait === true, ...(opts.model !== undefined && { model: opts.model }) }),
         signal: opts.signal,
       }),
     startBatch: (agents, task, opts = {}) =>
       transport.call<Batch>('/batches', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ agents, task, wait: opts.wait === true }),
+        body: JSON.stringify({ agents, task, wait: opts.wait === true, ...(opts.model !== undefined && { model: opts.model }) }),
         signal: opts.signal,
       }),
     getBatch: (id) => transport.call<Batch>(`/batches/${encodeURIComponent(id)}`),
