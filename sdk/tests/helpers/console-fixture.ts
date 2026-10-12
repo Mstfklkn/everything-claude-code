@@ -20,6 +20,8 @@ import type { ShellOptions } from '../../src/manage/terminal/gateway.ts'
 import { createTicketStore } from '../../src/manage/terminal/tickets.ts'
 import { createTeamStore } from '../../src/teams/store.ts'
 import { createTeamsService } from '../../src/manage/teams/service.ts'
+import { createFolderStore } from '../../src/manage/graphify/folders.ts'
+import { createGraphifyService } from '../../src/manage/graphify/service.ts'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
@@ -68,6 +70,8 @@ export interface Fixture {
   readonly logs: string[]
   /** Team commands the panel started (their arguments). */
   readonly teamCommands: string[][]
+  /** Graphify commands the panel started (their arguments). */
+  readonly graphifyCommands: string[][]
   close(): void
 }
 
@@ -79,6 +83,8 @@ export interface FixtureOptions {
   readonly admin?: boolean
   /** Planning and running teams are on (--allow-teams). */
   readonly teams?: boolean
+  /** Generating Graphify graphs is on (--allow-graphify). Reading is always on in the fixture. */
+  readonly graphify?: boolean
   /** The model runner behind the panel's AI features (--allow-ai). Absent means they are off. */
   readonly ai?: (prompt: string, options?: { model?: string }) => Promise<string>
 }
@@ -212,7 +218,46 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     signal: () => {},
   })
 
+  const GRAPH = JSON.stringify({
+    nodes: [{ id: 'a', label: 'Alpha <b>x</b>', community: 0, source_file: 'a.ts', source_location: 'L1' }, { id: 'b', label: 'Beta', community: 0 }, { id: 'c', label: 'Gamma', community: 1 }],
+    links: [{ source: 'a', target: 'b', relation: 'calls', confidence: 'EXTRACTED' }, { source: 'b', target: 'c', relation: 'uses', confidence: 'INFERRED' }],
+  })
+  const home = path.join(root, 'git_repo')
+  fs.mkdirSync(path.join(home, 'graphify-out-demo'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'graphify-out-demo/graph.json'), GRAPH)
+  fs.writeFileSync(path.join(home, 'graphify-out-demo/GRAPH_REPORT.md'), '# Demo raporu\n')
+  const webDir = path.join(root, 'graphify-web')
+  fs.mkdirSync(path.join(webDir, 'ui/js'), { recursive: true })
+  fs.mkdirSync(path.join(webDir, 'ui/css'), { recursive: true })
+  fs.writeFileSync(path.join(webDir, 'ui/js/graph-web.js'), 'export async function mount(root){ root.textContent = "graph-web yüklendi"; return { destroy(){} } }\n')
+  fs.writeFileSync(path.join(webDir, 'ui/js/main.js'), '// standalone only\n')
+  fs.writeFileSync(path.join(webDir, 'ui/css/app.css'), '.gw-root{}\n')
+  fs.mkdirSync(path.join(root, 'src/app'), { recursive: true })
+  const graphifyBinary = path.join(root, 'graphify-bin')
+  fs.writeFileSync(graphifyBinary, '#!/bin/sh\n')
+  const graphifyCommands: string[][] = []
+  const graphify = createGraphifyService({
+    repoRoot: root,
+    home,
+    binary: graphifyBinary,
+    env: { PATH: '/usr/bin' },
+    writable: options.graphify === true,
+    folders: createFolderStore({ repoRoot: root, file: path.join(home, 'graphify-folders.json'), defaults: ['src'] }),
+    log: () => {},
+    spawn: (_file, args) => {
+      graphifyCommands.push([...args])
+      const proc = new EventEmitter() as ChildProcess
+      ;(proc as { stdout: unknown }).stdout = new PassThrough()
+      ;(proc as { stderr: unknown }).stderr = new PassThrough()
+      ;(proc as { pid: number }).pid = 4545
+      return proc
+    },
+    signal: () => {},
+  })
+
   const server: Server = createManageServer({
+    graphify,
+    graphifyWebDir: webDir,
     store: createItemStore({ root, git: fakeGit }),
     teams,
     git: fakeGit,
@@ -237,6 +282,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     mcp: mcpState,
     logs,
     teamCommands,
+    graphifyCommands,
     close: () => {
       server.closeAllConnections()
       server.close()

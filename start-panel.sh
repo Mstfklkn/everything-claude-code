@@ -39,7 +39,8 @@ Seçenekler:
   --ai          yapay zekâ ile taslak ve yeniden yazma özelliklerini aç (--allow-ai). Ücretli: her istek model kullanımı harcar
   --config      kanca (hooks) ve MCP yapılandırmasını sayfadan düzenlemeye izin ver (--allow-config-edit). Bu dosyalar komut çalıştırır
   --teams       Takımlar sayfasından takım planlamayı ve çalıştırmayı aç (--allow-teams). Ücretli: her koşu model kullanımı harcar (üst sınır TEAM_MAX_COST_USD)
-  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir
+  --graphify    Graphify sayfasından grafik üretmeyi aç (--allow-graphify). Yalnızca kod analizi: model, ağ ve anahtar kullanmaz. git_repo/.venv-graphify kurulu olmalı
+  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir; --graphify de ayrıca istenir
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır. Başkalarının da giriş yaptığı (paylaşılan) bir makinede bunu kullanın: tarayıcıyı açmak anahtarları içeren adresi bir komut satırına koyar ve `ps` ile görülebilir
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
@@ -68,6 +69,7 @@ parse_args() {
       --install) add_flag --allow-install ;;
       --ai) add_flag --allow-ai ;;
       --teams) add_flag --allow-teams ;;
+      --graphify) add_flag --allow-graphify ;;
       --config) add_flag --allow-config-edit ;;
       --all)
         add_flag --allow-shell

@@ -1,3 +1,6 @@
+import { graphifyWebAssets } from './graphify/assets.ts'
+import { graphifyRoutes } from './graphify/routes.ts'
+import type { GraphifyService } from './graphify/service.ts'
 import { teamRoutes } from './teams/routes.ts'
 import type { TeamsService } from './teams/service.ts'
 import { randomUUID } from 'node:crypto'
@@ -59,6 +62,10 @@ export interface ManageServerOptions {
   readonly configEdit?: boolean
   /** Team runs: reading always, planning and running with --allow-teams. */
   readonly teams?: TeamsService
+  /** Graphify graphs: reading always, generating with --allow-graphify. */
+  readonly graphify?: GraphifyService
+  /** Folder of the standalone graphify-web site, whose scripts the Graphify page loads. */
+  readonly graphifyWebDir?: string
 }
 
 const UI_DIR = fileURLToPath(new URL('./ui/', import.meta.url))
@@ -122,12 +129,14 @@ function checkWrite(req: IncomingMessage): void {
 }
 
 function createHandler(options: ManageServerOptions) {
+  const webAssets = options.graphifyWebDir ? graphifyWebAssets(options.graphifyWebDir) : []
   const routes = [
-    ...staticRoutes(UI_DIR, options.shell ? vendorAssets() : []),
+    ...staticRoutes(UI_DIR, [...(options.shell ? vendorAssets() : []), ...webAssets]),
     ...createManageRoutes({ ...options, aiEnabled: options.ai !== undefined && options.admin !== undefined, aiMaxCostUsd: options.aiMaxCostUsd ?? 1, configEditEnabled: options.configEdit === true && options.admin !== undefined, shellEnabled: options.shell !== undefined, adminEnabled: options.admin !== undefined, installEnabled: options.admin?.installEnabled === true, teamsEnabled: options.teams?.writable === true && options.admin !== undefined }),
     ...(options.admin ? createAdminRoutes(options.admin, options.store, options.client) : []),
     ...(options.project && options.admin ? projectRoutes({ paths: options.project, admin: options.admin, configEdit: options.configEdit === true, git: options.git ?? { status: async () => 'unknown', diff: async () => '' } }) : []),
     ...(options.teams ? teamRoutes(options.teams, options.admin ? createGuard(options.admin.key) : undefined) : []),
+    ...(options.graphify ? graphifyRoutes(options.graphify, options.admin ? createGuard(options.admin.key) : undefined, webAssets.length > 0) : []),
     ...studioRoutes({ store: options.store, ai: options.admin ? options.ai : undefined, guard: options.admin ? createGuard(options.admin.key) : undefined }),
     ...shellRoutes(options.shell, MAX_SHELL_SESSIONS),
   ]

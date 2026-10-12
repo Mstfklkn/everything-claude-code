@@ -31,3 +31,8 @@ examples/sessions/*.tmp
 
 # Team run state
 .team-runs/
+
+# Graphify: only git_repo/graphify-web is tracked. The rest of git_repo is a third-party
+# clone (own .git), a virtualenv and generated graphs, kept local.
+git_repo/*
+!git_repo/graphify-web/

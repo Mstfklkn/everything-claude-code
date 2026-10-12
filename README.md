@@ -733,6 +733,7 @@ npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından pake
 ./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı; hiç ücretli çağrı yapmaz)
 ./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
 ./start-panel.sh --teams               # + Takımlar sayfasından takım planlama ve çalıştırma (ÜCRETLİ: model kullanımı harcar)
+./start-panel.sh --graphify            # + Graphify sayfasından grafik üretme (yalnız kod analizi: model, ağ ve anahtar kullanmaz; git_repo/.venv-graphify kurulu olmalı)
 ./start-panel.sh --ai                  # + yapay zekâ ile taslak ve yeniden yazma (ÜCRETLİ: her istek model kullanımı harcar)
 ./start-panel.sh --config              # + kanca (hooks) ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz; betik seçilir, anahtar yer tutucudur)
 ./start-panel.sh --all                # + kabuk, paket güncelleme ve yapılandırma düzenleme birlikte (yapay zekâ hariç, çünkü ücretli)

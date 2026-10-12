@@ -1,0 +1,17 @@
+/* The Graphify page: the standalone graphify-web view is mounted inside .graphify-stage and takes the panel's colors. */
+.graphify-stage {
+  height: calc(100vh - 340px);
+  min-height: 520px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.graphify-stage .gw-root {
+  --gw-bg: var(--bg);
+  --gw-panel: var(--surface);
+  --gw-text: var(--text);
+  --gw-muted: var(--text-2);
+  --gw-line: var(--border);
+  --gw-accent: var(--accent);
+}
+.graphify-pick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

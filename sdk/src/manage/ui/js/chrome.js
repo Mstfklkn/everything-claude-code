@@ -13,6 +13,7 @@
     { href: '#/skiller', label: 'Skiller', icon: 'skill', kind: 'skill' },
     { href: '#/komutlar', label: 'Komutlar', icon: 'command', kind: 'command' },
     { href: '#/graf', label: 'Ajan Grafı', icon: 'branch' },
+    { href: '#/graphify', label: 'Graphify', icon: 'branch' },
     { title: 'Çalıştırma' },
     { href: '#/calismalar', label: 'Çalışmalar', icon: 'runs' },
     { href: '#/takimlar', label: 'Takımlar', icon: 'agent' },

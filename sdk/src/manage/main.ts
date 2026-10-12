@@ -17,6 +17,8 @@ import { createItemStore } from './items.ts'
 import { projectPaths } from './project/paths.ts'
 import { createManageServer } from './server.ts'
 import { createTeamStore } from '../teams/store.ts'
+import { createFolderStore } from './graphify/folders.ts'
+import { createGraphifyService } from './graphify/service.ts'
 import { createTeamsService } from './teams/service.ts'
 import type { ShellOptions } from './terminal/gateway.ts'
 import { loadNodePty } from './terminal/pty.ts'
@@ -27,6 +29,10 @@ import { createTicketStore } from './terminal/tickets.ts'
 // Loopback only: the panel edits files in this repository, never expose it.
 const HOST = '127.0.0.1'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+// Graphify lives next to the panel's repository code: git_repo/graphify (source), graphify-web (site), .venv-graphify (install).
+const GRAPHIFY_HOME = path.join(REPO_ROOT, 'git_repo')
+// What Graphify may analyse until someone saves a list on the Graphify page.
+const GRAPHIFY_DEFAULT_FOLDERS = ['sdk', 'agents', 'skills', 'commands', 'scripts', 'hooks', 'rules', 'teams']
 
 /** The shell Terminal.app would start: the user's login shell, if /etc/shells lists it. */
 function loginShell(): string {
@@ -107,7 +113,19 @@ async function main(): Promise<void> {
     maxCostUsd: teamsBudget,
     log: defaultLog,
   })
+  const graphifyEnabled = process.argv.includes('--allow-graphify')
+  const graphify = createGraphifyService({
+    repoRoot: REPO_ROOT,
+    home: GRAPHIFY_HOME,
+    binary: process.env.GRAPHIFY_BIN || path.join(GRAPHIFY_HOME, '.venv-graphify', 'bin', 'graphify'),
+    env: process.env,
+    writable: graphifyEnabled,
+    folders: createFolderStore({ repoRoot: REPO_ROOT, file: path.join(GRAPHIFY_HOME, 'graphify-folders.json'), defaults: GRAPHIFY_DEFAULT_FOLDERS }),
+    log: defaultLog,
+  })
   const server = createManageServer({
+    graphify,
+    graphifyWebDir: path.join(GRAPHIFY_HOME, 'graphify-web'),
     store: createItemStore({ root: REPO_ROOT, git: createGitInfo(REPO_ROOT) }),
     registry,
     teams,
@@ -132,6 +150,7 @@ async function main(): Promise<void> {
     process.stderr.write(`\nOpen this address in your browser (the keys are valid until you stop the server):\n  ${address}\n\n`)
     if (ai) process.stderr.write(`AI ON (--allow-ai): the page may ask a model to draft or rewrite agents, skills and commands. Each request spends model usage (at most ${settings.generator.draftBudgetUsd * 2} USD each: a draft and one repair).\n\n`)
     if (configEdit) process.stderr.write('CONFIG EDITING ON (--allow-config-edit): the page may change hooks/hooks.json and mcp-configs/mcp-servers.json. Hook commands can only be chosen from scripts/hooks/; MCP values must be placeholders.\n\n')
+    if (graphifyEnabled) process.stderr.write('GRAPHIFY ON (--allow-graphify): the page may run `graphify update` on a folder of this repository (code only: no model, no network, no keys passed). Output goes to git_repo/graphify-out-<name>.\n\n')
     if (teamsEnabled) process.stderr.write(`TEAMS ON (--allow-teams): the page may plan and run teams. Each run spends model usage (worst case ${teamsBudget} USD, TEAM_MAX_COST_USD) and agents run read-only.\n\n`)
     if (installEnabled) process.stderr.write('PACKAGE UPDATES ON (--allow-install): the page may run npm update for packages in package.json.\n\n')
     if (shell) {
@@ -143,6 +162,7 @@ async function main(): Promise<void> {
     shell?.manager.closeAll()
     admin.api.shutdown()
     teams.shutdown()
+    graphify.shutdown()
     server.close(() => process.exit(0))
     server.closeAllConnections()
   }
