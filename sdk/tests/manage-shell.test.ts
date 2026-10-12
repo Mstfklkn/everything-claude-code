@@ -257,3 +257,48 @@ test('meta says when the shell is on and the page policy allows styles for the t
   const off = await start({ shell: false })
   assert.doesNotMatch((await fetch(off.base + '/')).headers.get('content-security-policy') ?? '', /unsafe-inline/)
 })
+
+// The real sandbox on a made-up home folder and repository, so no file of the person is touched.
+test('the real sandbox refuses to change startup files and launch folders, and to read the repository .env, but allows ordinary work', { skip }, async () => {
+  const { execFileSync } = await import('node:child_process')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sandbox-real-')))
+  const home = path.join(root, 'home')
+  const repo = path.join(root, 'repo')
+  fs.mkdirSync(path.join(home, 'Library', 'LaunchAgents'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.ssh'), { recursive: true })
+  fs.mkdirSync(repo)
+  fs.writeFileSync(path.join(home, '.zshrc'), 'export A=1\n')
+  fs.writeFileSync(path.join(repo, '.env'), 'AGENT_API_TOKEN=secret\n')
+  fs.writeFileSync(path.join(repo, '.env.example'), '# example\n')
+  const sh = (script: string, ...args: string[]): { code: number; out: string } => {
+    const command = sandboxedCommand('/bin/sh', ['-c', script, 'sh', ...args], { home, repoRoot: repo })
+    try {
+      return { code: 0, out: execFileSync(command.file, [...command.args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }
+    } catch (error) {
+      const failure = error as { status?: number; stderr?: string }
+      return { code: failure.status ?? 1, out: String(failure.stderr ?? '') }
+    }
+  }
+  try {
+    for (const file of ['.zshrc', '.zprofile', '.ssh/authorized_keys', 'Library/LaunchAgents/evil.plist']) {
+      const outcome = sh('echo x >> "$1"', path.join(home, file))
+      assert.notEqual(outcome.code, 0, `${file} was changed`)
+      assert.match(outcome.out, /not permitted/i, file)
+    }
+    assert.equal(fs.readFileSync(path.join(home, '.zshrc'), 'utf8'), 'export A=1\n', 'the startup file is as it was')
+    assert.equal(fs.existsSync(path.join(home, 'Library', 'LaunchAgents', 'evil.plist')), false)
+
+    assert.equal(sh('cat "$1"', path.join(home, '.zshrc')).out, 'export A=1\n', 'a startup file can be read')
+    assert.notEqual(sh('cat "$1"', path.join(repo, '.env')).code, 0, 'the repository .env cannot be read')
+    assert.match(sh('echo x >> "$1"', path.join(repo, '.env')).out, /not permitted/i, 'nor changed')
+    assert.equal(sh('cat "$1"', path.join(repo, '.env.example')).out, '# example\n', 'the example file can be read')
+
+    const ordinary = sh('echo done > "$1" && cat "$1"', path.join(home, '.zsh_history'))
+    assert.deepEqual([ordinary.code, ordinary.out], [0, 'done\n'], 'other files of the home folder can be written')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
