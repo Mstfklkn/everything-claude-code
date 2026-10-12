@@ -5,7 +5,8 @@
  * Cross-platform (Windows, macOS, Linux)
  *
  * Keeps docs consolidated by blocking new .md files, except well-known
- * names and directories where Markdown is the content itself
+ * names (including translated READMEs such as README.en.md) and directories
+ * where Markdown is the content itself
  * (skills, commands, agents, rules, docs, Claude config).
  */
 
@@ -14,6 +15,8 @@ const path = require('path');
 const { readHookInput, getClaudeDir } = require('../lib/utils');
 
 const ALLOWED_NAMES = /^(README|CLAUDE|AGENTS|CONTRIBUTING|CHANGELOG|LICENSE|SECURITY|SKILL)\.md$/i;
+// A translated README carries a language code: README.en.md, README.tr.md, README.pt-BR.md
+const TRANSLATED_README = /^README\.[a-z]{2}(-[A-Za-z]{2})?\.md$/;
 const ALLOWED_DIRS = ['.claude', 'docs', 'skills', 'commands', 'agents', 'rules', 'contexts', 'session-notes'];
 
 function isInside(parent, child) {
@@ -24,7 +27,8 @@ function isInside(parent, child) {
 // Directories only count when they sit inside the project, so a project that
 // happens to live under ~/docs or ~/skills gets no blanket exemption
 function isAllowed(filePath, cwd) {
-  if (ALLOWED_NAMES.test(path.basename(filePath))) return true;
+  const name = path.basename(filePath);
+  if (ALLOWED_NAMES.test(name) || TRANSLATED_README.test(name)) return true;
   if (isInside(getClaudeDir(), filePath)) return true;
   if (!isInside(cwd, filePath)) return false;
 

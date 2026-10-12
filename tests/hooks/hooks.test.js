@@ -331,6 +331,17 @@ async function runTests() {
     assert.strictEqual(code.code, 0, 'Non-Markdown files should be allowed');
   })) passed++; else failed++;
 
+  if (await asyncTest('allows a translated README with a language code, but not look-alikes', async () => {
+    for (const file of ['README.en.md', 'README.tr.md', 'README.pt-BR.md']) {
+      const result = await runScript(script('doc-blocker.js'), write(file));
+      assert.strictEqual(result.code, 0, `${file} should be allowed, got exit ${result.code}`);
+    }
+    for (const file of ['README.notes.md', 'README.en.draft.md', 'README-en.md', 'README.e.md', 'READMEen.md']) {
+      const result = await runScript(script('doc-blocker.js'), write(file));
+      assert.strictEqual(result.code, 2, `${file} should be blocked, got exit ${result.code}`);
+    }
+  })) passed++; else failed++;
+
   if (await asyncTest('only exempts directories inside the project', async () => {
     // A project living under a directory named "skills" gets no blanket exemption
     const nested = path.join(docDir, 'skills', 'app');
