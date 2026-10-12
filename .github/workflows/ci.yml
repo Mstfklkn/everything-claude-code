@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# macOS: the panel's real shell and its sandbox only exist there, and their tests run there.
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run sdk:typecheck
+      - run: npm test
+      # Every test file on its own, native TypeScript, lines added up; fails below 80%.
+      - run: npm run sdk:coverage -- --min 80

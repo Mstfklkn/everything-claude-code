@@ -32,7 +32,13 @@ examples/sessions/*.tmp
 # Team run state
 .team-runs/
 
-# Graphify: only git_repo/graphify-web is tracked. The rest of git_repo is a third-party
-# clone (own .git), a virtualenv and generated graphs, kept local.
-git_repo/*
-!git_repo/graphify-web/
+# Log files (JSON lines written by the SDK processes)
+/logs/
+
+# git_repo/ is tracked (graphify-web, generated graphs, the folder list, repo.txt), except what cannot live in this repository:
+# the Python virtualenv (machine specific, large) and the nested clone of graphify (a repository of its own; repo.txt names it).
+git_repo/.venv-graphify/
+git_repo/graphify/
+
+# Run history of the agent API (task texts and results, cleaned of secrets, kept 14 days)
+/.runs/
