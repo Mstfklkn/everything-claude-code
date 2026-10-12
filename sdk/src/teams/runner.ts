@@ -4,26 +4,37 @@ import { defaultLog, type LogFn } from '../lib/logger.ts'
 import type { AgentRegistry } from '../registry/agents.ts'
 import type { Run } from '../repositories/run-repo.ts'
 import { ApiError } from '../server/errors.ts'
-import type { RunService } from '../services/run-service.ts'
 import { parsePlan, planErrors } from './plan.ts'
-import { MAX_GOAL_CHARS, planningPrompt, repairPrompt, reportPrompt, taskPrompt } from './prompts.ts'
-import { applyPatch, isFinished, readyTasks, skipBlocked } from './schedule.ts'
+import { createAgentRunner } from './agent-run.ts'
+import { executeClaimed } from './execution.ts'
+import { MAX_GOAL_CHARS, planningPrompt, repairPrompt } from './prompts.ts'
 import type { TeamStore } from './store.ts'
 import type { Team, TeamRun, TaskState } from './types.ts'
 
 /** A problem with the request itself (unknown team, wrong state, over budget), not with an agent. */
 export class TeamError extends Error {
-  constructor(
-    readonly statusCode: number,
-    message: string,
-  ) {
+  readonly statusCode: number
+
+  constructor(statusCode: number, message: string) {
     super(message)
+    this.statusCode = statusCode
     this.name = 'TeamError'
   }
 }
 
+/** What the team runner needs to run agents: the run service in this process, or the API (`remote-runs.ts`). */
+export interface TeamRuns {
+  /** Starts a run. Throws ApiError 429 when every slot is busy (the runner waits and tries again). */
+  start(agent: string, task: string): Run | Promise<Run>
+  /** Resolves once the run reaches a final state. */
+  wait(id: string): Promise<Run>
+  cancel(id: string): unknown
+  /** The most one run of this agent can spend, in USD. Throws ApiError 404 for an unknown agent. */
+  costCeilingUsd(agent: string): number
+}
+
 export interface TeamRunnerDeps {
-  readonly runs: RunService
+  readonly runs: TeamRuns
   readonly registry: AgentRegistry
   readonly store: TeamStore
   /** Tasks running at once (default 2). The run service's own slot limit still applies. */
@@ -45,11 +56,6 @@ export interface TeamRunner {
   /** Runs a `planned` run to the end. Aborting the signal cancels it. */
   execute(id: string, signal?: AbortSignal): Promise<TeamRun>
 }
-
-const MAX_OUTPUT_CHARS = 20_000
-const MAX_START_TRIES = 600
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 function validateGoal(goal: unknown): string {
   const trimmed = typeof goal === 'string' ? goal.trim() : ''
@@ -82,47 +88,8 @@ export function createTeamRunner(deps: TeamRunnerDeps): TeamRunner {
     return team
   }
 
-  /** Starts a run, waiting while the service has no free slot. */
-  const startRun = async (agent: string, prompt: string, signal?: AbortSignal): Promise<Run> => {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return runs.start(agent, prompt)
-      } catch (error) {
-        const busy = error instanceof ApiError && error.statusCode === 429
-        if (!busy || attempt >= MAX_START_TRIES || signal?.aborted) throw error
-        await sleep(retryDelayMs)
-      }
-    }
-  }
-
-  /** One agent run to the end; the run is cancelled if the signal aborts. Never throws for a failed run. */
-  const runAgent = async (agent: string, prompt: string, signal?: AbortSignal, onStart?: (id: string) => void): Promise<Run> => {
-    const started = await startRun(agent, prompt, signal)
-    onStart?.(started.id)
-    const cancel = () => {
-      try {
-        runs.cancel(started.id)
-      } catch {
-        // already finished
-      }
-    }
-    signal?.addEventListener('abort', cancel, { once: true })
-    if (signal?.aborted) cancel()
-    try {
-      return await runs.wait(started.id)
-    } finally {
-      signal?.removeEventListener('abort', cancel)
-    }
-  }
-
-  const failedAnswer = (error: unknown): Run => ({
-    id: '',
-    agent: '',
-    task: '',
-    status: 'failed',
-    error: error instanceof Error ? error.message : String(error),
-    createdAt: now(),
-  })
+  const agents = createAgentRunner({ runs, retryDelayMs, now })
+  const { runAgent, failedAnswer } = agents
 
   const failedPlan = (run: TeamRun, error: string): TeamRun => ({ ...run, status: 'failed', error, updatedAt: now() })
 
@@ -182,78 +149,9 @@ export function createTeamRunner(deps: TeamRunnerDeps): TeamRunner {
     }
     try {
       const { run: found, team } = checkExecutable(store.getRun(id), id) // again: it may have changed while we waited
-      return await executeClaimed(found, team, signal)
+      return await executeClaimed({ agents, store, concurrency, maxAttempts, now, log }, found, team, signal)
     } finally {
       release()
-    }
-  }
-
-  const executeClaimed = async (found: TeamRun, team: Team, outer?: AbortSignal): Promise<TeamRun> => {
-    // One internal signal: it follows the caller's, and also fires if this function fails, so no agent run is left behind.
-    const stop = new AbortController()
-    const signal = stop.signal
-    if (outer?.aborted) stop.abort()
-    outer?.addEventListener('abort', () => stop.abort(), { once: true })
-
-    let state: TeamRun = saved({ ...found, status: 'running', updatedAt: now() })
-    const update = (patch: Partial<TeamRun>): void => {
-      state = saved({ ...state, ...patch, updatedAt: now() })
-    }
-    const patchTask = (taskId: string, patch: Partial<Omit<TaskState, 'id'>>): void => update({ tasks: applyPatch(state.tasks, taskId, patch) })
-
-    const runTask = async (task: TaskState): Promise<void> => {
-      const done = state.tasks.filter((candidate) => candidate.status === 'done')
-      const prompt = taskPrompt(state.goal, task, done)
-      for (let attempt = task.attempts + 1; attempt <= maxAttempts; attempt += 1) {
-        patchTask(task.id, { status: 'running', attempts: attempt })
-        try {
-          const run = await runAgent(task.agent, prompt, signal, (runId) => patchTask(task.id, { runId }))
-          if (run.status === 'succeeded') return patchTask(task.id, { status: 'done', output: (run.result ?? '').slice(0, MAX_OUTPUT_CHARS), error: undefined })
-          patchTask(task.id, { status: 'failed', error: run.error ?? run.status })
-        } catch (error) {
-          patchTask(task.id, { status: 'failed', error: error instanceof Error ? error.message : String(error) })
-          // A rejected request (400, 404) fails the same way every time; only a busy service is worth another try.
-          if (error instanceof ApiError && error.statusCode !== 429) return
-        }
-        if (signal.aborted) return
-      }
-    }
-
-    const inflight = new Map<string, Promise<void>>()
-    try {
-      while (!signal.aborted) {
-        update({ tasks: skipBlocked(state.tasks) })
-        for (const task of readyTasks(state.tasks).slice(0, concurrency - inflight.size)) {
-          patchTask(task.id, { status: 'running' })
-          inflight.set(task.id, runTask(task).finally(() => inflight.delete(task.id)))
-        }
-        if (inflight.size === 0) break
-        await Promise.race(inflight.values())
-      }
-      await Promise.allSettled(inflight.values())
-
-      if (signal.aborted) {
-        const settled = state.tasks.map((task): TaskState =>
-          task.status === 'pending' || task.status === 'running' ? { ...task, status: 'skipped', error: 'cancelled' } : task,
-        )
-        update({ status: 'cancelled', tasks: settled })
-        return state
-      }
-
-      const allDone = state.tasks.every((task) => task.status === 'done')
-      const report = await runAgent(team.leader, reportPrompt(team, state.goal, { summary: state.summary ?? '' }, state.tasks), signal).catch((error: unknown) => failedAnswer(error))
-      if (report.status !== 'succeeded') log('warn', 'team report failed', { runId: state.id, status: report.status })
-      update({
-        status: signal.aborted ? 'cancelled' : allDone ? 'done' : 'failed',
-        report: report.status === 'succeeded' ? (report.result ?? '').slice(0, MAX_OUTPUT_CHARS) : undefined,
-        error: allDone ? undefined : 'some tasks did not finish',
-      })
-      return state
-    } catch (error) {
-      stop.abort() // cancel what is still running, then record why the run ended
-      await Promise.allSettled(inflight.values())
-      update({ status: 'failed', error: error instanceof Error ? error.message : String(error) })
-      throw error
     }
   }
 

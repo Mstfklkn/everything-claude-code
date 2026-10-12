@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { isTerminal, type Run, type RunEvent, type RunStatus } from '../repositories/run-repo.ts'
 import { ApiError } from '../server/errors.ts'
+import { followBatch } from './batch-events.ts'
 import type { RunService } from './run-service.ts'
 
 /** Most runs one batch may start. The queue and concurrency limits still apply to them. */
@@ -189,39 +190,7 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
 
     subscribe(id, listener) {
       const batch = find(id)
-      let seq = 0
-      let pending = batch.runIds.length
-      let closed = false
-      let finalSent = false
-      const send = (type: RunEvent['type'], data: Readonly<Record<string, unknown>>): void => {
-        if (!closed) listener({ seq: ++seq, type, data })
-      }
-      const sendFinal = (): void => {
-        if (finalSent) return
-        finalSent = true
-        send('status', { batch: true, status: view(batch).status })
-      }
-
-      // A run the store already dropped cannot be followed; it counts as finished (see `lookup`).
-      const unsubscribers: (() => void)[] = []
-      batch.runIds.forEach((runId, i) => {
-        try {
-          unsubscribers.push(
-            runs.subscribe(runId, (event) => {
-              send(event.type, { ...event.data, runId, agent: batch.entries[i].agent })
-              if (event.type === 'status' && isTerminal(event.data.status as RunStatus) && --pending === 0) sendFinal()
-            }),
-          )
-        } catch (error) {
-          if (!(error instanceof ApiError && error.statusCode === 404)) throw error
-          pending -= 1
-        }
-      })
-      if (pending === 0) sendFinal()
-      return () => {
-        closed = true
-        unsubscribers.forEach((unsubscribe) => unsubscribe())
-      }
+      return followBatch({ runs, agents: batch.entries.map((entry) => entry.agent), runIds: batch.runIds, status: () => view(batch).status }, listener)
     },
   }
 }

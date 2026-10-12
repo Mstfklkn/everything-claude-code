@@ -21,11 +21,11 @@ export interface StartRunOptions {
 
 /** Failure talking to the API. `status` is 0 when the server could not be reached. */
 export class ClientError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number
+
+  constructor(status: number, message: string) {
     super(message)
+    this.status = status
     this.name = 'ClientError'
   }
 }
