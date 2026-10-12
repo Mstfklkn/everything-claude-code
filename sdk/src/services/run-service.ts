@@ -145,6 +145,8 @@ export function createRunService(deps: RunServiceDeps): RunService {
       })
       .finally(() => {
         slots.delete(run.id)
+        const final = repo.get(run.id)
+        log('info', 'run finished', { runId: run.id, agent: spec.name, status: final?.status, durationMs: now() - run.createdAt })
         pump()
       })
   }
@@ -162,6 +164,7 @@ export function createRunService(deps: RunServiceDeps): RunService {
   const cancel = (id: string): Run => {
     const wasStarted = slots.has(id)
     const cancelled = cancelRun(repo, executor, id)
+    log('info', 'run cancel requested', { runId: id, started: wasStarted })
     if (!wasStarted) {
       queue = queue.filter((pending) => pending.run.id !== id)
       bus.clear(id) // the executor never ran it, so nobody else clears its listeners
@@ -182,6 +185,8 @@ export function createRunService(deps: RunServiceDeps): RunService {
       }
 
       const run = repo.create(queuedRun(newId(), spec, validTask, now()))
+      // The task text is not logged (it may hold secrets); only its length.
+      log('info', 'run queued', { runId: run.id, agent: spec.name, taskChars: validTask.length })
       bus.emit(run.id, 'status', { status: 'queued' })
       queue = [...queue, { run, spec, weight }]
       pump()

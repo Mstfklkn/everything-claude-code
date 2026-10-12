@@ -63,11 +63,14 @@ const BACKLOG_LOW = 128 * 1024
 const MAX_DIMENSION = 500
 const KILL_GRACE_MS = 2000
 
-/** The environment of the shell: the panel's own, minus its secrets and npm's script variables. */
+/** Names that hold a secret: any key, token, password or credential, and everything of the model provider. */
+const SECRET_NAME = /^ANTHROPIC_|(^|_)(API_?KEY|ACCESS_?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIALS?)($|_)/i
+
+/** The environment of the shell: the panel's own, minus anything that looks like a secret and npm's script variables (the login shell reads the person's own startup files afterwards). */
 export function shellEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const kept = Object.entries(env).filter(
     (entry): entry is [string, string] =>
-      entry[1] !== undefined && !/^(npm_|AGENT_API_|MANAGE_)/.test(entry[0]) && !['INIT_CWD', 'NODE_OPTIONS'].includes(entry[0]),
+      entry[1] !== undefined && !/^(npm_|AGENT_API_|MANAGE_)/.test(entry[0]) && !SECRET_NAME.test(entry[0]) && !['INIT_CWD', 'NODE_OPTIONS'].includes(entry[0]),
   )
   return { LANG: 'en_US.UTF-8', ...Object.fromEntries(kept), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
 }
@@ -137,7 +140,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       active.delete(id)
       if (code !== undefined) sink.send({ t: 'x', code })
       sink.close()
-      log('info', 'terminal session closed', { sessionId: id, reason, exitCode: code, durationMs: Date.now() - startedAt })
+      log('info', 'terminal session closed', { channel: 'terminal', sessionId: id, reason, exitCode: code, durationMs: Date.now() - startedAt })
     }
 
     function close(reason: string): void {
@@ -169,7 +172,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     pty.onExit((exitCode) => finish('exited', exitCode))
 
     active.set(id, () => close('shutdown'))
-    log('info', 'terminal session opened', { sessionId: id, pid: pty.pid })
+    log('info', 'terminal session opened', { channel: 'terminal', sessionId: id, pid: pty.pid })
 
     return {
       input(data) {

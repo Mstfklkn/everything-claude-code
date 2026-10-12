@@ -1,7 +1,12 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createClient, isLoopbackUrl } from '../client/client.ts'
+import path from 'node:path'
+
+import { createLogger, loggerOptionsFromEnv } from '../lib/logger.ts'
 import { createMcpServer } from './server.ts'
 
+// File only: stdout carries the protocol and stderr is the person's terminal.
+const log = createLogger({ ...loggerOptionsFromEnv('mcp', path.resolve(import.meta.dirname, '../../..'), process.env), stderr: false })
 const DEFAULT_URL = 'http://127.0.0.1:8787'
 
 // stdout carries the MCP protocol, so every message here goes to stderr.
@@ -18,4 +23,8 @@ if (!isLoopbackUrl(baseUrl)) fail(`Refusing to send the token to a non-local ser
 
 createMcpServer(createClient({ baseUrl, token }))
   .connect(new StdioServerTransport())
-  .catch(() => fail('Could not start the MCP bridge.'))
+  .then(() => log('info', 'MCP bridge started', { url: baseUrl }))
+  .catch((error: unknown) => {
+    log('error', 'MCP bridge failed to start', { error: error instanceof Error ? error.message : String(error) })
+    fail('Could not start the MCP bridge.')
+  })
