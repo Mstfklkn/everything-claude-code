@@ -25,6 +25,7 @@ stopping=0
 open_browser=1
 port=""
 panel_flags=()
+safe_mode=0
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "Hata: $1"; exit "${2:-1}"; }
@@ -43,12 +44,15 @@ Seçenekler:
   --teams       Takımlar sayfasından takım planlamayı ve çalıştırmayı aç (--allow-teams). Ücretli: her koşu model kullanımı harcar (üst sınır TEAM_MAX_COST_USD)
   --models-sync MCP Köprüsü sayfasından Anthropic'in model listesini sorgulamayı aç (--allow-models-sync). api.anthropic.com'a ağ isteği yapar (ANTHROPIC_API_KEY ile); yalnızca öneri üretir
   --graphify    Graphify sayfasından grafik üretmeyi aç (--allow-graphify). Yalnızca kod analizi: model, ağ ve anahtar kullanmaz. git_repo/.venv-graphify kurulu olmalı
-  --all         --shell, --install ve --config birlikte. Ücretli olduğu için --ai ve --teams dahil değildir; --graphify de ayrıca istenir
+  --superuser   kabuğu (--shell) ve ücretli özellikleri (--ai, --teams) birlikte aç; yani superuser girişiyle her şey kullanılabilir. Kabuk bu Mac'te komut çalıştırır, ücretliler model kullanımı harcar
+  --safe        varsayılan olarak açık gelenleri de kapat (paket güncelleme, yapılandırma düzenleme, Graphify, model eşitleme); yalnızca yazdığınız seçenekler açılır
+  --all         --shell, --install ve --config birlikte (--ai ve --teams dahil değildir; onlar için --superuser)
+  --no-omniroute panel girişinden sonra OmniRoute'u (yerel yapay zekâ ağ geçidi) başlatma. Varsayılan: ilk girişten sonra, kuruluysa 127.0.0.1:20128'de başlar; panel kapanınca durur
   --no-open     tarayıcıyı açma; adres yine terminalde yazılır (adres artık anahtar taşımaz, `ps` çıktısında görünmesi bir sır sızdırmaz; giriş şifreleri yalnızca terminalde yazılır)
   --port N      panel portu (varsayılan 8788; .env içindeki MANAGE_PORT'u geçersiz kılar)
   -h, --help    bu yardım
 
-Varsayılan olarak kabuk, paket güncelleme, yapay zekâ, takım çalıştırma ve yapılandırma düzenleme kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Durdurmak için Ctrl+C.
+Varsayılan olarak paket güncelleme, yapılandırma düzenleme, Graphify ve model eşitleme açıktır (yalnızca superuser oturumu kullanır). Kabuk, yapay zekâ ve takım çalıştırma kapalıdır; panel hiç ücretli çağrı yapmadan çalışır. Hepsi için --superuser. Durdurmak için Ctrl+C.
 EOF
 }
 
@@ -80,7 +84,14 @@ parse_args() {
         add_flag --allow-install
         add_flag --allow-config-edit
         ;;
+      --superuser)
+        add_flag --allow-shell
+        add_flag --allow-ai
+        add_flag --allow-teams
+        ;;
+      --safe) safe_mode=1 ;;
       --no-open) open_browser=0 ;;
+      --no-omniroute) add_flag --no-omniroute ;;
       --port)
         [ $# -ge 2 ] || { say "--port bir sayı ister."; exit 2; }
         port="$2"
@@ -92,6 +103,13 @@ parse_args() {
     esac
     shift
   done
+  if [ "$safe_mode" -eq 0 ]; then
+    # Free of charge and without a shell: on by default, and still only usable from a superuser session.
+    add_flag --allow-install
+    add_flag --allow-config-edit
+    add_flag --allow-graphify
+    add_flag --allow-models-sync
+  fi
   if [ -n "$port" ] && ! valid_port "$port"; then
     say "Geçersiz port: $port (1 ile 65535 arasında bir sayı olmalı)."
     exit 2

@@ -13,7 +13,9 @@ npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından pake
 **Tek komutla aç.** Adresi elle kopyalamak istemezseniz kökteki [`start-panel.sh`](../start-panel.sh) bu README'deki adımları sizin yerinize yapar: Node sürümünü denetler (22.9 ve üstü), `node_modules` yoksa `npm ci` çalıştırır, `.env` yoksa `.env.example`'dan rastgele bir `AGENT_API_TOKEN` ile oluşturur (izin 600; yalnızca git `.env`'i yok sayıyorsa, var olan `.env`'e asla dokunmaz), paneli başlatır ve adresi tarayıcıda açar (adres anahtar taşımaz; şifreler terminalde yazılır). `Ctrl+C` paneli ve başlattığı her şeyi durdurur.
 
 ```bash
-./start-panel.sh                       # yalnız konsol (kabuk, paket güncelleme, yapay zekâ ve yapılandırma düzenleme kapalı; hiç ücretli çağrı yapmaz)
+./start-panel.sh                       # konsol + paket güncelleme, yapılandırma düzenleme, Graphify, model eşitleme (hepsi yalnız superuser oturumuna açık); kabuk, yapay zekâ ve takımlar kapalı, hiç ücretli çağrı yapmaz
+./start-panel.sh --superuser           # + kabuk (macOS), yapay zekâ ve takımlar: superuser girişiyle her şey kullanılabilir (kabuk komut çalıştırır, yapay zekâ ve takımlar ÜCRETLİDİR)
+./start-panel.sh --safe                # varsayılan açık gelenleri de kapatır; yalnız yazdığınız seçenekler açılır
 ./start-panel.sh --shell --install     # + gerçek kabuk (macOS) ve paket güncelleme
 ./start-panel.sh --teams               # + Takımlar sayfasından takım planlama ve çalıştırma (ÜCRETLİ: model kullanımı harcar)
 ./start-panel.sh --graphify            # + Graphify sayfasından grafik üretme (yalnız kod analizi: model, ağ ve anahtar kullanmaz; git_repo/.venv-graphify kurulu olmalı)
@@ -21,6 +23,7 @@ npm run sdk:manage -- --allow-install    # + Bağımlılıklar sayfasından pake
 ./start-panel.sh --config              # + kanca (hooks) ve MCP kataloğunu sayfadan düzenleme (komut yazılamaz; betik seçilir, anahtar yer tutucudur)
 ./start-panel.sh --all                # + kabuk, paket güncelleme ve yapılandırma düzenleme birlikte (yapay zekâ hariç, çünkü ücretli)
 ./start-panel.sh --no-open --port 8790 # tarayıcıyı açma, başka bir portta çalış
+./start-panel.sh --no-omniroute        # girişten sonra OmniRoute'u başlatma (varsayılan: ilk girişten sonra, kuruluysa 127.0.0.1:20128'de açılır; panel kapanınca durur)
 ```
 
 Bilmeniz gerekenler: 8788 doluysa (çoğu zaman eski bir panel) betik PID'yi yazıp durur, hiçbir süreci kendisi öldürmez; eski panel arayüz dosyalarını başlangıçta bir kez okuduğu için güncellemeleri görmez, önce onu durdurun. Adres, `open` komutuna argüman olarak verildiği için kısa bir an `ps` çıktısında görünür; tek kullanıcılı bir Mac'te sorun değildir, ortak bir makinede `--no-open` ile adresi elle açın. Betik macOS ve Linux içindir (Windows'ta `npm run sdk:manage`).
