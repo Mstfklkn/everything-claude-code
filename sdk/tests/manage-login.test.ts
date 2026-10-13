@@ -199,3 +199,18 @@ test('the shell ticket is for the superuser\'s session; a user session is refuse
     withShell.close()
   }
 })
+
+test('a right password calls the sign-in hook, a wrong one does not, and a failing hook never fails the sign-in', async () => {
+  const calls: string[] = []
+  const hooked = await startConsole({ onSignIn: async () => { calls.push('in'); throw new Error('hook broke') } })
+  try {
+    const post = (password: string) =>
+      fetch(`${hooked.base}/api/login`, { method: 'POST', headers: { ...json, origin: new URL(hooked.base).origin }, body: JSON.stringify({ username: 'user', password }) })
+    assert.equal((await post('wrong')).status, 401)
+    assert.deepEqual(calls, [])
+    assert.equal((await post('user')).status, 200)
+    await until(() => calls.length === 1, 'the hook ran')
+  } finally {
+    await hooked.close()
+  }
+})

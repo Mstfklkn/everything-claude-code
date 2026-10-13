@@ -68,6 +68,15 @@ test('navigation lists every area with the counts of resources', async () => {
   assert.equal(query(dom, '#nav a.active')?.textContent?.startsWith('Genel Bakış'), true)
 })
 
+test('navigation links to OmniRoute in a new tab without leaking the opener', async () => {
+  const dom = await page('#/genel')
+  const link = query(dom, '#nav a[href="http://localhost:20128"]')
+  assert.ok(link, 'OmniRoute link')
+  assert.equal(link.getAttribute('target'), '_blank')
+  assert.equal(link.getAttribute('rel'), 'noopener noreferrer')
+  assert.equal(link.classList.contains('active'), false)
+})
+
 test('overview shows counts, services, git, alerts and recent runs', async () => {
   const dom = await page('#/genel')
   await until(() => /Son çalışmalar/.test(text(dom)) && /Depo/.test(text(dom)), 'overview')

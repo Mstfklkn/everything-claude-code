@@ -6,6 +6,9 @@
   const { el, clear, $ } = P
   const chrome = (P.chrome = {})
 
+  // OmniRoute runs on its own port (the default of `omniroute serve`); its panel opens in a new tab.
+  const OMNIROUTE_URL = 'http://localhost:20128'
+
   const NAV = [
     { href: '#/genel', label: 'Genel Bakış', icon: 'home' },
     { title: 'Kaynaklar' },
@@ -20,11 +23,12 @@
     { title: 'Yönetim' },
     { href: '#/mcp', label: 'MCP Köprüsü', icon: 'link' },
     { href: '#/baglantilar', label: 'Bağlantılar', icon: 'link' },
+    { href: OMNIROUTE_URL, label: 'OmniRoute', icon: 'link', external: true },
     { href: '#/bagimliliklar', label: 'Bağımlılıklar', icon: 'package' },
     { href: '#/ayarlar', label: 'Ayarlar', icon: 'settings' },
   ]
 
-  const PAGES = NAV.filter((entry) => entry.href).map((entry) => ({ label: entry.label, href: entry.href, icon: entry.icon }))
+  const PAGES = NAV.filter((entry) => entry.href && !entry.external).map((entry) => ({ label: entry.label, href: entry.href, icon: entry.icon }))
   const KIND_ROUTE = { agent: 'ajanlar', skill: 'skiller', command: 'komutlar' }
   const KIND_LABEL = { agent: 'Ajan', skill: 'Skill', command: 'Komut' }
 
@@ -50,6 +54,12 @@
     for (const entry of NAV) {
       if (entry.title) {
         nav.append(el('div', { className: 'nav-section' }, el('div', { className: 'nav-title', textContent: entry.title })))
+        continue
+      }
+      if (entry.external) {
+        nav.append(
+          el('a', { className: 'nav-item', href: entry.href, title: `${entry.label} (yeni sekmede açılır)`, attrs: { target: '_blank', rel: 'noopener noreferrer' }, onclick: closeNavOnMobile }, P.icon(entry.icon), el('span', { textContent: entry.label })),
+        )
         continue
       }
       const current = active === entry.href.slice(1) || active.startsWith(`${entry.href.slice(1)}/`)

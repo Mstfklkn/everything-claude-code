@@ -103,6 +103,8 @@ export interface FixtureOptions {
   readonly tamperGraphifyWeb?: boolean
   /** Folder of log files the log view reads. */
   readonly logDir?: string
+  /** Called after every successful sign-in. Default: none. */
+  readonly onSignIn?: () => Promise<unknown>
   /** Receives the panel's own log entries. Default: dropped. */
   readonly log?: (level: string, message: string, context?: Readonly<Record<string, unknown>>) => void
 }
@@ -299,6 +301,7 @@ export async function startConsole(options: FixtureOptions = {}): Promise<Fixtur
     client,
     token: TOKEN,
     accounts: TEST_ACCOUNTS,
+    onSignIn: options.onSignIn,
     log: options.log ?? (() => {}),
     logDir: options.logDir,
     shell: shellOptions,

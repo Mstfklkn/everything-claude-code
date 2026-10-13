@@ -14,7 +14,7 @@ const WINDOW_MS = 60_000
  * session and sets its cookie (HttpOnly, SameSite=Strict); the role lives on the server. `GET /api/session` tells the
  * page whether it already has one, and `POST /api/logout` ends it.
  */
-export function loginRoutes(accounts: readonly Account[], sessions: SessionStore, log: LogFn = () => {}, now: () => number = Date.now): readonly Route[] {
+export function loginRoutes(accounts: readonly Account[], sessions: SessionStore, log: LogFn = () => {}, now: () => number = Date.now, onSignIn?: () => Promise<unknown>): readonly Route[] {
   let failures: readonly number[] = []
   const recent = (): readonly number[] => failures.filter((at) => now() - at < WINDOW_MS)
   return [
@@ -45,6 +45,8 @@ export function loginRoutes(accounts: readonly Account[], sessions: SessionStore
         if (previous) sessions.destroy(previous)
         res.setHeader('set-cookie', sessionCookie(sessions.create(role), sessions.ttlMs))
         log('info', 'login succeeded', { channel: 'auth', role })
+        // After the answer is decided: whatever the hook does (it may start a process) can never fail a sign-in.
+        if (onSignIn) void onSignIn().catch(() => {})
         return { status: 200, data: { role } }
       },
     },

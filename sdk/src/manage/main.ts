@@ -15,6 +15,8 @@ import { buildAdmin } from './admin/build.ts'
 import { readManageConfig } from './config.ts'
 import { childEnvironment } from './services/api-env.ts'
 import { createGitInfo } from './git-info.ts'
+import { createOmniRouteLauncher, isListening, isOnPath } from './services/omniroute-launcher.ts'
+import { createProcessManager } from './services/process-manager.ts'
 import { createItemStore } from './items.ts'
 import { projectPaths } from './project/paths.ts'
 import { createManageServer } from './server.ts'
@@ -36,6 +38,8 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const logOptions = loggerOptionsFromEnv('panel', REPO_ROOT, process.env)
 const log = createLogger(logOptions)
 const GRAPHIFY_HOME = path.join(REPO_ROOT, 'git_repo')
+// OmniRoute listens here by default (`omniroute serve`).
+const OMNIROUTE_PORT = 20128
 // What Graphify may analyse until someone saves a list on the Graphify page.
 const GRAPHIFY_DEFAULT_FOLDERS = ['sdk', 'agents', 'skills', 'commands', 'scripts', 'hooks', 'rules', 'teams']
 
@@ -130,7 +134,20 @@ async function main(): Promise<void> {
     folders: createFolderStore({ repoRoot: REPO_ROOT, file: path.join(GRAPHIFY_HOME, 'graphify-folders.json'), defaults: GRAPHIFY_DEFAULT_FOLDERS }),
     log,
   })
+  const omniroute = createOmniRouteLauncher({
+    manager: createProcessManager({
+      // Loopback only: OmniRoute listens on every interface unless it is told otherwise.
+      spec: { file: 'omniroute', args: ['serve'], cwd: os.homedir(), env: { ...childEnvironment(process.env), OMNIROUTE_SERVER_HOST: '127.0.0.1' } },
+      log,
+    }),
+    port: OMNIROUTE_PORT,
+    enabled: !process.argv.includes('--no-omniroute'),
+    installed: () => isOnPath('omniroute', process.env.PATH),
+    listening: isListening,
+    log,
+  })
   const server = createManageServer({
+    onSignIn: omniroute.onSignIn,
     logDir: logOptions.dir,
     accounts,
     graphify,
@@ -174,6 +191,7 @@ async function main(): Promise<void> {
     admin.api.shutdown()
     teams.shutdown()
     graphify.shutdown()
+    omniroute.shutdown()
     server.close(() => process.exit(0))
     server.closeAllConnections()
   }

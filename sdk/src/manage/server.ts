@@ -58,6 +58,8 @@ export interface ManageServerOptions {
   readonly logDir?: string
   /** The accounts the sign-in accepts. Without any, nobody can sign in. */
   readonly accounts?: readonly Account[]
+  /** Called after every successful sign-in (it starts OmniRoute). Its result and errors never reach the person. */
+  readonly onSignIn?: () => Promise<unknown>
   /** Where the sessions live. Default: a new in-memory store. */
   readonly sessions?: SessionStore
   /** The model runner for the panel's AI features. Present only with --allow-ai (and the administrator key). */
@@ -173,7 +175,7 @@ function buildRoutes(options: ManageServerOptions, sessions: SessionStore): read
   const guard = admin ? createGuard(admin.key) : undefined
   const git = options.git ?? { status: async () => 'unknown' as const, diff: async () => '' }
   return [
-    ...loginRoutes(options.accounts ?? [], sessions, log),
+    ...loginRoutes(options.accounts ?? [], sessions, log, undefined, options.onSignIn),
     ...clientLogRoutes(log),
     ...logReadRoutes(options.logDir, guard),
     ...staticRoutes(UI_DIR, [...(options.shell ? vendorAssets() : []), ...web.assets]),
