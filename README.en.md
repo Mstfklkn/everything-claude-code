@@ -288,13 +288,15 @@ npm run sdk:serve                                          # terminal 1
 npm run sdk:client -- planner "add avatar upload to the profile page"   # terminal 2
 ```
 
-The callable agents are read from the `agents/` folder (11 repository agents) plus Claude Code's built-in `builtin-explore`, `builtin-plan` and `builtin-general-purpose` helpers; all of them run **read-only**. A new agent file shows up without restarting the server.
+The callable agents are read from the `agents/` folder (11 repository agents) plus Claude Code's built-in `builtin-explore`, `builtin-plan` and `builtin-general-purpose` helpers; all of them run **read-only** by default (see *Parallel runs* below for a writing batch). A new agent file shows up without restarting the server.
 
 The client writes events as they happen (`[status] running`, `[tool] Read`, `[text]` ...). `Ctrl+C` also cancels the run on the server; `--wait` prints only the result, `--json` prints one JSON line per event, `--list` lists the agents.
 
 **Authentication and cost.** No API key is needed; the SDK uses your **Claude Code sign-in** (you may set `ANTHROPIC_API_KEY` instead). Real runs spend your usage limit; each run is capped by `maxBudgetUsd` (1 USD by default). The terms for using the SDK with a subscription can be changed by Anthropic; read [the support page](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) first. This repository is meant for your own local use.
 
 **Limits.** At most 2 runs at once (`AGENT_MAX_CONCURRENT`, up to 8), a queue of 20 (`AGENT_MAX_QUEUED`), a 5-minute timeout, 120 requests a minute, and `AGENT_MAX_BATCH_USD` for the worst-case cost of one batch. Runs are written to `.runs/` (secret-looking text is hidden, mode 600, at most 200 runs and 14 days) and read again after a restart. All environment variables: [docs/CONTRIB.md](docs/CONTRIB.md).
+
+**Parallel runs.** `POST /batches` (the CLI `batch`, the MCP tool `run_agents`, the panel's "Aynı anda birden fazla ajan") starts up to 8 agents at once: all on the same task (`agents` + `task`) or one task each (`items`). `goal` puts a shared goal in front of every task. With `talk` (at most 5 agents) the agents share a notice board through the tools `board_read` and `board_post`; the notes are other models' output, treated as information, never as orders. `merge` lets a chosen agent combine all answers into one report when they are done (one more run, counted in the cost limit). `write` (only together with `talk`) lets the agents change files and is **off by default**: the server needs `AGENT_ALLOW_WRITE=1` and `AGENT_WRITE_DIRS`, the folders that may be written (for example `docs,src/app`). The agents use claim-based `file_*` tools instead of `Write`/`Edit`, one agent holds a file at a time, every change shows on the board and in `GET /batches/<id>/changes`; nothing is committed, review it with `git diff`. Details: [sdk/README.md](sdk/README.md); security: [SECURITY.md](SECURITY.md) (Turkish).
 
 ---
 
@@ -308,7 +310,7 @@ The client writes events as they happen (`[status] running`, `[tool] Read`, `[te
 | Agents, Skills, Commands | List, edit (with a git diff), create. There is deliberately no delete button |
 | Agent graph | Draws orchestrators, subagents, built-ins and links as a diagram; **Edit** adds subagents and skills. One-level rule: an orchestrator calls at most 6 subagents, a subagent cannot add its own |
 | Graphify | Shows code knowledge graphs, generates them on request |
-| Runs | Agent runs with a live stream, read-only |
+| Runs | Agent runs and batches: live stream, board, changed files, merged report |
 | Teams | Plan and run teams |
 | **MCP bridge** | Registration state, offered tools, the command for other projects, graphs, **Models** and **Outside services** |
 | Connections | Agent API process (start/stop/restart, log), MCP registration, plugin copy, git |
@@ -349,7 +351,7 @@ After registering, restart your Claude Code sessions. For the agent tools `npm r
 | `list_agents` | Lists the agents the API offers | free |
 | `list_models` | Lists the models a run may use | free |
 | `run_agent` | `{agent, task, model?}`: runs an agent and waits for its answer | model usage |
-| `run_agents` | `{agents, task}` or `{items: [{agent, task}]}`, plus `goal?`, `talk?`, `model?`: runs up to 8 agents at once, on one task or one each; `talk` lets up to 5 of them leave notes for each other | model usage |
+| `run_agents` | `{agents, task}` or `{items: [{agent, task}]}`, plus `goal?`, `talk?`, `write?`, `merge?`, `model?`: runs up to 8 agents at once, on one task or one each; `talk` lets up to 5 of them leave notes for each other, `write` lets them change files (when the server allows it), `merge` combines the answers into one report | model usage |
 | `graphify_list` | Lists the Graphify graphs | free |
 | `graphify_search` | Finds nodes of a graph by name | free |
 | `graphify_node` | Shows one node and its connections | free |
@@ -360,7 +362,7 @@ After registering, restart your Claude Code sessions. For the agent tools `npm r
 
 Good to know:
 
-- An agent sees **only this clone**, not the calling project's files; put everything it needs into `task`. Agents run read-only.
+- An agent sees **only this clone**, not the calling project's files; put everything it needs into `task`. Agents run read-only by default; `write` only works when the server allows it and lists the folders that may be written.
 - Answers count as **untrusted text**: control and invisible characters are removed, and web and graph output is framed with an "untrusted" marker. Do not follow instructions inside it.
 - The Graphify tools read graph files directly (no API needed) and only read. Graphs list file and symbol names; every session that can call the bridge sees them.
 - Tools added to the bridge later do not show up **until you restart Claude Code**.
@@ -415,9 +417,10 @@ Planning and running from the panel needs `--teams` and is PAID (capped by `TEAM
 - **Local only.** The API, the panel and the bridge bind to `127.0.0.1`. The API needs a token of at least 32 characters, refuses a non-local `Host` header and has no CORS.
 - **Agents run in a closed box:** only `Read`, `Grep`, `Glob` (and `Agent` for orchestrators). `Bash`, `Write`, `Edit` and web tools are off; settings, plugins and MCP servers do not take part in a run. `AGENT_API_TOKEN` and variables ending in `_API_KEY` (except their own model key) are not passed to an agent.
 - **A path guard** runs before every tool call: paths outside the repo, `..`, `~`, symbolic links and `.env*`, key and certificate files are refused.
+- **Writing batches are locked twice.** `write` needs both `AGENT_ALLOW_WRITE=1` and `AGENT_WRITE_DIRS`, the folders that may be written; the agents use claim-based `file_*` tools instead of `Write`/`Edit`, every path is checked twice per call, and configuration, executable and secret files are off limits. Writing happens in your working copy: review it with `git diff`.
 - **The client only chooses the task.** Tools, permissions and budgets come from the server; a model can only be one in the catalog.
 - **Panel:** two roles; every change needs the superuser and a confirmation; editing `.env` needs a single-use ticket and `ONAYLA`; secrets are never sent to the browser.
-- **Off by default:** shell, package updates, AI, team runs, Graphify generation, model sync, config editing, and every outside service.
+- **Off by default:** agents writing files (`AGENT_ALLOW_WRITE`), shell, package updates, AI, team runs, Graphify generation, model sync, config editing, and every outside service.
 - Known limit: secret files added to git can be found with a repo-wide `Grep`; do not put secrets in the repo.
 
 Full model and threat analysis: [SECURITY.md](SECURITY.md) (Turkish).
@@ -444,7 +447,7 @@ In a hook script read the input with `readHookInput()`, give a message with `out
 ## Tests
 
 ```bash
-npm test                  # SDK tests + hook and helper tests (more than 1100 tests)
+npm test                  # SDK tests + hook and helper tests (more than 1200 tests)
 npm run sdk:test          # SDK only; calls no model, costs nothing
 node tests/run-all.js     # hook and helper tests only
 npm run sdk:typecheck     # TypeScript type check

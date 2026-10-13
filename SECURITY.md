@@ -12,7 +12,7 @@ Her şey kendi makinenizde çalışır ve yalnızca `127.0.0.1` üzerinde dinler
 
 - tarayıcınızdaki başka bir web sayfasının yerel sunucuları çağırması (CSRF, DNS rebinding);
 - başka bir yerel kullanıcının ya da sürecin anahtarları veya API'yi okuması;
-- bir dosyadaki ya da isteminizdeki metinle yönlendirilen modelin amaçladığınızdan fazlasını yapması (prompt injection);
+- bir dosyadaki ya da isteminizdeki metinle yönlendirilen modelin amaçladığınızdan fazlasını yapması (prompt injection); dosya yazmaya izin verilmiş bir toplu işte bu, dosya değiştirmek demektir;
 - gizli bilgilerin commit edilen dosyalara, günlüklere veya tarayıcıya sızması.
 
 Sunucuların bir ağa açılması amaçlanmamıştır. Bir tünel veya ters vekil (reverse proxy) arkasına koymayın.
@@ -23,13 +23,27 @@ Sunucuların bir ağa açılması amaçlanmamıştır. Bir tünel veya ters veki
 
 - Bearer token (`AGENT_API_TOKEN`, en az 32 karakter), sabit zamanlı karşılaştırma ile doğrulanır.
 - Yalnızca loopback `Host` başlıkları kabul edilir; bu, DNS rebinding'i engeller. CORS başlığı gönderilmez.
-- İstek gövdesi (64 KB), görev (10.000 karakter) ve toplu istek (8 öğe ve maliyet tavanı) sınırlıdır.
+- İstek gövdesi (64 KB), görev (10.000 karakter) ve toplu istek (8 öğe, birbirine not bırakan toplu işte 5; ve maliyet tavanı, `merge` çalıştırması dahil) sınırlıdır.
 - Kimliksiz istekler, kimlikli okumalar ve kimlikli yazmalar için ayrı hız sınırı kovaları vardır.
 - İstemci yalnızca görevi seçer. Araçlar, izin modu ve bütçeler sunucudan gelir; istemcinin gönderdiği değerler yok sayılır.
-- Her ajan salt okunur çalışır (`Read`, `Grep`, `Glob`); ayarlar, eklentiler ve MCP sunucuları kapalıdır. Alt ajanlar da aynı araçlarla sınırlandırılır.
+- Her ajan varsayılan olarak salt okunur çalışır (`Read`, `Grep`, `Glob`); ayarlar ve eklentiler kapalıdır, MCP sunucusu olarak yalnızca not panosu ve (yazma açıksa) dosya araçları verilir (aşağıda *Paralel işler*). `Bash`, `Write` ve `Edit` her durumda kapalıdır. Alt ajanlar her zaman yalnızca `Read`, `Grep`, `Glob` ile sınırlandırılır; pano ve dosya araçlarına erişemez.
 - Bir path guard hook'u araçları depoyla sınırlar ve gizli dosyaları reddeder (`.env*`, `*.pem`, `id_rsa`, `.npmrc`, `.pgpass`, `.kube`, `.aws`, `.ssh`, `.git` ve benzerleri). Örnek dosyalar (`*.example`, `*.sample`) okunabilir kalır.
 - Olay akışları JSON olarak kodlanır, araç girdileri istemcilere gönderilmez; CLI ve MCP araçlarında model çıktısındaki terminal kontrol karakterleri temizlenir. Dış servisler (`connectors/*.json`) kod çalıştırmaz: bildirim yalnızca tek bir genel adres, bir anahtar adı ve bir istek şablonu tanımlar; çıkış `sdk/src/connectors/egress.ts` içindeki tek HTTPS isteğidir (sertifika denetimi, yönlendirme yok, süre ve boyut sınırı, bağlantı anında özel/yerel adreslerin reddi). Servisler kapalı başlar, süper kullanıcı onayıyla açılır, dakikada ve günde sınırlıdır; anahtar yalnızca ajan API sürecindedir, `*_API_KEY` ile biten değişkenler (`ANTHROPIC_API_KEY` hariç) ajanlara geçmez, sorgu metni ve anahtar günlüğe yazılmaz, yanıt güvenilmeyen metin sayılır ve ajanlara verilmez. `--allow-models-sync` yalnızca `api.anthropic.com` adresine tek bir salt okunur istek yapar ve yalnızca öneri üretir. MCP köprüsünün `graphify_*` araçları grafik dosyalarını API'yi atlayarak, yalnızca okuyarak açar: kimlik katalogla eşleştirilir (yola eklenmez), klasör dışına giden bağlar reddedilir, çıktı kısaltılır ve temizlenir; grafikteki ad ve yollar güvenilmeyen metindir.
 - İstemci loopback olmayan URL'leri reddeder ve yönlendirmeleri izlemez; böylece token başka bir yere gönderilmez.
+
+### Paralel işler: not panosu, birleştirme ve dosya yazma
+
+Bir toplu iş (`POST /batches`) ortak bir `goal`, ajan başına ayrı görevler (`items`), `talk`, `merge` ve `write` alabilir. İstemci bunların yalnızca doğru türde değerlerini gönderebilir; araç, izin ve bütçe yine sunucudan gelir.
+
+- **Not panosu (`talk`, en çok 5 ajan).** Pano toplu işe özeldir ve bellekte durur; başka bir toplu işin panosuna ulaşılamaz. Ajan yalnızca kendi adıyla yazar (aynı ajan iki kez varsa `ad#1`, `ad#2`). Bir not tek satıra indirilir (satır sonları ve kontrol karakterleri atılır; başka bir ajanın satırını taklit edemez), en çok 2000 karakterdir, bir ajan en çok 10 not yazar, bir okuma en yeni 20 notu döner, panoda 100 not tutulur. Notlar başka modellerin çıktısıdır: araç yanıtında ve MCP çıktısında JSON satırı olarak, güvenilmeyen metin diye verilir; panel onları metin düğümüyle gösterir.
+- **Birleştirme (`merge`).** Seçilen ajan, hepsi bittikten sonra cevapların kesilmiş hallerini (görev sınırı 10.000 karakteri aşmaz) bilgi olarak alır. Bir çalıştırma daha harcar ve maliyet tavanına dahildir; hiçbir şey başarılı olmadıysa ya da toplu iş iptal edildiyse çalışmaz.
+- **Dosya yazma (`write`, yalnızca `talk` ile).** Kapalıdır ve **iki ayrı koşul** ister: sunucuda `AGENT_ALLOW_WRITE=1` (başka bir değer başlatmayı durdurur) ve yazılabilir klasörleri sayan `AGENT_WRITE_DIRS`. İkincisi olmadan yazma açılmaz; liste, sunucu kodu, test, hook, script, skill, başka klonlar ya da gizli ad taşıyan bir klasör içeremez (açılışta doğrulanır). Ajanlar `Write`/`Edit` yerine dört araç alır (`file_claim`, `file_edit`, `file_write`, `file_release`):
+  - **İzin listesi:** yol listedeki klasörlerden birinin altında olmalıdır. Depo dışına çıkan yollar, `..`, `~`, dosya bağları, gizli dosyalar ve klasörler, `.env*`/anahtarlar, yapılandırma (`package.json`, `tsconfig.json`, `*.config.*`, `CLAUDE*.md`, `Makefile`) ve kendiliğinden çalışan dosyalar (`.sh`, `.pth` vb.) her zaman yasaktır. Yol hem path guard'da hem çalışma alanında denetlenir; klasör bağları çözülür ve denetim, kilit ve yazma tek çözülmüş yolu kullanır.
+  - **Kilit:** bir dosyayı aynı anda tek ajan tutar (APFS gibi büyük/küçük harf ve Unicode katlamasıyla), kilit 2 dakikada kendiliğinden düşer, bir ajan en çok 20 dosya tutar. Kilitli dosyayı isteyen ajan, tutanın adıyla reddedilir.
+  - **Eski okumayla ezme yok:** `file_edit` tam olarak bir yerde geçen metni değiştirir; metin değişmişse işlem başarısız olur.
+  - **Güvenli kaydetme:** dosya, tahmin edilemeyen adlı gizli bir geçici dosyaya (bağ izlenmeden, başka dosyanın üstüne yazılmadan) yazılır, sonra yerine taşınır; dosya kipi korunur.
+  - **Sınırlar:** dosya en çok 200.000 karakter; bir toplu iş en çok 200 dosya, 300 değişiklik ve 20 milyon karakter yazar.
+  - **İzlenebilirlik:** her değişiklik panoya düşer ve `GET /batches/<id>/changes` ile listelenir. Hiçbir şey commit edilmez.
 
 ### Yönetim paneli (`npm run sdk:manage`, `./start-panel.sh`)
 
@@ -78,6 +92,8 @@ Bunlar panel başlatılırken bir bayrak gerektirir. Her biri sayfanın yapabild
 
 `./start-panel.sh --all` kabuk, kurulum ve yapılandırma düzenlemeyi birlikte açar. Ücretli yapay zekâ seçeneğini asla açmaz.
 
+Agent API tarafında da bir ayar varsayılan olarak kapalıdır: **ajanların dosya yazması** (`AGENT_ALLOW_WRITE=1` ve `AGENT_WRITE_DIRS`, bkz. *Paralel işler*). Yalnızca gerçekten ihtiyacınız olan klasörleri listeleyin.
+
 ## Tarayıcı kabuğu
 
 Kabuk yalnızca **`superuser` oturumuna** açıktır (bilet rotası başka her oturuma 403 verir). Sizin kullanıcınızla, bir macOS sandbox profili içinde çalışır; profil `(allow default)` ile başlar ve şunları **engeller**:
@@ -101,6 +117,10 @@ Bu, root'a ve kalıcılığa giden doğrudan yolları zorlaştırır; **garanti 
 
 ## Bilinen sınırlar
 
+- **Dosya yazma çalışma kopyanızda olur**, ayrı bir worktree'de ya da kopyada değil. İzin verdiğiniz klasörlerdeki kaynak dosyalar değiştirilebilir; commit etmeden önce `git diff` ile gözden geçirin. Sunucu kodunu etkileyen bir değişiklik yeniden başlatmada devreye girer.
+- Yazan bir toplu işi, API token'ına sahip herkes (MCP köprüsüyle bağlanan bir Claude Code oturumu dahil) başlatabilir; ayrı bir onay adımı yoktur. Köprüyü kullanan oturum prompt injection'a açıksa `AGENT_ALLOW_WRITE`'ı kapalı tutun.
+- Kilitler, çalışma bitince hemen değil en çok 2 dakikada düşer. Boş slot yoksa kuyruktaki ajanlar diğerlerinden sonra başlar ve panodaki konuşmayı kaçırır; `merge` çalıştırması için de bitişte boş bir slot gerekir (yoksa özet `failed` olur).
+- Yazma ve pano, yalnızca kod okunarak ve sahte model akışlarıyla yapılan testlerle sınandı; gerçek bir modelle uçtan uca denenmedi. Güvenlik incelemesi bir ajan tarafından yapıldı, bağımsız bir denetim yerine geçmez.
 - Yolsuz bir `Grep` çağrısı depo kökünde arama yapar. `.env` gibi yok sayılan dosyalardan satır döndürüp döndüremeyeceği arama aracının yok sayma kurallarına bağlıdır ve path guard tarafından zorlanmaz.
 - Gizli bilgi tarayıcısı ve MCP katalog denetimi incelemenin yerini tutmaz. Katalog bir sandbox değildir: girdiler kendi yapılandırmanıza kopyalanır ve orada kod çalıştırabilir.
 - Sandbox profili ve kendi kendine test yalnızca macOS'ta denendi. Diğer sistemlerde kabuk kapalı kalır.

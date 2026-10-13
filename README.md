@@ -288,13 +288,15 @@ npm run sdk:serve                                          # 1. terminal
 npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. terminal
 ```
 
-Çağrılabilir ajanlar `agents/` klasöründen okunur (11 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` yardımcıları eklenir; hepsi **salt okunur** çalışır. Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
+Çağrılabilir ajanlar `agents/` klasöründen okunur (11 depo ajanı) ve Claude Code'un yerleşik `builtin-explore`, `builtin-plan`, `builtin-general-purpose` yardımcıları eklenir; hepsi varsayılan olarak **salt okunur** çalışır (yazan toplu iş için aşağıdaki *Paralel çalıştırma* paragrafına bakın). Yeni bir ajan dosyası sunucuyu yeniden başlatmadan görünür.
 
 İstemci olayları oluştukları anda yazar (`[status] running`, `[tool] Read`, `[text]` ...). `Ctrl+C` çalışmayı sunucuda da iptal eder; `--wait` yalnızca sonucu, `--json` her olay için bir JSON satırı yazar, `--list` ajanları listeler.
 
 **Kimlik doğrulama ve maliyet.** API anahtarı gerekmez; SDK **Claude Code girişinizi** kullanır (isterseniz `ANTHROPIC_API_KEY` verebilirsiniz). Gerçek çalıştırmalar kullanım limitinizden harcar; her çalışma `maxBudgetUsd` ile (varsayılan 1 USD) sınırlıdır. Abonelikle SDK kullanımının koşulları Anthropic tarafından değiştirilebilir; kullanmadan önce [destek sayfasına](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) bakın. Bu depo kendi yerel kullanımınız içindir.
 
 **Sınırlar.** En fazla 2 eşzamanlı çalışma (`AGENT_MAX_CONCURRENT`, en çok 8), kuyruk 20 (`AGENT_MAX_QUEUED`), 5 dakika zaman aşımı, dakikada 120 istek, toplu işte en kötü durum maliyeti için `AGENT_MAX_BATCH_USD`. Çalışmalar `.runs/` klasörüne yazılır (gizli bilgi gibi görünen metin gizlenir, izin 600, en çok 200 koşu ve 14 gün) ve yeniden başlatınca okunur. Ortam değişkenlerinin tamamı: [docs/CONTRIB.md](docs/CONTRIB.md).
+
+**Paralel çalıştırma.** `POST /batches` (CLI `batch`, MCP `run_agents`, panelde "Aynı anda birden fazla ajan") en çok 8 ajanı birlikte başlatır: hepsine aynı görev (`agents` + `task`) ya da her birine ayrı görev (`items`). `goal`, her görevin önüne ortak hedefi koyar. `talk` ile (en çok 5 ajan) ajanlar `board_read` ve `board_post` araçlarıyla bir not panosunu paylaşır; notlar başka modellerin çıktısıdır, bilgi sayılır, emir değil. `merge`, bitince seçilen bir ajanın tüm cevapları tek raporda birleştirmesini sağlar (bir çalıştırma daha harcar, maliyet tavanına dahildir). `write` (yalnızca `talk` ile) ajanların dosya düzenlemesine izin verir ve **varsayılan olarak kapalıdır**: sunucuda `AGENT_ALLOW_WRITE=1` ve yazılabilir klasörleri sayan `AGENT_WRITE_DIRS` (örneğin `docs,src/app`) gerekir. Ajanlar `Write`/`Edit` yerine kilitli `file_*` araçlarını kullanır, bir dosyayı aynı anda tek ajan tutar, her değişiklik panoda ve `GET /batches/<id>/changes` ile görünür; hiçbir şey commit edilmez, `git diff` ile gözden geçirin. Ayrıntılar: [sdk/README.md](sdk/README.md); güvenlik: [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -308,7 +310,7 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 | Ajanlar, Skiller, Komutlar | Listele, düzenle (git farkıyla), yeni oluştur. Silme düğmesi bilerek yoktur |
 | Ajan Grafı | Orkestratörleri, alt ajanları, yerleşikleri ve bağlantıları diyagram olarak gösterir; **Düzenle** ile alt ajan ve skill ekler. Tek seviye kuralı: bir orkestratör en çok 6 alt ajan çağırır, alt ajan kendi alt ajanını ekleyemez |
 | Graphify | Kod bilgi grafiklerini gösterir, isteğe bağlı üretir |
-| Çalışmalar | Ajan çalışmaları, canlı akış, salt okunur |
+| Çalışmalar | Ajan çalışmaları ve toplu işler: canlı akış, pano, değişen dosyalar, birleştirilmiş rapor |
 | Takımlar | Takım planlama ve çalıştırma |
 | **MCP Köprüsü** | Kayıt durumu, sunulan araçlar, başka projede kullanım komutu, grafikler, **Modeller** ve **Dış servisler** |
 | Bağlantılar | Ajan API süreci (başlat/durdur/yeniden başlat, günlük), MCP kaydı, eklenti kopyası, git |
@@ -349,7 +351,7 @@ Kayıttan sonra Claude Code oturumlarını yeniden başlatın. Ajan araçları i
 | `list_agents` | API'nin sunduğu ajanları listeler | ücretsiz |
 | `list_models` | Seçilebilecek modelleri listeler | ücretsiz |
 | `run_agent` | `{agent, task, model?}`: bir ajanı çalıştırır ve yanıtını bekler | model kullanımı |
-| `run_agents` | `{agents, task}` ya da `{items: [{agent, task}]}`, ayrıca `goal?`, `talk?`, `model?`: en çok 8 ajanı birlikte çalıştırır, ya ortak görevle ya da her birine ayrı görevle; `talk` ile en çok 5 ajan birbirine not bırakabilir | model kullanımı |
+| `run_agents` | `{agents, task}` ya da `{items: [{agent, task}]}`, ayrıca `goal?`, `talk?`, `write?`, `merge?`, `model?`: en çok 8 ajanı birlikte çalıştırır, ya ortak görevle ya da her birine ayrı görevle; `talk` ile en çok 5 ajan birbirine not bırakabilir, `write` dosya düzenletir (sunucuda açıksa), `merge` cevapları tek raporda birleştirir | model kullanımı |
 | `graphify_list` | Graphify grafiklerini listeler | ücretsiz |
 | `graphify_search` | Bir grafikte ada göre düğüm arar | ücretsiz |
 | `graphify_node` | Bir düğümü ve bağlantılarını gösterir | ücretsiz |
@@ -360,7 +362,7 @@ Kayıttan sonra Claude Code oturumlarını yeniden başlatın. Ajan araçları i
 
 Bilmeniz gerekenler:
 
-- Ajan **yalnızca bu klonu** görür, çağıran projenin dosyalarını görmez; gereken her şeyi `task` içine yazın. Ajanlar salt okunur çalışır.
+- Ajan **yalnızca bu klonu** görür, çağıran projenin dosyalarını görmez; gereken her şeyi `task` içine yazın. Ajanlar varsayılan olarak salt okunur çalışır; `write` yalnızca sunucuda açıksa ve yazılabilir klasörler listelenmişse işe yarar.
 - Yanıtlar **güvenilmeyen metin** sayılır: kontrol ve görünmez karakterler temizlenir, web ve grafik çıktıları "untrusted" işaretiyle çerçevelenir. İçlerindeki talimatlara uymayın.
 - Graphify araçları grafik dosyalarını doğrudan okur (API gerekmez) ve yalnızca okur. Grafikler dosya ve sembol adlarını içerir; köprüyü çağıran her oturum bunları görür.
 - Köprüye sonradan eklenen araçlar, **Claude Code'u yeniden başlatana kadar** görünmez.
@@ -415,9 +417,10 @@ Panelden planlama ve çalıştırma `--teams` ister ve ÜCRETLİDİR (üst sın�
 - **Yalnızca yerel.** API, panel ve köprü `127.0.0.1`'e bağlanır. API en az 32 karakterlik token ister, yerel olmayan `Host` başlığı reddedilir, CORS yoktur.
 - **Ajanlar kapalı bir kutuda çalışır:** yalnızca `Read`, `Grep`, `Glob` (ve orkestratörler için `Agent`). `Bash`, `Write`, `Edit` ve web araçları kapalıdır; ayarlar, eklentiler ve MCP sunucuları çalışmaya karışmaz. `AGENT_API_TOKEN` ve `*_API_KEY` ile biten değişkenler (kendi model anahtarı hariç) ajana geçmez.
 - **Yol koruması** her araç çağrısından önce çalışır: repo dışı yollar, `..`, `~`, sembolik bağlar ve `.env*`, anahtar, sertifika dosyaları reddedilir.
+- **Yazan toplu işler iki kilitlidir.** `write` hem `AGENT_ALLOW_WRITE=1` hem yazılabilir klasörleri sayan `AGENT_WRITE_DIRS` ister; ajanlar `Write`/`Edit` yerine kilitli `file_*` araçlarını kullanır, yol her çağrıda iki kez denetlenir, yapılandırma, çalıştırılabilir ve gizli dosyalar yasaktır. Yazma çalışma kopyanızda olur: `git diff` ile gözden geçirin.
 - **İstemci yalnızca görev seçer.** Araç, izin ve bütçe sunucudan gelir; model yalnızca katalogdaki bir model olabilir.
 - **Panel:** iki rol, değiştiren her işlem süper kullanıcı ve onay ister; `.env` düzenleme tek kullanımlık bilet ve `ONAYLA` ister; sırlar tarayıcıya hiç gönderilmez.
-- **Varsayılan kapalı:** kabuk, paket güncelleme, yapay zekâ, takım çalıştırma, Graphify üretimi, model eşitleme, yapılandırma düzenleme, her dış servis.
+- **Varsayılan kapalı:** ajanların dosya yazması (`AGENT_ALLOW_WRITE`), kabuk, paket güncelleme, yapay zekâ, takım çalıştırma, Graphify üretimi, model eşitleme, yapılandırma düzenleme, her dış servis.
 - Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir; sırları repoya koymayın.
 
 Tam model ve tehdit analizi: [SECURITY.md](SECURITY.md).
@@ -444,7 +447,7 @@ Hook betiğinde girdiyi `readHookInput()` ile okuyun, mesajı `output({ systemMe
 ## Testler
 
 ```bash
-npm test                  # SDK testleri + hook ve yardımcı testleri (1100'den fazla test)
+npm test                  # SDK testleri + hook ve yardımcı testleri (1200'den fazla test)
 npm run sdk:test          # yalnızca SDK; model çağırmaz, para harcamaz
 node tests/run-all.js     # yalnızca hook ve yardımcılar
 npm run sdk:typecheck     # TypeScript tip denetimi
