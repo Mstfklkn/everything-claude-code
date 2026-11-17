@@ -127,6 +127,14 @@ npm test                 # her şey yeşil mi? (model çağırmaz, para harcamaz
 
 Hook'u denemek için Claude'dan `npm run dev` çalıştırmasını isteyin; `[Hook] BLOCKED: Dev server must run in tmux for log access` görmelisiniz.
 
+**Güncelleme.** Kurulu eklenti, kurulduğu andaki commit'in bir kopyasıdır; klasördeki değişiklikleri kendiliğinden almaz. Ajan, komut, skill ya da hook değiştirdiğinizde commit attıktan sonra şunu çalıştırıp Claude Code'u yeniden başlatmanız yeterli:
+
+```bash
+claude plugin update everything-claude-code@everything-claude-code
+```
+
+Dosyaları `~/.claude/` altına elle kopyalamanız gerekmez; kopyalarsanız ajanlar iki kez yüklenir (`install-agents.sh` bu durumda uyarır). Klonu başka bir klasöre taşıdıysanız `./fix-plugin-path.sh` eklentiyi yeni yoldan yeniden kurar (`--dry-run` önce ne yapacağını gösterir).
+
 ---
 
 ## 10 dakikada başlangıç
@@ -466,7 +474,7 @@ SDK testleri elle yazılmış SDK mesaj dizileriyle çalışır; API, istemci, p
 | `npm run dev` engelleniyor | Bilinçli: `tmux new-session -d -s dev "npm run dev"` |
 | Yeni `.md` dosyası yazılamıyor | Dosyayı `docs/` altına koyun veya mevcut belgeye ekleyin |
 | Prettier/tsc çalışmıyor | Projeye yerel kurun: `bun add -d prettier typescript` |
-| Yeni ajan/skill/komut başka oturumda görünmüyor | Kurulu eklenti eski bir anlık görüntüdür; `/plugin` ile güncelleyin, yeniden başlatın |
+| Yeni ajan/skill/komut başka oturumda görünmüyor | Kurulu eklenti eski bir anlık görüntüdür; `claude plugin update everything-claude-code@everything-claude-code` çalıştırın, yeniden başlatın |
 | `sdk:serve`: `AGENT_API_TOKEN must be set` | `.env` içine en az 32 karakterlik token ekleyin: `openssl rand -hex 24` |
 | İstemci: `Cannot reach http://127.0.0.1:8787` | Sunucu kapalı; `npm run sdk:serve` çalıştırın |
 | İstemci: `Unauthorized` (401) | İstemci ve sunucudaki `AGENT_API_TOKEN` farklı; `.env` değişince sunucuyu yeniden başlatın |

@@ -127,6 +127,14 @@ npm test                 # is everything green? (calls no model, costs nothing)
 
 To try a hook, ask Claude to run `npm run dev`; you should see `[Hook] BLOCKED: Dev server must run in tmux for log access`.
 
+**Updating.** The installed plugin is a copy of the commit it was installed from; it does not pick up changes in the folder by itself. After you change an agent, command, skill or hook, commit it, then run this and restart Claude Code:
+
+```bash
+claude plugin update everything-claude-code@everything-claude-code
+```
+
+There is no need to copy files into `~/.claude/`; if you do, the agents load twice (`install-agents.sh` warns about this). If you moved the clone to another folder, `./fix-plugin-path.sh` installs the plugin again from the new path (`--dry-run` shows what it would do first).
+
 ---
 
 ## Getting started in ten minutes
@@ -466,7 +474,7 @@ The SDK tests run on hand-written SDK message sequences; the API, client, panel 
 | `npm run dev` is blocked | On purpose: `tmux new-session -d -s dev "npm run dev"` |
 | A new `.md` file cannot be written | Put it under `docs/` or add to an existing document |
 | Prettier/tsc do not run | Install locally in the project: `bun add -d prettier typescript` |
-| A new agent/skill/command is missing in another session | The installed plugin is an old snapshot; update with `/plugin` and restart |
+| A new agent/skill/command is missing in another session | The installed plugin is an old snapshot; run `claude plugin update everything-claude-code@everything-claude-code` and restart |
 | `sdk:serve`: `AGENT_API_TOKEN must be set` | Add a token of 32+ characters to `.env`: `openssl rand -hex 24` |
 | Client: `Cannot reach http://127.0.0.1:8787` | The server is not running; run `npm run sdk:serve` |
 | Client: `Unauthorized` (401) | The `AGENT_API_TOKEN` differs between client and server; restart the server after changing `.env` |
