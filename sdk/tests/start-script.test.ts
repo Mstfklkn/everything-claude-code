@@ -237,19 +237,36 @@ test('dependencies are installed with npm ci only when they are missing', { skip
   await second.exited
 })
 
-test('the panel starts with no extra powers unless they are asked for', { skip }, async () => {
+test('by default the panel gets only the free, shell-free powers, and never config editing', { skip }, async () => {
   const plain = makeBox({ env: 'X=1\n' })
   const first = await run(plain, ['--no-open'])
   await waitFor(() => plain.read('calls').includes('run'), 'the panel to start')
-  assert.match(plain.read('calls'), /^npm run sdk:manage/m)
-  assert.doesNotMatch(plain.read('calls'), /--allow/)
+  assert.match(plain.read('calls'), /^npm run sdk:manage -- --allow-install --allow-graphify --allow-models-sync( MANAGE_PORT=\d+)?\s*$/m)
+  for (const flag of [/--allow-config-edit/, /--allow-shell/, /--allow-ai/, /--allow-teams/]) assert.doesNotMatch(plain.read('calls'), flag)
   first.child.kill('SIGTERM')
   await first.exited
 
   const strong = makeBox({ env: 'X=1\n' })
   const second = await run(strong, ['--no-open', '--shell', '--install', '--ai', '--config'])
   await waitFor(() => strong.read('calls').includes('run'), 'the panel to start')
-  assert.match(strong.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-ai --allow-config-edit/)
+  assert.match(strong.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-ai --allow-config-edit --allow-graphify --allow-models-sync( MANAGE_PORT=\d+)?\s*$/m)
+  second.child.kill('SIGTERM')
+  await second.exited
+})
+
+test('--safe starts the panel with no extra powers unless they are asked for', { skip }, async () => {
+  const plain = makeBox({ env: 'X=1\n' })
+  const first = await run(plain, ['--no-open', '--safe'])
+  await waitFor(() => plain.read('calls').includes('run'), 'the panel to start')
+  assert.match(plain.read('calls'), /^npm run sdk:manage/m)
+  assert.doesNotMatch(plain.read('calls'), /--allow/)
+  first.child.kill('SIGTERM')
+  await first.exited
+
+  const chosen = makeBox({ env: 'X=1\n' })
+  const second = await run(chosen, ['--no-open', '--safe', '--graphify'])
+  await waitFor(() => chosen.read('calls').includes('run'), 'the panel to start')
+  assert.match(chosen.read('calls'), /npm run sdk:manage -- --allow-graphify( MANAGE_PORT=\d+)?\s*$/m)
   second.child.kill('SIGTERM')
   await second.exited
 })
@@ -258,10 +275,27 @@ test('--all opens shell, install and config but never the paid AI, without repea
   const box = makeBox({ env: 'X=1\n' })
   const result = await run(box, ['--no-open', '--all', '--install'])
   await waitFor(() => box.read('calls').includes('run'), 'the panel to start')
-  assert.match(box.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-config-edit( MANAGE_PORT=\d+)?\s*$/m)
+  assert.match(box.read('calls'), /npm run sdk:manage -- --allow-shell --allow-install --allow-config-edit --allow-graphify --allow-models-sync( MANAGE_PORT=\d+)?\s*$/m)
   assert.doesNotMatch(box.read('calls'), /--allow-ai/)
   result.child.kill('SIGTERM')
   await result.exited
+})
+
+test('--superuser opens the shell and the paid features, and config editing only with --config', { skip }, async () => {
+  const box = makeBox({ env: 'X=1\n' })
+  const result = await run(box, ['--no-open', '--superuser'])
+  await waitFor(() => box.read('calls').includes('run'), 'the panel to start')
+  assert.match(box.read('calls'), /npm run sdk:manage -- --allow-shell --allow-ai --allow-teams --allow-install --allow-graphify --allow-models-sync( MANAGE_PORT=\d+)?\s*$/m)
+  assert.doesNotMatch(box.read('calls'), /--allow-config-edit/)
+  result.child.kill('SIGTERM')
+  await result.exited
+
+  const everything = makeBox({ env: 'X=1\n' })
+  const second = await run(everything, ['--no-open', '--superuser', '--config'])
+  await waitFor(() => everything.read('calls').includes('run'), 'the panel to start')
+  assert.match(everything.read('calls'), /npm run sdk:manage -- --allow-shell --allow-ai --allow-teams --allow-config-edit --allow-install --allow-graphify --allow-models-sync( MANAGE_PORT=\d+)?\s*$/m)
+  second.child.kill('SIGTERM')
+  await second.exited
 })
 
 test('--port is handed to the panel as MANAGE_PORT, over .env and the environment', { skip }, async () => {

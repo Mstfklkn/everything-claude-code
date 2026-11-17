@@ -6,8 +6,11 @@
   const { el, clear, $ } = P
   const chrome = (P.chrome = {})
 
-  // OmniRoute runs on its own port (the default of `omniroute serve`); its panel opens in a new tab.
-  const OMNIROUTE_URL = 'http://localhost:20128'
+  // OmniRoute runs on its own port (the default of `omniroute serve`) on the host the panel was opened on;
+  // its panel opens in a new tab. It serves plain HTTP on loopback, so the scheme is fixed even if the panel
+  // were ever reached over HTTPS. The address is built from the host, never typed in.
+  const OMNIROUTE_PORT = 20128
+  const OMNIROUTE_URL = `http:${'//'}${location.hostname}:${OMNIROUTE_PORT}`
 
   const NAV = [
     { href: '#/genel', label: 'Genel Bakış', icon: 'home' },

@@ -317,10 +317,10 @@ The client writes events as they happen (`[status] running`, `[tool] Read`, `[te
 | Dependencies | npm packages, outdated ones, security audit |
 | Settings | `.env` values (secrets are write-only), personalization, logs, security overview |
 
-Risky capabilities are **off by default** and are switched on only by start options:
+Risky capabilities are **off by default** and are switched on only by start options. `start-panel.sh` turns on only the free, shell-free ones by itself (package updates, Graphify, model sync), usable from a superuser session only; `--safe` turns those off too:
 
 ```bash
-./start-panel.sh                  # console only; no paid calls, shell, package updates or config editing
+./start-panel.sh                  # console + package updates, Graphify, model sync; no paid calls, shell or config editing
 ./start-panel.sh --all            # + shell, package updates and config editing (not the paid --ai and --teams)
 ./start-panel.sh --shell          # + sandboxed real shell (macOS only; cannot reach root)
 ./start-panel.sh --install        # + package updates from the Dependencies page
@@ -420,7 +420,7 @@ Planning and running from the panel needs `--teams` and is PAID (capped by `TEAM
 - **Writing batches are locked twice.** `write` needs both `AGENT_ALLOW_WRITE=1` and `AGENT_WRITE_DIRS`, the folders that may be written; the agents use claim-based `file_*` tools instead of `Write`/`Edit`, every path is checked twice per call, and configuration, executable and secret files are off limits. Writing happens in your working copy: review it with `git diff`.
 - **The client only chooses the task.** Tools, permissions and budgets come from the server; a model can only be one in the catalog.
 - **Panel:** two roles; every change needs the superuser and a confirmation; editing `.env` needs a single-use ticket and `ONAYLA`; secrets are never sent to the browser.
-- **Off by default:** agents writing files (`AGENT_ALLOW_WRITE`), shell, package updates, AI, team runs, Graphify generation, model sync, config editing, and every outside service.
+- **Off by default** (`npm run sdk:manage`; `start-panel.sh` turns on the free package updates, Graphify and model sync, `--safe` turns them off)**:** agents writing files (`AGENT_ALLOW_WRITE`), shell, package updates, AI, team runs, Graphify generation, model sync, config editing, and every outside service.
 - Known limit: secret files added to git can be found with a repo-wide `Grep`; do not put secrets in the repo.
 
 Full model and threat analysis: [SECURITY.md](SECURITY.md) (Turkish).

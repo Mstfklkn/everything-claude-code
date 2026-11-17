@@ -90,7 +90,7 @@ Bunlar panel başlatılırken bir bayrak gerektirir. Her biri sayfanın yapabild
 | `--allow-ai` | Model tarafından yazılan taslaklar ve yeniden yazımlar | Para harcar; model dosya içeriğiyle yönlendirilebilir |
 | `--allow-config-edit` | `hooks/hooks.json` ve `mcp-configs/mcp-servers.json` düzenleme | Bu dosyalar makinenizde çalışacak komutları tanımlar |
 
-`./start-panel.sh --all` kabuk, kurulum ve yapılandırma düzenlemeyi birlikte açar. Ücretli yapay zekâ seçeneğini asla açmaz.
+`./start-panel.sh` seçeneksiz çalıştırıldığında yalnızca ücretsiz ve kabuksuz bayrakları açar: `--allow-install`, `--allow-graphify`, `--allow-models-sync` (yalnız superuser oturumu kullanır; `--safe` bunları da kapatır). `--allow-config-edit` hiçbir zaman varsayılan değildir. `./start-panel.sh --all` kabuk, kurulum ve yapılandırma düzenlemeyi birlikte açar. Ücretli yapay zekâ seçeneğini asla açmaz.
 
 Agent API tarafında da bir ayar varsayılan olarak kapalıdır: **ajanların dosya yazması** (`AGENT_ALLOW_WRITE=1` ve `AGENT_WRITE_DIRS`, bkz. *Paralel işler*). Yalnızca gerçekten ihtiyacınız olan klasörleri listeleyin.
 

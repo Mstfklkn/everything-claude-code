@@ -68,9 +68,10 @@ test('navigation lists every area with the counts of resources', async () => {
   assert.equal(query(dom, '#nav a.active')?.textContent?.startsWith('Genel Bakış'), true)
 })
 
-test('navigation links to OmniRoute in a new tab without leaking the opener', async () => {
+test('navigation links to OmniRoute on the panel\'s own host in a new tab without leaking the opener', async () => {
   const dom = await page('#/genel')
-  const link = query(dom, '#nav a[href="http://localhost:20128"]')
+  // OmniRoute is bound to 127.0.0.1 (OMNIROUTE_SERVER_HOST); the link follows the host the panel was opened on.
+  const link = query(dom, `#nav a[href="http://${new URL(fixture.base).hostname}:20128"]`)
   assert.ok(link, 'OmniRoute link')
   assert.equal(link.getAttribute('target'), '_blank')
   assert.equal(link.getAttribute('rel'), 'noopener noreferrer')

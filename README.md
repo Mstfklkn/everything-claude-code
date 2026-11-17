@@ -317,10 +317,10 @@ npm run sdk:client -- planner "profil sayfasına avatar yükleme ekle"   # 2. te
 | Bağımlılıklar | npm paketleri, güncel olmayanlar, güvenlik denetimi |
 | Ayarlar | `.env` değerleri (sırlar yalnızca yazılır), kişiselleştirme, günlükler, güvenlik özeti |
 
-Risk taşıyan yetenekler **varsayılan olarak kapalıdır** ve yalnızca başlatma bayraklarıyla açılır:
+Risk taşıyan yetenekler **varsayılan olarak kapalıdır** ve yalnızca başlatma bayraklarıyla açılır. `start-panel.sh` yalnızca ücretsiz ve kabuksuz olanları (paket güncelleme, Graphify, model eşitleme) kendiliğinden açar; bunlar da yalnız superuser oturumuna açıktır, `--safe` hepsini kapatır:
 
 ```bash
-./start-panel.sh                  # yalnız konsol; ücretli çağrı, kabuk, paket güncelleme ve yapılandırma düzenleme kapalı
+./start-panel.sh                  # konsol + paket güncelleme, Graphify, model eşitleme; ücretli çağrı, kabuk ve yapılandırma düzenleme kapalı
 ./start-panel.sh --all            # + kabuk, paket güncelleme ve yapılandırma düzenleme (ücretli --ai ve --teams hariç)
 ./start-panel.sh --shell          # + sandbox'lı gerçek kabuk (yalnız macOS; root'a çıkılamaz)
 ./start-panel.sh --install        # + Bağımlılıklar sayfasından paket güncelleme
@@ -420,7 +420,7 @@ Panelden planlama ve çalıştırma `--teams` ister ve ÜCRETLİDİR (üst sın�
 - **Yazan toplu işler iki kilitlidir.** `write` hem `AGENT_ALLOW_WRITE=1` hem yazılabilir klasörleri sayan `AGENT_WRITE_DIRS` ister; ajanlar `Write`/`Edit` yerine kilitli `file_*` araçlarını kullanır, yol her çağrıda iki kez denetlenir, yapılandırma, çalıştırılabilir ve gizli dosyalar yasaktır. Yazma çalışma kopyanızda olur: `git diff` ile gözden geçirin.
 - **İstemci yalnızca görev seçer.** Araç, izin ve bütçe sunucudan gelir; model yalnızca katalogdaki bir model olabilir.
 - **Panel:** iki rol, değiştiren her işlem süper kullanıcı ve onay ister; `.env` düzenleme tek kullanımlık bilet ve `ONAYLA` ister; sırlar tarayıcıya hiç gönderilmez.
-- **Varsayılan kapalı:** ajanların dosya yazması (`AGENT_ALLOW_WRITE`), kabuk, paket güncelleme, yapay zekâ, takım çalıştırma, Graphify üretimi, model eşitleme, yapılandırma düzenleme, her dış servis.
+- **Varsayılan kapalı** (`npm run sdk:manage`; `start-panel.sh` ücretsiz olan paket güncelleme, Graphify ve model eşitlemeyi açar, `--safe` kapatır)**:** ajanların dosya yazması (`AGENT_ALLOW_WRITE`), kabuk, paket güncelleme, yapay zekâ, takım çalıştırma, Graphify üretimi, model eşitleme, yapılandırma düzenleme, her dış servis.
 - Bilinen sınır: git'e eklenmiş sır dosyaları repo genelindeki bir `Grep` ile bulunabilir; sırları repoya koymayın.
 
 Tam model ve tehdit analizi: [SECURITY.md](SECURITY.md).

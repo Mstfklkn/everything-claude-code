@@ -92,7 +92,7 @@ sdk/src/
 
 ### 4.3 Yönetim paneli
 
-Panel, projenin tüm yapılandırmasını tek yerden yönetir: limitler, üretici varsayılanları, kurallar, bağlamlar, hook'lar, MCP kataloğu ve ortam değişkenleri. Tehlikeli yetenekler (kabuk, kurulum, yapay zekâ, yapılandırma düzenleme) varsayılan olarak kapalıdır ve ayrı bayraklarla açılır. Ayrıntı için [SECURITY.md](../SECURITY.md).
+Panel, projenin tüm yapılandırmasını tek yerden yönetir: limitler, üretici varsayılanları, kurallar, bağlamlar, hook'lar, MCP kataloğu ve ortam değişkenleri. Tehlikeli yetenekler (kabuk, kurulum, yapay zekâ, takımlar, yapılandırma düzenleme) `npm run sdk:manage` için varsayılan olarak kapalıdır ve ayrı bayraklarla açılır. `./start-panel.sh` bunlardan yalnızca ücretsiz ve kabuksuz olanları (kurulum, Graphify, model eşitleme) kendiliğinden açar; bunları da yalnız superuser oturumu kullanır ve `--safe` kapatır. Komut çalıştıran dosyaları değiştirdiği için yapılandırma düzenleme hiçbir zaman varsayılan değildir (`--config`, `--all`). Ayrıntı için [SECURITY.md](../SECURITY.md).
 
 **Takımlar** (`#/takimlar`): `teams/*.json` takımlarını ve `.team-runs/` koşularını gösterir (`sdk/src/manage/teams/`). Planlama ve çalıştırma `--allow-teams` ister; panel ajan başlatmaz, `sdk/src/teams/main.ts` komutunu alt süreç olarak (argüman dizisiyle, kabuksuz, aynı anda tek) çalıştırır, çıktıyı gizli bilgi temizlenmiş gösterir. Çalıştırmadan önce en kötü durum maliyeti gösterilir ve `ONAYLA` yazılması gerekir. **Ayarlar → Güvenlik** SECURITY.md'yi salt okunur gösterir.
 
