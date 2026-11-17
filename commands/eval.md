@@ -1,3 +1,8 @@
+---
+description: Manage the eval-driven development workflow by defining, checking, reporting and listing evals for a feature.
+argument-hint: "[define|check|report|list] [feature-name]"
+---
+
 # Eval Command
 
 Manage eval-driven development workflow.

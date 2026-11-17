@@ -1,0 +1,7 @@
+/* Standalone page only. A host panel loads app.css and none of this. */
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: #f7f7f5; color: #1d2330; font: 14px/1.45 system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { body { background: #14171d; color: #e7e9ee; } }
+.gw-bar { display: flex; gap: 12px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid #8884; }
+.gw-bar .gw-muted { opacity: .7; }
+body > .gw-root { flex: 1; min-height: 0; height: auto; }

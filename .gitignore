@@ -1,5 +1,6 @@
 # Environment files
 .env
+.env.bak
 .env.local
 .env.*.local
 
@@ -27,3 +28,31 @@ private/
 
 # Session templates (not committed)
 examples/sessions/*.tmp
+
+# Team run state
+.team-runs/
+
+# Log files (JSON lines written by the SDK processes)
+/logs/
+
+# git_repo/ is tracked (graphify-web, generated graphs, the folder list, repo.txt), except what cannot live in this repository:
+# the Python virtualenv (machine specific, large) and the nested clone of graphify (a repository of its own; repo.txt names it).
+git_repo/.venv-graphify/
+git_repo/graphify/
+
+# Other nested clones listed in git_repo/repo.txt (repositories of their own, some very large)
+git_repo/OmniRoute/
+git_repo/Reverse-Engineer-anything/
+git_repo/prompt-master/
+
+# Graphify scratch: dated backups of the previous graph and the per-file AST cache (rebuilt by `graphify update`)
+git_repo/graphify-out-*/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+git_repo/graphify-out-*/cache/ast/
+
+# Run history of the agent API (task texts and results, cleaned of secrets, kept 14 days)
+/.runs/
+
+# Models added in the panel
+model-catalog.json
+connector-settings.json
+connector-usage.json

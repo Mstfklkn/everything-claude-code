@@ -1,0 +1,19 @@
+{
+  "name": "graphify-web",
+  "title": "Graphify Grafiği",
+  "version": "0.1.0",
+  "description": "Graphify graph.json dosyalarını gösteren salt-okunur görünüm. Panele eklenti olarak takılabilir.",
+  "view": {
+    "module": "ui/js/graph-web.js",
+    "export": "mount",
+    "styles": ["ui/css/app.css"],
+    "contract": "mount(root: HTMLElement, { api }) => Promise<{ destroy(): void }>"
+  },
+  "api": {
+    "prefix": "/api",
+    "auth": "Authorization: Bearer <token>",
+    "endpoints": ["summary", "graph?limit=", "search?q=", "node?id=", "path?from=&to=", "report"],
+    "client": "ui/js/api.js#createApi(token, base)"
+  },
+  "permissions": { "network": "loopback-only", "write": "none", "reads": "graph.json and GRAPH_REPORT.md next to it" }
+}

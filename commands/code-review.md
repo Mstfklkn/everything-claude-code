@@ -1,3 +1,7 @@
+---
+description: Review uncommitted changes for security and quality issues and report them by severity.
+---
+
 # Code Review
 
 Comprehensive security and quality review of uncommitted changes:

@@ -1,3 +1,8 @@
+---
+name: verification-loop
+description: Use this skill after a feature or significant code change to run a full verification pass covering build, types, lint, tests, a security scan and a diff review.
+---
+
 # Verification Loop Skill
 
 A comprehensive verification system for Claude Code sessions.

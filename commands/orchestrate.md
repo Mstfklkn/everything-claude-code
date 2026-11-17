@@ -1,3 +1,8 @@
+---
+description: Run a sequential multi-agent workflow (feature, bugfix, refactor, security) for a complex task.
+argument-hint: "[workflow-type] [task-description]"
+---
+
 # Orchestrate Command
 
 Sequential agent workflow for complex tasks.

@@ -4,8 +4,9 @@
  *
  * Cross-platform (Windows, macOS, Linux)
  *
- * Runs when a new Claude session starts. Checks for recent session
- * files and notifies Claude of available context to load.
+ * Runs when a new Claude session starts. Finds the most recent session note
+ * for the same project and prints it to stdout, which Claude Code adds to
+ * the session's context, along with learned skills and the package manager.
  */
 
 const path = require('path');
@@ -14,44 +15,64 @@ const {
   getLearnedSkillsDir,
   findFiles,
   ensureDir,
-  log
+  readFile,
+  readHookInput,
+  output
 } = require('../lib/utils');
-const { getPackageManager, getSelectionPrompt } = require('../lib/package-manager');
+const { getPackageManager } = require('../lib/package-manager');
+
+const MAX_NOTE_CHARS = 3000;
+
+function findPreviousNote(sessionsDir, cwd, sessionId) {
+  const shortId = sessionId ? String(sessionId).slice(0, 8) : null;
+  const recent = findFiles(sessionsDir, '*.tmp', { maxAge: 7 });
+
+  for (const file of recent) {
+    if (shortId && path.basename(file.path).endsWith(`-${shortId}.tmp`)) continue;
+    const content = readFile(file.path);
+    if (!content) continue;
+    const project = content.match(/\*\*Project:\*\* (.*)/);
+    if (project && path.resolve(project[1].trim()) === path.resolve(cwd)) {
+      return { path: file.path, content };
+    }
+  }
+  return null;
+}
 
 async function main() {
+  const input = await readHookInput();
+  const cwd = input.cwd || process.cwd();
   const sessionsDir = getSessionsDir();
   const learnedDir = getLearnedSkillsDir();
 
-  // Ensure directories exist
   ensureDir(sessionsDir);
   ensureDir(learnedDir);
 
-  // Check for recent session files (last 7 days)
-  const recentSessions = findFiles(sessionsDir, '*.tmp', { maxAge: 7 });
+  const lines = [];
 
-  if (recentSessions.length > 0) {
-    const latest = recentSessions[0];
-    log(`[SessionStart] Found ${recentSessions.length} recent session(s)`);
-    log(`[SessionStart] Latest: ${latest.path}`);
+  const previous = findPreviousNote(sessionsDir, cwd, input.session_id);
+  if (previous) {
+    const note = previous.content.length > MAX_NOTE_CHARS
+      ? previous.content.slice(0, MAX_NOTE_CHARS) + '\n…(truncated)'
+      : previous.content;
+    lines.push(`[SessionStart] Previous session note for this project (${previous.path}):`);
+    lines.push(note.trim());
+    lines.push('');
   }
 
-  // Check for learned skills
   const learnedSkills = findFiles(learnedDir, '*.md');
-
   if (learnedSkills.length > 0) {
-    log(`[SessionStart] ${learnedSkills.length} learned skill(s) available in ${learnedDir}`);
+    lines.push(`[SessionStart] ${learnedSkills.length} learned skill(s) available in ${learnedDir}`);
   }
 
-  // Detect and report package manager
-  const pm = getPackageManager();
-  log(`[SessionStart] Package manager: ${pm.name} (${pm.source})`);
-
-  // If package manager was detected via fallback, show selection prompt
+  const pm = getPackageManager({ projectDir: cwd });
   if (pm.source === 'fallback' || pm.source === 'default') {
-    log('[SessionStart] No package manager preference found.');
-    log(getSelectionPrompt());
+    lines.push(`[SessionStart] Package manager: ${pm.name} (no preference set - /setup-pm configures one)`);
+  } else {
+    lines.push(`[SessionStart] Package manager: ${pm.name} (${pm.source})`);
   }
 
+  output(lines.join('\n'));
   process.exit(0);
 }
 

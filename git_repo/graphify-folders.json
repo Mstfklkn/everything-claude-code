@@ -1,0 +1,13 @@
+{
+  "folders": [
+    "sdk",
+    "agents",
+    "skills",
+    "commands",
+    "scripts",
+    "hooks",
+    "rules",
+    "teams",
+    "tests"
+  ]
+}

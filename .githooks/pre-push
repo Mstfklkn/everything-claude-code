@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs before every `git push`: the type check and every test suite, the same steps CI runs.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+# Skip it for one push (not recommended):  git push --no-verify
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+# The checks run on the working tree, not on the commits being pushed.
+if ! git diff --quiet HEAD --; then
+  echo "pre-push: warning: uncommitted changes are included in this check; commit or stash them for an exact result" >&2
+fi
+
+echo "pre-push: type check (npm run sdk:typecheck)" >&2
+npm run --silent sdk:typecheck
+
+echo "pre-push: tests (npm test)" >&2
+npm test

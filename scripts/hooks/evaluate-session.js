@@ -4,33 +4,28 @@
  *
  * Cross-platform (Windows, macOS, Linux)
  *
- * Runs on Stop hook to extract reusable patterns from Claude Code sessions
- *
- * Why Stop hook instead of UserPromptSubmit:
- * - Stop runs once at session end (lightweight)
- * - UserPromptSubmit runs every message (heavy, adds latency)
+ * Decides whether a finished session is long enough to be worth mining for
+ * reusable patterns. Used by session-end.js, which records the result in the
+ * session note so the next session can surface it; can also run standalone.
  */
 
 const path = require('path');
-const fs = require('fs');
+const os = require('os');
 const {
   getLearnedSkillsDir,
   ensureDir,
   readFile,
-  countInFile,
+  readHookInput,
+  getUserPrompts,
   log
 } = require('../lib/utils');
 
-async function main() {
-  // Get script directory to find config
-  const scriptDir = __dirname;
-  const configFile = path.join(scriptDir, '..', '..', 'skills', 'continuous-learning', 'config.json');
+function loadConfig() {
+  const configFile = path.join(__dirname, '..', '..', 'skills', 'continuous-learning', 'config.json');
 
-  // Default configuration
   let minSessionLength = 10;
   let learnedSkillsPath = getLearnedSkillsDir();
 
-  // Load config if exists
   const configContent = readFile(configFile);
   if (configContent) {
     try {
@@ -38,41 +33,52 @@ async function main() {
       minSessionLength = config.min_session_length || 10;
 
       if (config.learned_skills_path) {
-        // Handle ~ in path
-        learnedSkillsPath = config.learned_skills_path.replace(/^~/, require('os').homedir());
+        learnedSkillsPath = config.learned_skills_path.replace(/^~/, os.homedir());
       }
     } catch {
       // Invalid config, use defaults
     }
   }
 
-  // Ensure learned skills directory exists
+  return { minSessionLength, learnedSkillsPath };
+}
+
+/**
+ * @param {string} transcriptPath - transcript_path from the hook input
+ * @returns {{ promptCount: number, minSessionLength: number, candidate: boolean, learnedSkillsPath: string }}
+ */
+function evaluateSession(transcriptPath) {
+  const { minSessionLength, learnedSkillsPath } = loadConfig();
   ensureDir(learnedSkillsPath);
 
-  // Get transcript path from environment (set by Claude Code)
-  const transcriptPath = process.env.CLAUDE_TRANSCRIPT_PATH;
+  const promptCount = getUserPrompts(transcriptPath).length;
+  return {
+    promptCount,
+    minSessionLength,
+    candidate: promptCount >= minSessionLength,
+    learnedSkillsPath
+  };
+}
 
-  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
-    process.exit(0);
+async function main() {
+  const input = await readHookInput();
+  const result = evaluateSession(input.transcript_path);
+
+  if (result.candidate) {
+    log(`[ContinuousLearning] Session has ${result.promptCount} messages - evaluate for extractable patterns`);
+    log(`[ContinuousLearning] Save learned skills to: ${result.learnedSkillsPath}`);
+  } else {
+    log(`[ContinuousLearning] Session too short (${result.promptCount} messages), skipping`);
   }
-
-  // Count user messages in session
-  const messageCount = countInFile(transcriptPath, /"type":"user"/g);
-
-  // Skip short sessions
-  if (messageCount < minSessionLength) {
-    log(`[ContinuousLearning] Session too short (${messageCount} messages), skipping`);
-    process.exit(0);
-  }
-
-  // Signal to Claude that session should be evaluated for extractable patterns
-  log(`[ContinuousLearning] Session has ${messageCount} messages - evaluate for extractable patterns`);
-  log(`[ContinuousLearning] Save learned skills to: ${learnedSkillsPath}`);
 
   process.exit(0);
 }
 
-main().catch(err => {
-  console.error('[ContinuousLearning] Error:', err.message);
-  process.exit(0);
-});
+if (require.main === module) {
+  main().catch(err => {
+    console.error('[ContinuousLearning] Error:', err.message);
+    process.exit(0);
+  });
+}
+
+module.exports = { evaluateSession };

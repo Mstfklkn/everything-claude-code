@@ -1,3 +1,7 @@
+---
+description: Run a full verification pass on the current codebase covering build, types, lint, tests, a console.log audit and git status.
+---
+
 # Verification Command
 
 Run comprehensive verification on current codebase state.

@@ -8,18 +8,21 @@
  * preserve important state that might get lost in summarization.
  */
 
+const fs = require('fs');
 const path = require('path');
 const {
   getSessionsDir,
+  getSessionNoteFile,
   getDateTimeString,
   getTimeString,
-  findFiles,
   ensureDir,
   appendFile,
+  readHookInput,
   log
 } = require('../lib/utils');
 
 async function main() {
+  const input = await readHookInput();
   const sessionsDir = getSessionsDir();
   const compactionLog = path.join(sessionsDir, 'compaction-log.txt');
 
@@ -27,15 +30,16 @@ async function main() {
 
   // Log compaction event with timestamp
   const timestamp = getDateTimeString();
-  appendFile(compactionLog, `[${timestamp}] Context compaction triggered\n`);
+  const trigger = input.trigger || 'unknown';
+  const session = input.session_id || 'unknown';
+  appendFile(compactionLog, `[${timestamp}] Context compaction triggered (${trigger}, session ${session})\n`);
 
-  // If there's an active session file, note the compaction
-  const sessions = findFiles(sessionsDir, '*.tmp');
-
-  if (sessions.length > 0) {
-    const activeSession = sessions[0].path;
-    const timeStr = getTimeString();
-    appendFile(activeSession, `\n---\n**[Compaction occurred at ${timeStr}]** - Context was summarized\n`);
+  // Note the compaction in this session's note, if it has one yet
+  if (input.session_id) {
+    const sessionFile = getSessionNoteFile(input.session_id);
+    if (fs.existsSync(sessionFile)) {
+      appendFile(sessionFile, `\n---\n**[Compaction occurred at ${getTimeString()}]** - Context was summarized\n`);
+    }
   }
 
   log('[PreCompact] State saved before compaction');

@@ -1,0 +1,24 @@
+/* Folder picker (Finder-like list) */
+.modal:has(.picker) { width: min(720px, 100%); }
+.picker-bar { display: flex; align-items: center; gap: 8px; }
+.picker-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.picker-crumb { border: 0; background: none; padding: 4px 8px; border-radius: 6px; color: var(--accent); }
+.picker-crumb:hover { background: var(--surface-2); }
+.picker-crumb.current { color: var(--text); font-weight: 500; }
+.picker-sep { color: var(--text-3); }
+.picker-list { border: 1px solid var(--border); border-radius: 8px; height: 260px; overflow: auto; }
+.picker-row { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.picker-row:last-child { border-bottom: 0; }
+.picker-row:hover { background: var(--surface-2); }
+.picker-row.selected { background: var(--accent-bg); }
+.picker-open { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 40px; border: 0; background: none; color: var(--text); text-align: left; min-width: 0; }
+.picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-go { margin-left: auto; color: var(--text-3); font-size: 18px; }
+.picker-empty { padding: 16px; margin: 0; }
+.picker-here { padding: 8px 12px; position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); }
+.picker-title { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); }
+.picker-chosen { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker-chip { gap: 6px; }
+.picker-x { border: 0; background: none; color: inherit; padding: 0 2px; font-size: 14px; line-height: 1; }
+.picker-typed { display: flex; gap: 8px; }
+.picker-typed .input { flex: 1; }
