@@ -22,9 +22,12 @@ cd everything-claude-code
 npm install
 cp .env.example .env     # then paste the output of `openssl rand -hex 24` after AGENT_API_TOKEN=
 npm test                 # everything should be green
+git config core.hooksPath .githooks   # run the type check and the tests before every push
 ```
 
 `.env` is git-ignored. Never commit it.
+
+The pre-push hook (`.githooks/pre-push`) runs `npm run sdk:typecheck` and `npm test`, the same steps CI runs, so a red branch does not reach GitHub. `git push --no-verify` skips it for one push.
 
 ## Development workflow
 
@@ -51,13 +54,13 @@ Conventions followed in `sdk/` (match them when you add code):
 
 | Script | Command it runs | Use it to |
 |---|---|---|
-| `npm test` | `npm run sdk:test && node tests/run-all.js` | Run every test suite |
+| `npm test` | `node scripts/run-tests.js` | Run every test suite: the SDK tests, then the hook and script tests even when the first fail; exits 1 if either failed |
 | `npm run sdk:test` | `node --import tsx --test --test-timeout=30000 sdk/tests/*.test.ts` | SDK tests; offline, never calls a model |
 | `npm run sdk:typecheck` | `tsc -p tsconfig.json` | Type-check `sdk/` |
 | `npm run sdk:serve` | `tsx --env-file-if-exists=.env sdk/src/server/main.ts` | Start the local agent API |
 | `npm run sdk:client` | `tsx --env-file-if-exists=.env sdk/src/client/main.ts` | Run a task through the API and watch it live |
 | `npm run sdk:agent` | `tsx --env-file-if-exists=.env sdk/src/generator/main.ts` | Generate or validate agents, skills and commands |
-| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Opt-in flags after `--`, all off by default: `--allow-shell` (real shell, macOS), `--allow-install` (package updates from the Dependencies page), `--allow-ai` (AI drafts; spends model usage), `--allow-teams` (plan and run teams from the Takımlar page; spends model usage) and `--allow-config-edit` (edit hooks and the MCP catalog) |
+| `npm run sdk:manage` | `tsx --env-file-if-exists=.env sdk/src/manage/main.ts` | Local management console. Opt-in flags after `--`, all off by default: `--allow-shell` (real shell, macOS), `--allow-install` (package updates from the Dependencies page), `--allow-ai` (AI drafts; spends model usage), `--allow-teams` (plan and run teams from the Takımlar page; spends model usage), `--allow-graphify` (generate Graphify graphs; code analysis only), `--allow-models-sync` (query Anthropic's model list) and `--allow-config-edit` (edit hooks and the MCP catalog). `./start-panel.sh` adds `--allow-install`, `--allow-graphify` and `--allow-models-sync` unless `--safe` is given |
 | `npm run sdk:mcp` | `tsx --env-file-if-exists=.env sdk/src/mcp/main.ts` | MCP bridge over stdio, started by Claude Code (see sdk/README.md) |
 | `npm run sdk:run` | `tsx --env-file-if-exists=.env sdk/src/index.ts` | Run the example planner agent directly |
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Claude agents and subagents built with the Claude Agent SDK",
   "scripts": {
-    "test": "npm run sdk:test && node tests/run-all.js",
+    "test": "node scripts/run-tests.js",
     "sdk:run": "tsx --env-file-if-exists=.env sdk/src/index.ts",
     "sdk:typecheck": "tsc -p tsconfig.json",
     "sdk:coverage": "node scripts/sdk-coverage.js",
